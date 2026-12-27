@@ -48,6 +48,7 @@
     "check": "npm run build && npm test",
     "prepack": "npm run check",
     "release:check": "npm run check && npm pack --dry-run --ignore-scripts",
+    "release:next": "node scripts/npm-release.mjs next",
     "prepublishOnly": "npm run check"
   },
   "devDependencies": {
