@@ -5,6 +5,7 @@ import {AGENT_ID,SCENES,TASKS,MODELS,KNOWLEDGE} from '../core/manifest.js';
 import {corePrompt,loadRules} from '../core/prompt-loader.js';
 import {validatePlan} from '../core/plan-validator.js';
 import {createVideoTools} from './video-tools.js';
+import {createKeyframeTools,createKeyframeHost} from './keyframe-tools.js';
 import {requestSchema} from '../businesses/director/schema.js';
 import {directorSourceSchema} from '../businesses/director/storyboard-schema.js';
 import {storyboardLayoutFailure} from '../businesses/director/storyboard-layout.js';
@@ -38,6 +39,7 @@ export function makeTools(ctx,config={},dependencies={}) {
   const ratios=new WeakMap();
   const research=dependencies.research??createProductResearch(dependencies.getWebService??(()=>null));
   const materials=dependencies.materials??createMaterials(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
+  const keyframeHost=dependencies.keyframeHost??createKeyframeHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
   const visualHost=dependencies.visualHost??createVisualHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),exec=>exec?.agent?.ctx?.get?.('llm')??ctx.get?.('llm'));
   return [
     {name:'cgi_materials',description:'只读列出当前 DSH 会话真实用户上传的图片附件 ID、格式与尺寸；仅返回元数据，不返回路径或图片字节。不自动选图、不上传、不计费。用户提供照片或要求严格实物还原时优先调用；其他商品必须重新确认素材归属。',parameters:object({},[]),execute(args,exec){guard(exec,ctx);return materials.list(exec);}},
@@ -125,6 +127,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       },['totalDurationMs','modelFamily','shots','segments','references']),
       execute(args,exec){guard(exec,ctx);return validatePlan(args);},
     },
+    ...createKeyframeTools(ctx,config,guard,{...dependencies,materials,keyframeHost}),
     ...createVideoTools(ctx,config,guard,{...dependencies,materials,visualHost,researchLookup:(owner,id,subject)=>research.lookup(owner,id,subject)}),
   ];
 }
@@ -167,7 +170,8 @@ export function mount(ctx,config={},dependencies={}) {
     const attachmentFor=exec=>attachmentService??exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments');
     const materials=dependencies.materials??createMaterials(attachmentFor);
     const visualHost=dependencies.visualHost??createVisualHost(attachmentFor,exec=>llmService??exec?.agent?.ctx?.get?.('llm')??ctx.get?.('llm'));
-    for(const tool of makeTools(ctx,config,{...dependencies,store,materials,visualHost,research:dependencies.research??research})) {
+    const keyframeHost=dependencies.keyframeHost??createKeyframeHost(attachmentFor);
+    for(const tool of makeTools(ctx,config,{...dependencies,store,materials,visualHost,keyframeHost,research:dependencies.research??research})) {
       add(ctx.tools.register({
         output:{
           schema:{type:'object'},
