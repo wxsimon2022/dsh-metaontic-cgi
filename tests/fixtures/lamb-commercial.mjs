@@ -10,7 +10,7 @@ export function lambStory(){
       visualBible:{style:{mood:'克制商业摄影',palette:'沙金、奶白、深青',lighting:'自然侧逆暖光',texture:'真实沙粒、羊毛、食材和锅具材质'},
         subjects:[
           {id:'flock',kind:'animal',name:'羊群',appearance:'真实羊群轮廓',lockedDetails:'保持自然行走状态，不指认真实养殖地',basis:'creative_design'},
-          {id:'lamb',kind:'product',name:'带骨羊排',appearance:'单块带骨羊排，外形为创意示意，随烹饪呈现合理状态',lockedDetails:'保留同一骨骼与羊排轮廓，不出现虚构品牌或认证',basis:'creative_design',productFidelity:{form:'单块带骨羊排，保留骨骼及肉块形状',surface:'生肉肌理、脂肪与煎制后的真实焦化层',material:'肉质与脂肪有不同自然反光，熟制时少量油脂',interior:'切面仅展示有依据的实际食材纹理',continuity:'从生肉到合理时间省略的煎制再到盛盘，保留同一骨形，不逆转状态',avoid:'不出现塑料肉、夸张火焰或瞬间魔法熟化'}},
+          {id:'lamb',kind:'product',name:'带骨羊排',appearance:'单块带骨羊排，外形为创意示意，随烹饪呈现合理状态',lockedDetails:'保留同一骨骼与羊排轮廓，不出现虚构品牌或认证',basis:'creative_design',knowledge:{identityKind:'generic',status:'grounded',facts:[{aspect:'material',statement:'带骨羊排具备肉与骨的可见结构',basis:'general'}],unknowns:[]},productFidelity:{form:'单块带骨羊排，保留骨骼及肉块形状',surface:'生肉肌理、脂肪与煎制后的真实焦化层',material:'肉质与脂肪有不同自然反光，熟制时少量油脂',interior:'切面仅展示有依据的实际食材纹理',continuity:'从生肉到合理时间省略的煎制再到盛盘，保留同一骨形，不逆转状态',avoid:'不出现塑料肉、夸张火焰或瞬间魔法熟化'}},
           {id:'cook',kind:'character',name:'厨师',appearance:'只见穿围裙的厨师与双手',lockedDetails:'双手和服装一致，操作自然',basis:'creative_design'}],
         locations:[
           {id:'dune',name:'风土地貌示意',basis:'creative_design',description:'沙丘与远处绿洲的创意景观',lockedDetails:'非真实产地实拍，清晨侧逆光'},

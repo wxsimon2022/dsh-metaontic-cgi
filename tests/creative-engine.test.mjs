@@ -21,7 +21,7 @@ function campaign(){
   const s=exampleStory({subject:'民勤金红宝蜜瓜',goal:'生成10秒民勤金红宝蜜瓜的宣传大片',durationSeconds:10,campaignType:'regional_brand',
     facts:['测试假设用户描述：种植在瓜田、黄皮橙红肉；无图片，仅供创意示意']});
   const {visualBible:b,editorial:e}=s.storyboard;
-  Object.assign(b.subjects[0],{name:'金红宝蜜瓜',appearance:'依用户描述表现黄皮橙红果肉的品类特征，不猜测未知完整外形或品种细节',basis:'user_description',lockedDetails:'保持用户描述的果皮和果肉颜色，不添加其他品类花纹',
+  Object.assign(b.subjects[0],{name:'金红宝蜜瓜',appearance:'依用户描述表现黄皮橙红果肉的品类特征，不猜测未知完整外形或品种细节',basis:'user_description',lockedDetails:'保持用户描述的果皮和果肉颜色，不添加其他品类花纹',knowledge:{identityKind:'specific',status:'grounded',facts:[{aspect:'exterior',statement:'用户描述黄皮橙红肉',basis:'user',evidence:'测试假设用户描述：种植在瓜田、黄皮橙红肉；无图片，仅供创意示意'}],unknowns:['确切外形及网纹']},
     productFidelity:{form:'依用户描述和类型示意设计自然果形，未经参考不锁定精确品种轮廓',surface:'自然黄色果皮，未知纹理不猜测',material:'自然柔和反光不过度磨皮',interior:'已切开果实展示用户描述的橙红果肉，不伪造细部',continuity:'同类果实的外观色泽保持一致，预切状态以切镜表达',avoid:'不因金红宝名称拆字生成红色外壳；无蜡质、无错误品种、无夸张水珠'}});
   b.locations[0]={id:'field',name:'瓜田意象',description:'用户描述的生长环境的创意示意，镜头可见瓜藤及果实',basis:'user_description',contextKind:'production',lockedDetails:'不声称真实地标，不在沙丘摆瓜'};
   b.locations[1]={id:'table',name:'商品展陈',description:'中性自然光台面',basis:'creative_design',contextKind:'neutral',lockedDetails:'不伪造地标与商标'};

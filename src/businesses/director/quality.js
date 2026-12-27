@@ -1,14 +1,15 @@
 // Editorial guardrails, deliberately not a semantic or actual-video quality score.
 // Thresholds below are heuristics for short-form planning, never provider limits.
+import {assessProductKnowledge} from './product-knowledge.js';
 import {assessCampaign} from './creative-engine.js';
 import {assessProductFidelity} from './product-fidelity.js';
-export const QUALITY_VERSION='director-quality-v3';
+export const QUALITY_VERSION='director-quality-v4';
 const compact=v=>String(v??'').trim().replace(/[\s，。！、；：,.!;:]/gu,'');
 const genericLink=/^(?:自然(?:切换|衔接|过渡|转场)|流畅(?:衔接|过渡)|顺畅(?:衔接|过渡)|切镜|切换|转场|承接上一个镜头|承接上一镜|保持连贯)$/u;
 const role=(shot,name)=>shot.beat?.roles.includes(name)===true;
 const hasText=v=>typeof v==='string'&&Boolean(v.trim());
 
-export function assessDirectorQuality(story,brief){
+export function assessDirectorQuality(story,brief,researchEvidence=[]){
   const issues=[];
   const add=(code,severity,message,recommendation,shotIds=[])=>issues.push({code,severity,shotIds,message,recommendation});
   const shots=story.shots,editorial=story.editorial;
@@ -71,6 +72,7 @@ export function assessDirectorQuality(story,brief){
   }
   const productFidelity=assessProductFidelity(story,brief,add);
   const campaign=assessCampaign(story,brief,add);
-  return {version:QUALITY_VERSION,...(campaign?{campaign}:{}),...(productFidelity?{productFidelity}:{}),readyForReview:!issues.some(x=>x.severity==='error'),issues,
+  const productKnowledge=assessProductKnowledge(story,brief,researchEvidence,add);
+  return {version:QUALITY_VERSION,...(productKnowledge?{productKnowledge}:{}),...(campaign?{campaign}:{}),...(productFidelity?{productFidelity}:{}),readyForReview:!issues.some(x=>x.severity==='error'),issues,
     notice:'仅检查创意设计字段与可解释编辑规则；不判断真实视频、自然语言创意优劣、模型执行效果或广告真实性。'};
 }
