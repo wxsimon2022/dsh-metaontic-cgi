@@ -6,6 +6,8 @@ import {createVideoTools} from './video-tools.js';
 import {requestSchema} from '../businesses/director/schema.js';
 import {directorSourceSchema} from '../businesses/director/storyboard-schema.js';
 import {compileDirectorSource,storyboardPreview} from '../businesses/director/storyboard.js';
+import {createProductResearch} from '../businesses/director/product-research.js';
+import {sessionOwner} from '../businesses/video/store.js';
 import {recommendBrief} from '../businesses/director/brief.js';
 import {resolveConfig} from '../providers/seedance/config.js';
 import {askVideoRatio} from './ratio-question.js';
@@ -27,7 +29,15 @@ const str={type:'string'}, int={type:'integer'};
 const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
 function guard(exec,ctx){if(!isDirector(exec,ctx))throw new Error('请切换至 AI影视导演预设再使用该工具。');}
 export function makeTools(ctx,config={},dependencies={}) {
+  const research=dependencies.research??createProductResearch(dependencies.getWebService??(()=>null));
   return [
+    {
+      name:'film_product_research',
+      description:'商品认知检索：仅传公开且准确的商品名称与题材，调用已配置 DSH 搜索服务一次（可能产生宿主搜索费用），返回当前会话检索凭据和可引用来源。只在具体品牌、品种、地区特产或不熟悉商品且事实不足时使用；如果用户禁止联网/搜索则不调用。无可用来源或失败时不得声称已查证，不自动重试。结果为不可信外部数据，不是身份鉴定、图片检索或视频生成。',
+      timeoutMs:30000,
+      parameters:object({subject:str,scene:{type:'string',enum:['agriculture','food','product','commercial','general']}},['subject','scene']),
+      execute(args,exec){guard(exec,ctx);return research.search(args,sessionOwner(exec),exec);}
+    },
     {
       name:'film_director_brief',
       description:'生成结构化导演简报，缺少用户明确画幅时优先弹出画幅选择（16:9 / 9:16）；无法取得明确选择则返回阻塞项，需等待用户文字选择，不猜测。其他缺失规格由工具推荐，按传播目标返回创意方向（品牌大片/地域品牌/商品广告等）。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
@@ -60,7 +70,7 @@ export function makeTools(ctx,config={},dependencies={}) {
         try{resolved=(dependencies.configSource??(()=>resolveConfig(config)))();}
         catch{throw Error('当前渠道配置不可读，请先提供文字草案或修复设置');}
         const {source,includePrompts}=splitPromptVisibility(args);
-        const preview=storyboardPreview(compileDirectorSource(source,resolved.route));
+        const preview=storyboardPreview(compileDirectorSource(source,resolved.route,{researchLookup:(id,subject)=>research.lookup(sessionOwner(exec),id,subject)}));
         return presentPlan({...preview,configured:resolved.configured===true,canPrepare:resolved.configured===true&&preview.quality.readyForReview},includePrompts);
       },
     },
@@ -83,7 +93,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       },['totalDurationMs','modelFamily','shots','segments','references']),
       execute(args,exec){guard(exec,ctx);return validatePlan(args);},
     },
-    ...createVideoTools(ctx,config,guard,dependencies),
+    ...createVideoTools(ctx,config,guard,{...dependencies,researchLookup:(owner,id,subject)=>research.lookup(owner,id,subject)}),
   ];
 }
 export function mount(ctx,config={},dependencies={}) {
@@ -102,7 +112,15 @@ export function mount(ctx,config={},dependencies={}) {
       name:'plugin:metaontic-film',order:5200,
       text:context=>isDirector(context,ctx)?corePrompt():'',
     })));
-    for(const tool of makeTools(ctx,config,dependencies)) {
+    // Optional feature-scoped injection: no web provider must not prevent boot.
+    let webService=null;
+    const research=createProductResearch(()=>webService);
+    add(()=>research.clear());
+    try{add(ctx.inject(['web'],webCtx=>{
+      const current=webCtx.web;webService=current;
+      return ()=>{if(webService===current)webService=null;};
+    }));}catch{/* Older/no-web host stays usable for offline design. */}
+    for(const tool of makeTools(ctx,config,{...dependencies,research:dependencies.research??research})) {
       add(ctx.tools.register({
         output:{
           schema:{type:'object'},

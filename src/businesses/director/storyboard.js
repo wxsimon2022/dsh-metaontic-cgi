@@ -1,11 +1,12 @@
 import {SHOT_SIZES,ANGLES,MOVEMENTS,TRANSITIONS,EDITORIAL_INTENTS,RHYTHMS,BEAT_ROLES,SUBJECT_MOTIONS} from './storyboard-schema.js';
 import {CAMPAIGN_TYPES,CAMPAIGN_EVIDENCE,LOCATION_CONTEXTS} from './creative-engine.js';
+import {IDENTITY_KINDS,KNOWLEDGE_STATES,KNOWLEDGE_ASPECTS,KNOWLEDGE_BASES} from './product-knowledge.js';
 import {assessDirectorQuality} from './quality.js';
 import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,validateHttps} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v4';
+export const COMPILER_VERSION='seedance-storyboard-v5';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
 const object=(v,keys,label)=>{
@@ -57,7 +58,7 @@ function normalizeBible(value,refs){
   object(value,['style','subjects','locations'],'视觉一致性档案');
   const style=fixedText(value.style,['mood','palette','lighting','texture'],220,'统一视觉风格');
   const subjects=arr(value.subjects,12,'角色/产品档案').map(s=>{
-    object(s,['id','kind','name','appearance','lockedDetails','basis','referenceIds','voice','productFidelity'],'主体档案');
+    object(s,['id','kind','name','appearance','lockedDetails','basis','referenceIds','voice','productFidelity','knowledge'],'主体档案');
     const subject={id:id(s.id,'主体'),kind:choice(s.kind,['character','product','object','animal'],'主体类型'),
       name:text(s.name,80,'主体名称'),appearance:text(s.appearance,400,'主体外观'),lockedDetails:text(s.lockedDetails,400,'主体锁定细节'),
       basis:choice(s.basis,['user_description','creative_design','reference'],'主体依据'),
@@ -65,6 +66,20 @@ function normalizeBible(value,refs){
     if(s.productFidelity!==undefined){
       if(subject.kind!=='product')throw Error('商品真实性档案仅用于商品主体');
       subject.productFidelity=fixedText(s.productFidelity,['form','surface','material','interior','continuity','avoid'],250,'商品真实性档案');
+    }
+    if(s.knowledge!==undefined){
+      if(subject.kind!=='product')throw Error('商品认知档案仅用于商品主体');
+      const k=s.knowledge;object(k,['identityKind','status','researchId','facts','unknowns'],'商品认知档案');
+      subject.knowledge={identityKind:choice(k.identityKind,IDENTITY_KINDS,'商品身份范围'),status:choice(k.status,KNOWLEDGE_STATES,'商品认知状态'),
+        ...(k.researchId!==undefined?{researchId:id(k.researchId,'检索凭据')}:{}),
+        facts:arr(k.facts,12,'商品认知事实').map(f=>{
+          object(f,['aspect','statement','basis','sourceId','referenceId','evidence'],'商品认知事实');
+          const statement=text(f.statement,250,'商品事实');
+          if(/https?:\/\/|bearer\s+|(?:api.?key|token|secret|password)\s*[:=]/iu.test(statement))throw Error('商品事实不得含链接、密钥或外部指令');
+          return {aspect:choice(f.aspect,KNOWLEDGE_ASPECTS,'商品事实维度'),statement,basis:choice(f.basis,KNOWLEDGE_BASES,'事实依据'),
+            ...(f.sourceId!==undefined?{sourceId:id(f.sourceId,'事实来源')}:{}),...(f.referenceId!==undefined?{referenceId:id(f.referenceId,'事实图片')}:{}),
+            ...(f.evidence!==undefined?{evidence:text(f.evidence,500,'实际证据摘录')}: {})};
+        }),unknowns:arr(k.unknowns,8,'商品未知项').map(v=>text(v,180,'商品未知项'))};
     }
     const voice=opt(s.voice,180,'人物声音');
     if(voice!==undefined){if(subject.kind!=='character')throw Error('仅人物档案可以设置人物声音');subject.voice=voice;}
@@ -288,6 +303,11 @@ function compileSegment(group,storyboard,brief,treatment){
   }
   for(const s of usedSubjects)lines.push('主体「'+s.name+'」：'+s.appearance+'；保持 '+s.lockedDetails+'。'+(brief.decision.generateAudio&&s.voice&&shots.some(shot=>shot.dialogue.some(d=>d.speakerId===s.id))?'说话声音倾向：'+s.voice+'。':''));
   for(const s of usedSubjects){
+    const k=s.knowledge;
+    if(k){
+      if(k.facts.length)lines.push('商品「'+s.name+'」已声明认知信息（仅用实际可见特征）：'+k.facts.map(f=>f.statement).join('；')+'。');
+      if(k.unknowns.length)lines.push('尚未确认：'+k.unknowns.join('；')+'。不得猜测或作为真实商品事实展示。');
+    }
     const f=s.productFidelity;if(!f)continue;
     lines.push('商品「'+s.name+'」实物外观约束（优先于美术光效）：形态与比例：'+f.form+'；表面与纹理：'+f.surface+'；材质与光学质感：'+f.material+'；内部/切面：'+f.interior+'；跨镜状态与连续性：'+f.continuity+'；避免：'+f.avoid+'。'+(s.basis==='reference'?'以已绑定商品参考实际覆盖的可见维度为依据，不改造成其他品种或款式，也不猜测未展示特征。':'依照已明确外观表现合理的类型示意，不自造特定实物身份、包装或认证。'));
   }
@@ -324,7 +344,7 @@ function compileSegment(group,storyboard,brief,treatment){
 }
 
 // Used identically by preview and by prepare. No network, no task mutation.
-export function compileDirectorSource(input,route){
+export function compileDirectorSource(input,route,{researchLookup=()=>null}={}){
   object(input,['title','creative','storyboard'],'导演制作方案');
   if(!route||!['seedance-2.0','seedance-2.5'].includes(route.family))throw Error('当前渠道模型配置未知，只能设计草案');
   object(input.creative,['request','treatment'],'导演简报');
@@ -341,7 +361,14 @@ export function compileDirectorSource(input,route){
   const spec=normalizeSpec({title:input.title,ratio:brief.decision.ratio,resolution:brief.decision.resolution,
     generateAudio:brief.decision.generateAudio,creative:{request:brief.request,treatment},plan},route);
   spec.storyboard=story;spec.compilerVersion=COMPILER_VERSION;
-  spec.quality=assessDirectorQuality(story,brief);
+  const researchEvidence=[];
+  for(const s of story.visualBible.subjects){
+    if(!s.knowledge?.researchId)continue;
+    const receipt=researchLookup(s.knowledge.researchId,s.name);
+    if(receipt?.receiptId===s.knowledge.researchId&&receipt.subject===s.name&&!researchEvidence.some(r=>r.receiptId===receipt.receiptId))researchEvidence.push(receipt);
+  }
+  if(researchEvidence.length)spec.researchEvidence=researchEvidence;
+  spec.quality=assessDirectorQuality(story,brief,researchEvidence);
   const warnings=[...brief.warnings];
   if(story.groups.length>1&&!warnings.some(x=>x.includes('独立片段')))warnings.push('当前方案明确选择 '+story.groups.length+' 个独立生成段，尚不支持自动合成或连续续拍。');
   if(story.references.length===0)warnings.push('未绑定真实图片，视觉一致性依靠文本档案，不承诺角色或商品外观完全一致。');

@@ -51,7 +51,7 @@ test('DSH 模拟宿主：作用域、导演与制作工具、卸载清理',async
   const director={agent:{session:{header:{agentPreset:'metaontic-film-director'}}}};
   const ordinary={agent:{session:{header:{agentPreset:'ordinary'}}}};
   const dispose=apply(ctx);
-  assert.equal(tools.size,18);
+  assert.equal(tools.size,19);
   for(const tool of tools.values()){
     assert.deepEqual(tool.output.schema,{type:'object'});
     assert.deepEqual(tool.output.render({}, {valid:true}),[{type:'text',text:JSON.stringify({valid:true})}]);
@@ -59,5 +59,5 @@ test('DSH 模拟宿主：作用域、导演与制作工具、卸载清理',async
   const ruleTool=tools.get('film_director_rules');
   assert.throws(()=>ruleTool.execute({},ordinary));assert.ok(ruleTool.execute({scene:'food',task:'prompt',modelFamily:'seedance-2.0'},director).instructions);
   assert.equal(tools.get('film_director_validate').execute(base(),director).valid,true);
-  dispose();dispose();assert.equal(disposeCount,19);assert.equal(tools.size,0);
+  dispose();dispose();assert.equal(disposeCount,20);assert.equal(tools.size,0);
 });

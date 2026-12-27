@@ -2,7 +2,7 @@ export const AGENT_ID = 'metaontic-film-director';
 export const TASKS = Object.freeze(['creative','script','storyboard','prompt','revision','review']);
 export const SCENES = Object.freeze(['general','commercial','product','food','agriculture','tourism','corporate','documentary','dialogue','action','animation']);
 export const MODELS = Object.freeze(['seedance-2.0','seedance-2.5','unknown']);
-export const KNOWLEDGE = Object.freeze(['creative-direction','creative-engine','product-fidelity','storytelling','cinematography','composition','lighting','editing','continuity','performance','sound','review']);
+export const KNOWLEDGE = Object.freeze(['creative-direction','creative-engine','product-knowledge','product-fidelity','storytelling','cinematography','composition','lighting','editing','continuity','performance','sound','review']);
 const taskRules = {
   creative: ['creative-direction','storytelling','composition','lighting','review'],
   script: ['creative-direction','storytelling','performance','editing','review'],
@@ -12,10 +12,10 @@ const taskRules = {
   review: ['creative-direction','editing','continuity','review'],
 };
 const sceneRules = {
-  commercial: ['creative-engine','product-fidelity','cinematography','lighting','composition','storytelling'],
-  product: ['creative-engine','product-fidelity','cinematography','composition','continuity'],
-  food: ['creative-engine','product-fidelity','cinematography','lighting','sound'],
-  agriculture: ['creative-engine','product-fidelity','cinematography','lighting','continuity'],
+  commercial: ['product-knowledge','creative-engine','product-fidelity','cinematography','lighting','composition','storytelling'],
+  product: ['product-knowledge','creative-engine','product-fidelity','cinematography','composition','continuity'],
+  food: ['product-knowledge','creative-engine','product-fidelity','cinematography','lighting','sound'],
+  agriculture: ['product-knowledge','creative-engine','product-fidelity','cinematography','lighting','continuity'],
   tourism: ['creative-engine','cinematography','composition','editing'],
   corporate: ['creative-engine','storytelling','composition','performance'],
   documentary: ['performance','sound','continuity'],

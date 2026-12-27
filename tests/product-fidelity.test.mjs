@@ -18,7 +18,7 @@ function fruit(){
   const s=exampleStory({durationSeconds:10,scene:'agriculture',subject:'人参果',goal:'展示果实自然质感与用户描述的温室种植环境',facts:['用户描述：温室种植，淡奶黄色果皮有不规则紫纹']});
   const {visualBible:b,shots,editorial}=s.storyboard;
   b.subjects[0]={...b.subjects[0],name:'人参果',appearance:'淡奶黄色果皮与自然紫纹',basis:'user_description',
-    lockedDetails:'自然果形及紫纹分布一致；不虚构品种、包装与认证',productFidelity:{form:'自然椭圆及近圆轮廓，个体有细微差异，不像带深棱的南瓜',surface:'不规则紫纹、细微不均匀色泽、自然果皮纹理',material:'果皮柔和反光，不似蜡或塑料，不默认喷满水珠',interior:'用户未提供切面依据，本片不拍内部或剖切动作',continuity:'枝头与展示台均为同类果实，保持品类外形；采摘至摆放可合理时间省略',avoid:'不生成模具般深棱、玻璃般反光、虚构切面或夸张汁水'}};
+    lockedDetails:'自然果形及紫纹分布一致；不虚构品种、包装与认证',knowledge:{identityKind:'specific',status:'grounded',facts:[{aspect:'exterior',statement:'淡奶黄色果皮有不规则紫纹',basis:'user',evidence:'用户描述：温室种植，淡奶黄色果皮有不规则紫纹'}],unknowns:['内部切面']},productFidelity:{form:'自然椭圆及近圆轮廓，个体有细微差异，不像带深棱的南瓜',surface:'不规则紫纹、细微不均匀色泽、自然果皮纹理',material:'果皮柔和反光，不似蜡或塑料，不默认喷满水珠',interior:'用户未提供切面依据，本片不拍内部或剖切动作',continuity:'枝头与展示台均为同类果实，保持品类外形；采摘至摆放可合理时间省略',avoid:'不生成模具般深棱、玻璃般反光、虚构切面或夸张汁水'}};
   b.locations[0]={...b.locations[0],name:'温室',basis:'user_description',description:'用户描述的人参果温室，枝叶遮映果实',lockedDetails:'仅表现温室内的果实和枝叶，不虚构露天玉米田或具体地标'};
   s.creative.treatment={coreMessage:'看见人参果的自然质感',hook:'成熟果实挂在枝叶间',development:'靠近观察自然紫纹和果皮',ending:'完整果实的商品主视觉',visualStyle:'自然散射侧光，保留纹理',soundDesign:'无原生音频'};
   editorial.visualMotif='自然紫纹与果实轮廓';
