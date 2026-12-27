@@ -3,7 +3,7 @@
 export function assessProductFidelity(story,brief,add){
   const {shots,visualBible:bible,editorial}=story;
   const strict=brief.request.productFidelity==='reference_required';
-  const relevant=strict||['commercial','product','food','agriculture'].includes(brief.request.scene)||editorial?.intent==='commercial';
+  const relevant=strict||['commercial','product','food','agriculture'].includes(brief.request.scene)||['commercial','informational'].includes(editorial?.intent);
   const visible=new Set(shots.flatMap(s=>s.subjectIds));
   const products=bible.subjects.filter(s=>s.kind==='product'&&visible.has(s.id));
   if(!relevant)return null;

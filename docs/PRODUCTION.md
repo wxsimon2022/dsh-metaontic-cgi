@@ -93,7 +93,10 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 
 
 ## 创意引擎与素材边界
-- brief.creativeDirection 推荐传播类型，基于用户意图和少量显式关键词做辅助路由；语义分类仍由单 Agent 负责，request.campaignType 可声明明确类型，不增加用户问询。明确宣传大片/地域品牌不得降级为普通商品轮转。品牌大片和地域品牌必须提供 storyboard.campaign：type、concept、differentiation、shift（真实镜头 ID 和可见变化）、evidence（镜头证据类型及观察描述）、heroShotId。
+- brief.creativeDirection 推荐传播类型，基于用户意图和少量显式关键词做辅助路由；语义分类仍由单 Agent 负责，request.campaignType 可声明明确类型，不增加用户问询。支持 product_intro / regional_brand / brand_film / product_ad / sales_video / demonstration / documentary / standard。明确宣传大片/地域品牌不得降级为普通商品轮转；明确介绍不得降级为切开/转台展示。品牌大片和地域品牌必须提供 storyboard.campaign：type、concept、differentiation、shift（真实镜头 ID 和可见变化）、evidence（镜头证据类型及观察描述）、heroShotId。
+- 商品介绍额外采用 request.origin（仅用户明确的来源地，不猜测）、editorial.intent=informational、campaign.type=product_intro；复用 campaign 证据与收束结构。film_director_rules 传 brief.creativeDirection.type 作为 campaignType，按需加载专项模块。核查早期核心商品、实际可见特征、信息递进、已明确来源地与商品共同场景链（中性画面可由实际旁白点明来源并提示限制），以及最后主体收束。没有产地资料的示意不能冒充实拍。没有明确产地的其他商品不硬加产地。
+- storyboard.shots[].narration 为可选原生画外旁白原文（不虚构画内人物）。声音关闭不得传；同镜不能与 dialogue 并存。以口播字符/词数估计时长、提示或拦截过密表达；实际发音与声音仍需真实验收。用户原始台词保护和审查/费用机制不变。
+
 - 地域商品宣传的 origin_context 与实际核心商品在同一生产场景链相连；location.contextKind 明确 production / place / neutral / metaphor。风景或象征摆拍不能代替生产语境。创意方案中至少一项直接主体证据、非重复递进与结尾主视觉。非大片创作不强制套该结构。
 - 商品、实际场景身份参考的 storyboard.references[].source 声明 user_provided 或 user_confirmed；未声明/未确认图不能绑定真实身份（普通非绑定风格图仅参考光色构图）。来源声明不验证真实图片内容或实际用户行为，须由 Agent 忠实提取；用户只确认一张时只用那张的可见特征，无精确参考时不能虚构品种，明确示意或等待真实照片。scope 声明 product_exterior / product_interior / product_full / scene / style；只有切面图时提示整品外观无参考并将该范围约束编入 Seedance 原文。source、scope 不发送至渠道，仍以真实 URL 和 role 构造 API 内容。
 - 新字段和报告进入冻结摘要；旧项目保持原记录及规格。局部改稿仍须重新编译；改变创意概念、身份、素材等则完整重新策划。实际 Seedance 视觉审片仍需真实使用与用户反馈，质量门禁不证明商品识别正确或创意成功。

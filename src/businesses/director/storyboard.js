@@ -6,7 +6,7 @@ import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,normalizeReferenceLocator,publicReferenceLocator} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v5';
+export const COMPILER_VERSION='seedance-storyboard-v6';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
 const object=(v,keys,label)=>{
@@ -136,7 +136,7 @@ function normalizeBeat(value){
 function normalizeShots(input,bible,totalMs,audio){
   const subjects=mapBy(bible.subjects),locations=mapBy(bible.locations);
   const shots=arr(input,120,'镜头',1).map(s=>{
-    object(s,['id','startMs','endMs','purpose','subjectIds','locationId','action','camera','transitionIn','transitionDetail','entryState','exitState','light','sound','dialogue','beat'],'镜头');
+    object(s,['id','startMs','endMs','purpose','subjectIds','locationId','action','camera','transitionIn','transitionDetail','entryState','exitState','light','sound','narration','dialogue','beat'],'镜头');
     const subjectIds=ids(s.subjectIds,12,'镜头主体');subset(subjectIds,subjects,'镜头主体');
     const locationId=id(s.locationId,'镜头场景');resolve(locations,locationId,'镜头场景');
     const shot={id:id(s.id,'镜头'),startMs:boundedInt(s.startMs,'镜头起点'),endMs:boundedInt(s.endMs,'镜头终点'),
@@ -151,12 +151,13 @@ function normalizeShots(input,bible,totalMs,audio){
         // Do not alter punctuation or wording.
         return {speakerId,line:text(d.line,1000,'镜头台词'),...(delivery?{delivery}:{})};
       })};
-    for(const [k,label] of [['transitionDetail','衔接说明'],['light','局部灯光'],['sound','场景声音']]){
-      const v=opt(s[k],220,label);if(v!==undefined)shot[k]=v;
+    for(const [k,label] of [['transitionDetail','衔接说明'],['light','局部灯光'],['sound','场景声音'],['narration','画外旁白']]){
+      const v=opt(s[k],k==='narration'?250:220,label);if(v!==undefined)shot[k]=v;
     }
     const beat=normalizeBeat(s.beat);if(beat!==undefined)shot.beat=beat;
     if(shot.endMs<=shot.startMs)throw Error('镜头时长无效：'+shot.id);
-    if(!audio&&(shot.dialogue.length||shot.sound))throw Error('无原生音频方案不得编入台词或声音字段');
+    if(!audio&&(shot.dialogue.length||shot.sound||shot.narration))throw Error('无原生音频方案不得编入台词或声音字段');
+    if(shot.narration&&shot.dialogue.length)throw Error('同镜画外旁白与画内台词不能同时安排');
     if(shot.transitionIn==='match_cut'&&!shot.transitionDetail)throw Error('匹配剪辑需要明确连接动作或画面依据');
     return shot;
   });
@@ -282,7 +283,7 @@ function compileSegment(group,storyboard,brief,treatment){
     '视觉风格：'+[style.mood,style.palette,style.lighting,style.texture].join('；')+'。'];
   if(storyboard.editorial)lines.push('本段整体节奏：'+({restrained:'克制、给信息留出时间',balanced:'自然推进、动作变化清晰',energetic:'利落、有明确节拍但动作可读'}[storyboard.editorial.rhythm])+'；统一视觉意象：'+storyboard.editorial.visualMotif+'（只在本段已设计内容中体现）。');
   if(storyboard.campaign){
-    lines.push('广告视觉概念（只约束本段安排，不增添未安排画面）：'+storyboard.campaign.concept+'。');
+    lines.push((storyboard.campaign.type==='product_intro'?'商品介绍的信息目标':'广告视觉概念')+'（只约束本段安排，不增添未安排画面）：'+storyboard.campaign.concept+'。');
     const shift=storyboard.campaign.shift;
     if(group.shotIds.includes(shift.fromShotId)&&group.shotIds.includes(shift.toShotId))lines.push('本段视觉递进：'+shift.visualChange+'。');
   }
@@ -313,6 +314,7 @@ function compileSegment(group,storyboard,brief,treatment){
   }
   for(const l of usedLocations)lines.push('场景「'+l.name+'」：'+l.description+'；保持 '+l.lockedDetails+'。'+(l.basis==='creative_design'?'此环境为创意示意，不引入未经确认的产地地貌、生产方式或地标。':l.basis==='reference'?'保持绑定场景参考的可见空间、植株或陈设。':l.basis==='user_description'?'按用户实际提供的环境信息呈现，不扩写未确认的产地特征。':''));
   // User-stated constraints are kept in the source and applied in every segment.
+  if(brief.request.origin)lines.push('用户明确的商品来源地：'+brief.request.origin+'。不据此推断品种、生产方式、地标或未确认特征。');
   if(brief.request.constraints.length)lines.push('用户硬约束：'+brief.request.constraints.join('；')+'。');
   if(brief.request.facts.length)lines.push('用户已提供事实：'+brief.request.facts.join('；')+'；不擅自增补未确认事实。');
   for(const [i,s] of shots.entries()){
@@ -332,6 +334,7 @@ function compileSegment(group,storyboard,brief,treatment){
     }
     if(brief.decision.generateAudio){
       if(s.sound)lines.push('现场声音：'+s.sound+'。');
+      if(s.narration)lines.push('画外旁白（不新增画内说话人，仅朗读原文）：“'+s.narration+'”');
       for(const d of s.dialogue)lines.push('说话人「'+bySubject.get(d.speakerId).name+'」'+(d.delivery?'（'+d.delivery+'）':'')+'：“'+d.line+'”');
     }
   }

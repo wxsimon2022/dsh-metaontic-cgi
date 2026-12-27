@@ -13,7 +13,7 @@ function loadBundled(path) {
 export const corePrompt=()=>loadBundled('system-prompt.md');
 export function loadRules(input) {
   const routed=routeRules(input);
-  return {scene:routed.scene,task:routed.task,modelFamily:routed.modelFamily,
+  return {scene:routed.scene,task:routed.task,modelFamily:routed.modelFamily,...(routed.campaignType?{campaignType:routed.campaignType}:{}),
     modules:routed.modules,
     instructions:routed.modules.map(path=>loadBundled(path)).join('\n\n---\n\n')};
 }

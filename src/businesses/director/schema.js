@@ -5,7 +5,7 @@ const object=(properties,required)=>({type:'object',properties,required,addition
 const arr=(items,maxItems)=>({type:'array',items,maxItems});
 export const requestSchema=object({
   scene:{type:'string',enum:SCENES},subject:str,goal:str,
-  audience:str,style:str,platform:{type:'string',enum:['short_feed','widescreen','unspecified']},
+  audience:str,style:str,origin:{type:'string',description:'仅提取用户明确的商品产地/来源地，包括商品名中的已明确地域；不要猜测或扩写未知地理。'},platform:{type:'string',enum:['short_feed','widescreen','unspecified']},
   durationSeconds:int,ratio:str,resolution:str,generateAudio:bool,
   campaignType:{type:'string',enum:CAMPAIGN_TYPES,description:'按用户传播目标提取类型；不额外向普通用户询问。'},
   productFidelity:{type:'string',enum:['creative_allowed','reference_required'],description:'仅在用户明确要求严格还原具体实物时选 reference_required；普通真实摄影风格不强制参考。'},

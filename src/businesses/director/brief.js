@@ -19,7 +19,7 @@ const list=(v,max,label)=>{
 };
 const PLATFORMS=['short_feed','widescreen','unspecified'];
 export const VIDEO_RATIOS=['16:9','9:16'];
-const REQUEST_FIELDS=['scene','subject','goal','audience','style','platform','durationSeconds','ratio','resolution','generateAudio','facts','constraints','dialogue','unresolved','productFidelity','campaignType'];
+const REQUEST_FIELDS=['scene','subject','goal','audience','style','platform','durationSeconds','ratio','resolution','generateAudio','facts','constraints','dialogue','unresolved','productFidelity','campaignType','origin'];
 const TREATMENT_FIELDS=['coreMessage','hook','development','ending','visualStyle','soundDesign'];
 
 export function normalizeRequest(input){
@@ -35,7 +35,7 @@ export function normalizeRequest(input){
     unresolved:list(input.unresolved,5,'需要用户澄清的矛盾')};
   if(own(input,'productFidelity'))request.productFidelity=input.productFidelity;
   if(own(input,'campaignType'))request.campaignType=input.campaignType;
-  for(const [key,label] of [['audience','目标受众'],['style','视觉风格']]){
+  for(const [key,label] of [['audience','目标受众'],['style','视觉风格'],['origin','用户明确产地或来源地']]){
     const v=optionalText(input[key],250,label);if(v!==undefined)request[key]=v;
   }
   if(own(input,'durationSeconds')){
