@@ -3,7 +3,7 @@
 const camera=(size,angle,movement,path,composition,focus)=>({size,angle,movement,path,composition,focus});
 export function lambStory(){
   return {title:'从风土到餐桌（创意示意）',creative:{
-    request:{scene:'food',subject:'带骨羊排',goal:'食材广告，展示从风土意象到实际烹饪成品的可见变化',durationSeconds:15,ratio:'16:9',generateAudio:false},
+    request:{scene:'food',style:'真实摄影',subject:'带骨羊排',goal:'食材广告，展示从风土意象到实际烹饪成品的可见变化',durationSeconds:15,ratio:'16:9',generateAudio:false},
     treatment:{coreMessage:'从风土到餐桌，一口看得见的焦香',hook:'金色曲线与风中的羊群',development:'羊排材质与真实烹饪过程',ending:'可信的成品英雄镜头',visualStyle:'暖金自然侧光与克制深色棚拍',soundDesign:'无原生音频'}},
     storyboard:{
       editorial:{intent:'commercial',visualMotif:'由自然弧线过渡到羊排轮廓，保持暖金色光线',emotionArc:'好奇、信任、期待、满足',rhythm:'balanced',focusSubjectIds:['lamb']},

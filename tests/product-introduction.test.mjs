@@ -50,7 +50,7 @@ function intro(audio=true){
 
 test('同一商品的六类用户措辞分流，介绍不误判为广告或品牌大片，不新增画幅/费用外的确认项',()=>{
   const cases=[
-    [user.goal,'product_intro'],['宣传民勤蜜瓜','regional_brand'],['给蜜瓜拍个广告','product_ad'],['展示蜜瓜切开过程','demonstration'],
+    [user.goal,'product_intro'],['宣传民勤蜜瓜','product_ad'],['宣传民勤蜜瓜的产地品牌','regional_brand'],['给蜜瓜拍个广告','product_ad'],['展示蜜瓜切开过程','demonstration'],
     ['记录瓜农采摘蜜瓜','documentary'],['做一个蜜瓜带货视频','sales_video'],['不要宣传大片，介绍民勤蜜瓜','product_intro'],['介绍民勤蜜瓜，不要广告','product_intro'],['介绍民勤蜜瓜的宣传视频','product_intro']
   ];
   for(const [goal,want] of cases){

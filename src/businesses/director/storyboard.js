@@ -1,3 +1,4 @@
+import {VISUAL_APPROACHES,VISUAL_EFFECTS,VISUAL_LABELS} from './visual-direction.js';
 import {SHOT_SIZES,ANGLES,MOVEMENTS,TRANSITIONS,EDITORIAL_INTENTS,RHYTHMS,BEAT_ROLES,SUBJECT_MOTIONS} from './storyboard-schema.js';
 import {CAMPAIGN_TYPES,CAMPAIGN_EVIDENCE,LOCATION_CONTEXTS} from './creative-engine.js';
 import {IDENTITY_KINDS,KNOWLEDGE_STATES,KNOWLEDGE_ASPECTS,KNOWLEDGE_BASES} from './product-knowledge.js';
@@ -6,7 +7,7 @@ import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,normalizeReferenceLocator,publicReferenceLocator} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v6';
+export const COMPILER_VERSION='seedance-storyboard-v7';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
 const object=(v,keys,label)=>{
@@ -257,8 +258,22 @@ function normalizeCampaign(value,shots){
   return {type:choice(value.type,CAMPAIGN_TYPES,'传播类型'),concept:text(value.concept,250,'创意概念'),differentiation:text(value.differentiation,250,'商品/地域差异点'),
     shift:{fromShotId:shotId(value.shift.fromShotId,'视觉递进起点'),toShotId:shotId(value.shift.toShotId,'视觉递进终点'),visualChange:text(value.shift.visualChange,250,'具体视觉变化')},evidence,heroShotId:shotId(value.heroShotId,'主视觉镜头')};
 }
+function normalizeVisualDesign(value,shots){
+  if(value===undefined)return undefined;
+  object(value,['approach','artDirection','escalation','climaxShotId','heroShotId','heroHoldMs','typography','effects'],'商业视觉设计');
+  const byShot=mapBy(shots),shotId=(v,label)=>{const k=id(v,label);resolve(byShot,k,label);return k;};
+  const effects=arr(value.effects,120,'逐镜效果',1).map(e=>{
+    object(e,['shotId','technique','element','motion','startState','endState','guard'],'逐镜效果');
+    return {shotId:shotId(e.shotId,'效果镜头'),technique:choice(e.technique,VISUAL_EFFECTS,'效果类型'),
+      ...Object.fromEntries(['element','motion','startState','endState','guard'].map(k=>[k,text(e[k],250,'效果 '+k)]))};
+  });
+  uniq(effects.map(e=>e.shotId),'主效果镜头');
+  return {approach:choice(value.approach,VISUAL_APPROACHES,'视觉风格'),artDirection:text(value.artDirection,450,'商业美术'),
+    escalation:text(value.escalation,350,'视觉高潮递进'),climaxShotId:shotId(value.climaxShotId,'高潮镜头'),heroShotId:shotId(value.heroShotId,'广告主视觉'),
+    heroHoldMs:boundedInt(value.heroHoldMs,'主视觉留停'),typography:choice(value.typography,['none','post_production'],'文字策略'),effects};
+}
 function normalizeStoryboard(input,brief,route,attachmentLookup){
-  object(input,['visualBible','shots','references','groups','editorial','campaign'],'专业分镜');
+  object(input,['visualBible','shots','references','groups','editorial','campaign','visualDesign'],'专业分镜');
   const references=arr(input.references===undefined?[]:input.references,9,'参考素材').map(r=>normalizedReference(r,route,attachmentLookup));uniq(references.map(r=>r.id),'参考素材');
   const refs=mapBy(references),bible=normalizeBible(input.visualBible,refs);
   const shots=normalizeShots(input.shots,bible,brief.decision.durationSeconds*1000,brief.decision.generateAudio);
@@ -266,7 +281,8 @@ function normalizeStoryboard(input,brief,route,attachmentLookup){
   verifyDialogue(brief.request,shots,bible);verifyIdentity(bible,shots,groups);
   const editorial=normalizeEditorial(input.editorial,bible);
   const campaign=normalizeCampaign(input.campaign,shots);
-  return {visualBible:bible,shots,references,groups,...(editorial?{editorial}:{}),...(campaign?{campaign}:{})};
+  const visualDesign=normalizeVisualDesign(input.visualDesign,shots);
+  return {visualBible:bible,shots,references,groups,...(editorial?{editorial}:{}),...(campaign?{campaign}:{}),...(visualDesign?{visualDesign}:{})};
 }
 
 const sec=ms=>String(ms/1000);
@@ -281,6 +297,12 @@ function compileSegment(group,storyboard,brief,treatment){
   const lines=['按以下镜头时序拍摄本段，统一画面质感。每个镜头只执行指定主运镜和可见动作。'+modelGuidance,
     '全片核心表达（仅作为本段主题，不新增镜头或主体）：'+treatment.coreMessage+'。',
     '视觉风格：'+[style.mood,style.palette,style.lighting,style.texture].join('；')+'。'];
+  if(storyboard.visualDesign){
+    const d=storyboard.visualDesign;
+    lines.push('商业视觉表现：'+VISUAL_LABELS[d.approach]+'（AI创意模拟，不伪造实拍）；商业美术：'+d.artDirection+'。商品真实形状、纹理、包装、材质优先于视觉效果。');
+    if(group.shotIds.includes(d.climaxShotId)&&group.shotIds.includes(d.heroShotId))lines.push('本段视觉高潮与收束：'+d.escalation+'。仅执行本段指定画面。');
+    lines.push(d.typography==='post_production'?'保留干净的后期文字安全区；本次视频不生成精确文字或额外商标，不执行后期排版。':'不新增装饰文字、伪造商标或水印。');
+  }
   if(storyboard.editorial)lines.push('本段整体节奏：'+({restrained:'克制、给信息留出时间',balanced:'自然推进、动作变化清晰',energetic:'利落、有明确节拍但动作可读'}[storyboard.editorial.rhythm])+'；统一视觉意象：'+storyboard.editorial.visualMotif+'（只在本段已设计内容中体现）。');
   if(storyboard.campaign){
     lines.push((storyboard.campaign.type==='product_intro'?'商品介绍的信息目标':'广告视觉概念')+'（只约束本段安排，不增添未安排画面）：'+storyboard.campaign.concept+'。');
@@ -326,6 +348,12 @@ function compileSegment(group,storyboard,brief,treatment){
       const campaign=storyboard.campaign;
       for(const e of campaign.evidence.filter(x=>x.shotId===s.id))lines.push('本镜需可见：'+e.observation+'。');
       if(campaign.heroShotId===s.id)lines.push('本镜为收束主视觉，清晰呈现已指定主体，不新增商品或文字。');
+    }
+    if(storyboard.visualDesign){
+      const d=storyboard.visualDesign,e=d.effects.find(x=>x.shotId===s.id);
+      if(e)lines.push('本镜商业主效果：'+e.element+'；起始：'+e.startState+'；动态过程：'+e.motion+'；结束：'+e.endState+'；特效边界：'+e.guard+'。不改变未经确认的商品身份或结构。');
+      if(d.climaxShotId===s.id)lines.push('本镜为视觉高潮，主效果清晰可读，避免额外叠加无关粒子或运镜。');
+      if(d.heroShotId===s.id)lines.push('本镜为最终广告主视觉，结束前计划留停 '+sec(d.heroHoldMs)+' 秒，保持核心主体可辨认，特效不遮挡主体。');
     }
     if(s.beat){
       const b=s.beat;
@@ -396,6 +424,9 @@ export function reviseShotSource(spec,shotId,changes){
   const storyboard=structuredClone(spec.storyboard);
   const shot=storyboard.shots.find(s=>s.id===shotId);
   if(!shot)throw Error('原项目找不到待修改镜头');
+  const v=storyboard.visualDesign;
+  if(v&&(v.heroShotId===shotId||v.climaxShotId===shotId||v.effects.some(e=>e.shotId===shotId))&&['purpose','action','entryState','exitState','transitionDetail','beat'].some(k=>own(changes,k)))
+    throw Error('商业视觉效果、高潮或主视觉关联镜头需要完整重编，以便同步 visualDesign、动作、节拍与状态。');
   const {camera,beat,...rest}=changes;
   if(own(changes,'camera')){
     object(camera,['size','angle','movement','path','composition','focus','lens'],'局部摄影修改');

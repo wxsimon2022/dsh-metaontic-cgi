@@ -1,3 +1,4 @@
+import {VISUAL_APPROACHES} from './visual-direction.js';
 import {CAMPAIGN_TYPES} from './creative-engine.js';
 import {SCENES} from '../../core/manifest.js';
 const str={type:'string'},int={type:'integer'},bool={type:'boolean'};
@@ -7,6 +8,7 @@ export const requestSchema=object({
   scene:{type:'string',enum:SCENES},subject:str,goal:str,
   audience:str,style:str,origin:{type:'string',description:'仅提取用户明确的商品产地/来源地，包括商品名中的已明确地域；不要猜测或扩写未知地理。'},platform:{type:'string',enum:['short_feed','widescreen','unspecified']},
   durationSeconds:int,ratio:str,resolution:str,generateAudio:bool,
+  visualApproach:{type:'string',enum:VISUAL_APPROACHES,description:'仅提取用户明确选择的视觉风格；未明确省略，由简报推荐 CGI 或对应摄影方式。'},
   campaignType:{type:'string',enum:CAMPAIGN_TYPES,description:'按用户传播目标提取类型；不额外向普通用户询问。'},
   productFidelity:{type:'string',enum:['creative_allowed','reference_required'],description:'仅在用户明确要求严格还原具体实物时选 reference_required；普通真实摄影风格不强制参考。'},
   facts:arr(str,20),constraints:arr(str,20),unresolved:arr(str,5),

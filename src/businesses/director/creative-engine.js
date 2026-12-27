@@ -17,15 +17,15 @@ export function recommendCreativeDirection(request){
   const positive=goal.replace(/(?:不要|不需要|不是|不做|无需|不是要|别做|不拍)\s*(?:[^，。；、！？,;!?\n]{0,4}?)?(?:宣传大片|品牌大片|广告大片|广告|带货|演示|介绍|纪实|宣传)/gu,'');
   const cinematic=/(?:宣传|广告|品牌|形象|文旅)大片|大片(?:感|级)(?:宣传|广告)/u.test(positive);
   const intro=productScene&&/介绍|科普|认识一下|了解一下|讲解/u.test(positive)&&!/广告|带货|促销/u.test(positive)&&!cinematic;
-  const regional=!intro&&(/(?:产地|地域|家乡|文旅|城市|地方特产)(?:的|品牌)?(?:宣传|推广|广告|大片|品牌)/u.test(positive)||(request.scene==='tourism'&&/宣传|推广|大片/u.test(positive))||
-    (Boolean(request.origin)&&/宣传|推广/u.test(positive)&&!/广告|带货/u.test(positive)));
+  const regional=!intro&&(/(?:产地|地域|家乡|文旅|城市|地方特产)(?:的|品牌)?(?:宣传|推广|广告|大片|品牌)/u.test(positive)||(request.scene==='tourism'&&/宣传|推广|大片/u.test(positive)));
   const sales=/带货|促销|卖货|购物转化|促成购买/u.test(positive);
   const documentary=/纪实|纪录片|记录.{0,18}(?:采摘|收获|生产|制作|劳作|生活)/u.test(positive);
   const demo=/演示|教程|操作步骤|展示.{0,24}(?:切开|使用|安装|操作|制作)(?:的)?过程/u.test(positive);
-  let type=explicit??(regional?'regional_brand':cinematic?'brand_film':sales?'sales_video':documentary?'documentary':demo?'demonstration':intro?'product_intro':request.scene==='documentary'?'documentary':['commercial','product'].includes(request.scene)||/广告|电商|商品宣传|宣传|推广/u.test(positive)?'product_ad':'standard');
+  let type=explicit??(regional?'regional_brand':cinematic?'brand_film':sales?'sales_video':documentary?'documentary':demo?'demonstration':intro?'product_intro':request.scene==='documentary'?'documentary':['commercial','product'].includes(request.scene)||/广告|电商|商品宣传|宣传|推广/u.test(positive)||productScene&&/CGI|TVC|三维特效/iu.test(positive)?'product_ad':'standard');
   // Do not let a mismatched extracted label turn a clear introduction into
   // generic advertising, or let a product label downgrade a flagship request.
-  if((cinematic||regional)&&!flagship.has(type))type=regional?'regional_brand':'brand_film';
+  if(regional)type='regional_brand';
+  else if(cinematic&&(!flagship.has(type)||productScene&&request.origin&&type==='regional_brand'))type='brand_film';
   else if(!cinematic&&!regional){
     if(sales)type='sales_video';
     else if(documentary)type='documentary';

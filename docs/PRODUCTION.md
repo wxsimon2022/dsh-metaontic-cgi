@@ -93,7 +93,7 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 
 
 ## 创意引擎与素材边界
-- brief.creativeDirection 推荐传播类型，基于用户意图和少量显式关键词做辅助路由；语义分类仍由单 Agent 负责，request.campaignType 可声明明确类型，不增加用户问询。支持 product_intro / regional_brand / brand_film / product_ad / sales_video / demonstration / documentary / standard。明确宣传大片/地域品牌不得降级为普通商品轮转；明确介绍不得降级为切开/转台展示。品牌大片和地域品牌必须提供 storyboard.campaign：type、concept、differentiation、shift（真实镜头 ID 和可见变化）、evidence（镜头证据类型及观察描述）、heroShotId。
+- brief.creativeDirection 推荐传播类型，基于用户意图和少量显式关键词做辅助路由；语义分类仍由单 Agent 负责，request.campaignType 可声明明确类型，不增加用户问询。支持 product_intro / regional_brand / brand_film / product_ad / sales_video / demonstration / documentary / standard。具名商品的产地字段不是地域传播意图，明确宣传大片/地域品牌不得降级为普通商品轮转；明确介绍不得降级为切开/转台展示。品牌大片和地域品牌必须提供 storyboard.campaign：type、concept、differentiation、shift（真实镜头 ID 和可见变化）、evidence（镜头证据类型及观察描述）、heroShotId。
 - 商品介绍额外采用 request.origin（仅用户明确的来源地，不猜测）、editorial.intent=informational、campaign.type=product_intro；复用 campaign 证据与收束结构。film_director_rules 传 brief.creativeDirection.type 作为 campaignType，按需加载专项模块。核查早期核心商品、实际可见特征、信息递进、已明确来源地与商品共同场景链（中性画面可由实际旁白点明来源并提示限制），以及最后主体收束。没有产地资料的示意不能冒充实拍。没有明确产地的其他商品不硬加产地。
 - storyboard.shots[].narration 为可选原生画外旁白原文（不虚构画内人物）。声音关闭不得传；同镜不能与 dialogue 并存。以口播字符/词数估计时长、提示或拦截过密表达；实际发音与声音仍需真实验收。用户原始台词保护和审查/费用机制不变。
 
@@ -126,3 +126,9 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 - 仅记录可解释的观察、严重程度、真正采样时间及可能相关的计划镜头，并给出核对与改稿方向；不输出百分制总分或“专业成片全部通过”。所有维度不确定时返回 inconclusive。抽样未覆盖的瞬间、动态流畅度、声音、逐字对白、货品实物鉴定仍无法验证。action=read 读取已记录且原片未变化的报告，避免重复图像 token。无真实帧或视觉能力、解码失败、模型变化、取消等明确返回 unavailable 或失效，不阻塞原视频交付。
 - 只读图像审查及报告记录，不改变冻结分镜、任务状态、审核及付费授权；原视频始终可用。用户明确要求改稿才走原有单镜/联合改稿或完整重新编译；新视频仍需独立审核和付费确认，不自动重拍。
 - 自动化采用真实 FFmpeg 合成测试片验证解码、真实张数/PTS，并在模拟 DSH 附件/视觉路由/会话工具结果下检查端到端；未安装 FFmpeg 的 CI 可跳过真实解码专项，其他门禁测试继续。真实 DSH/当前视觉模型的实际观察质量仍待联调，不把模拟检查当实际 AI 审片。
+
+## CGI 商业视觉
+
+- film_director_brief 返回 visualDirection（approach、commercialDesignRequired、推荐来源）；只有用户明确选择视觉方式才填写 request.visualApproach。商品宣传大片默认 CGI，不因商品名中的明确产地自动变成地域纪实；确实要推广地域则保留地域证据并可采用 hybrid_tvc。显式真实摄影/纪实优先。
+- film_director_rules 传 visualApproach=brief.visualDirection.approach；按需加载 commercial-visual、cgi-effects。commercialDesignRequired=true 时 storyboard.visualDesign 必填：approach、artDirection、escalation、climaxShotId、heroShotId、heroHoldMs、typography、effects（每镜至多一主效果，绑定实际 shotId、technique、element、motion、startState、endState、guard）。错误由导演质量门禁拒绝保存。具体文字仅预留后期安全区，不自动合成或产生文字。
+- 所有 CGI 元素仅是同一个 Seedance 请求中的画面目标；不引入新 API、渲染器、视频参考上传、付费图片或额外生成。商品档案和真实参考不因视觉特效放宽；严格商品复原仍需真实参考。已保存旧方案保持冻结，改变整体动效契约需完整重编。

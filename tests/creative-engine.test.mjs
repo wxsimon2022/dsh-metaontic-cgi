@@ -18,7 +18,7 @@ const codes=r=>r.spec.quality.issues.filter(x=>x.severity==='error').map(x=>x.co
 // Synthetic regression, NOT a verified cultivar/production reference or real
 // advertisement. This fixture tests what the Agent must express in the contract.
 function campaign(){
-  const s=exampleStory({subject:'民勤金红宝蜜瓜',goal:'生成10秒民勤金红宝蜜瓜的宣传大片',durationSeconds:10,campaignType:'regional_brand',
+  const s=exampleStory({subject:'民勤金红宝蜜瓜',goal:'生成10秒民勤金红宝蜜瓜的宣传大片',durationSeconds:10,campaignType:'regional_brand',style:'真实摄影',
     facts:['测试假设用户描述：种植在瓜田、黄皮橙红肉；无图片，仅供创意示意']});
   const {visualBible:b,editorial:e}=s.storyboard;
   Object.assign(b.subjects[0],{name:'金红宝蜜瓜',appearance:'依用户描述表现黄皮橙红果肉的品类特征，不猜测未知完整外形或品种细节',basis:'user_description',lockedDetails:'保持用户描述的果皮和果肉颜色，不添加其他品类花纹',knowledge:{identityKind:'specific',status:'grounded',facts:[{aspect:'exterior',statement:'用户描述黄皮橙红肉',basis:'user',evidence:'测试假设用户描述：种植在瓜田、黄皮橙红肉；无图片，仅供创意示意'}],unknowns:['确切外形及网纹']},
