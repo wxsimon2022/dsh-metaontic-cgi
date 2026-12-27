@@ -3,7 +3,7 @@ import {hash,assertConfig,publicConfig,digest} from '../../providers/seedance/co
 import {createSeedanceClient} from '../../providers/seedance/client.js';
 import {buildBody,normalizeSpec,productionDigest,publicReferenceLocator} from './spec.js';
 import {downloadVideo} from './download.js';
-import {creativeReviewSummary} from '../director/brief.js';
+import {reviewQuestion,costQuestion,reconcileQuestion} from './confirmation.js';
 import {compileDirectorSource,publicStoryboard,storyboardPreview,reviseShotsSource} from '../director/storyboard.js';
 import {createKeyframePreview} from '../director/keyframe-preview.js';
 import {mapResultFeedback} from '../director/result-feedback.js';
@@ -124,9 +124,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     return store.lock(id,async()=>{
       const p=await get(id,owner);verifyProject(p);
       if(p.review?.digest===p.digest)return viewProject(p,{includePlan:true});
-      const summary=p.spec.plan.segments.map(s=>s.id+' '+(s.startMs/1000)+'–'+(s.endMs/1000)+'秒').join('；');
-      const question='审核本次保存的视频方案：'+p.spec.title+(p.take?'（独立重拍第 '+p.take.number+' 版，沿用原方案，原任务保留）':'')+'；'+p.spec.plan.totalDurationMs/1000+'秒，'+p.spec.ratio+'，'+p.spec.resolution+'，'+p.route.model+'；'+summary+creativeReviewSummary(p.spec.creative)+(p.spec.storyboard?'；'+p.spec.storyboard.shots.length+' 个专业镜头，'+p.spec.plan.segments.length+' 个生成段；请核对已展示的画面风格、镜头设计与衔接':'')+(p.spec.quality?'；创意设计规则通过，'+p.spec.quality.issues.length+' 项编辑建议（非实际成片审核）':'')+(p.spec.storyboard?.campaign?'；宣传创意：'+p.spec.storyboard.campaign.concept:'')+(p.spec.quality?.productKnowledge?'；商品认知：'+p.spec.quality.productKnowledge.products.map(k=>k.name+'（'+({grounded:'有声明依据',illustrative:'创意示意',unresolved:'待确认'}[k.status])+'）').join('、')+'；来源与未知项请核对已展示方案':'')+(p.spec.quality?.productFidelity?'；商品及场景真实性：'+p.spec.quality.productFidelity.notice:'')+'。请核对刚展示的创作方案、原始台词（如有）与参考素材用途。本次审核不提交任务、不扣费；制作费用另确认。';
-      const result=await ask(exec,{id:'film_review',header:'视频方案审核',question,approveLabel:'方案通过',rejectLabel:'需要修改'});
+      const result=await ask(exec,reviewQuestion(p));
       if(!result?.approved||exec?.signal?.aborted)return {...viewProject(p),feedback:result?.feedback??null,reason:'未获得方案审核通过'};
       verifyProject(p);p.review={digest:p.digest,at:now()};await save(p);
       return viewProject(p,{includePlan:true});
@@ -142,8 +140,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       if(index>0){const preceding=p.jobs[p.spec.plan.segments[index-1].id];if(preceding.state!=='succeeded'||!preceding.videoUrl)throw Error('请先生成并检查上一段的真实结果；本阶段只生成独立片段');}
       const summaryBody=buildBody(p.spec,segmentId,p.route,{validateOnly:true});
       const attachmentIds=p.spec.plan.segments[index].referenceIds.map(r=>p.spec.plan.references.find(x=>x.id===r)?.attachmentId).filter(Boolean);
-      const question='制作「'+p.spec.title+'」'+(p.take?'（独立重拍第 '+p.take.number+' 版，可能新增费用）':'')+'第'+(index+1)+'段：'+summaryBody.duration+'秒，'+summaryBody.ratio+'，'+summaryBody.resolution+'；模型 '+summaryBody.model+'，原生音频 '+(summaryBody.generate_audio?'开启':'关闭')+'。'+(attachmentIds.length?'本段将把 '+new Set(attachmentIds).size+' 张已绑定用户附件图片发送至当前视频渠道。':'')+'当前没有可靠报价，按渠道实际用量收费。本次仅提交这一段；提交结果不明不会自动重试。是否同意付费生成？';
-      const approval=await ask(exec,{id:'film_cost',header:'视频制作费用确认',question,approveLabel:'同意付费生成本段',rejectLabel:'暂不生成'});
+      const approval=await ask(exec,costQuestion(p,summaryBody,index,new Set(attachmentIds).size));
       if(!approval?.approved||exec?.signal?.aborted)return {...viewProject(p),reason:'未获得本段费用授权，未发送请求'};
       // Do not use a stale config snapshot after the user has reviewed.
       verifyProject(p);
@@ -235,7 +232,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       if(Object.values(p.jobs).some(x=>x.taskId===taskId))throw Error('该任务已绑定同一项目中的其他段');
       const result=await clientFactory(cfg).query(taskId,exec?.signal);
       if(result.id!==taskId||result.model!==p.route.model)throw Error('原任务 ID 或模型与保存方案不匹配，不能关联');
-      const confirmation=await ask(exec,{id:'film_reconcile',header:'关联渠道原任务',question:'原提交状态未知。请在渠道后台确认此任务 ID 确实来自该次提交：'+taskId+'。仅关联并查询，不提交或新增费用。',approveLabel:'已核实，关联原任务',rejectLabel:'不关联'});
+      const confirmation=await ask(exec,reconcileQuestion(taskId));
       if(!confirmation?.approved||exec?.signal?.aborted)return {...viewProject(p),reason:'未关联'};
       verifyProject(p);
       j.taskId=taskId;j.state=result.state;j.videoUrl=result.videoUrl;j.error=result.errorCode?{code:result.errorCode}:null;await save(p);
