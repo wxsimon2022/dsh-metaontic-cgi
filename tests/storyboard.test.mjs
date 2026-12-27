@@ -87,8 +87,8 @@ test('30秒按真正镜头切点分组；2.0两段、2.5在配置允许时一段
 });
 test('真实身份参考按实际段输入顺序编号，缺失绑定、虚构ID及未启用参考均拒绝',()=>{
   const s=longStory();s.storyboard.references=[
-    {id:'photo',kind:'image',role:'reference_image',url:'https://cdn.example.test/product.png?sig=example-only'},
-    {id:'mood',kind:'image',role:'reference_image',url:'https://cdn.example.test/mood.png'}];
+    {id:'photo',kind:'image',role:'reference_image',source:'user_confirmed',scope:'product_exterior',url:'https://cdn.example.test/product.png?sig=example-only'},
+    {id:'mood',kind:'image',role:'reference_image',source:'user_confirmed',url:'https://cdn.example.test/mood.png'}];
   const melon=s.storyboard.visualBible.subjects[0];melon.basis='reference';melon.referenceIds=['photo'];
   s.storyboard.groups=[
     {id:'a',shotIds:['s1','s2','s3'],referenceIds:['photo'],reason:'瓜田和产品'},
@@ -141,7 +141,7 @@ test('准备时重新编译校验冻结摘要；同一输入复用项目，无�
   await assert.rejects(service.prepare(s,owner),/previewDigest/);
   await assert.rejects(service.prepare({...s,previewDigest:'0'.repeat(64)},owner),/已变化/);
   const p=await service.prepare({...s,previewDigest:preview.digest},owner);
-  assert.equal(p.status,'draft');assert.equal(p.storyboard.shots.length,3);assert.equal(p.compilerVersion,'seedance-storyboard-v3');
+  assert.equal(p.status,'draft');assert.equal(p.storyboard.shots.length,3);assert.equal(p.compilerVersion,'seedance-storyboard-v4');
   assert.equal((await service.prepare({...s,previewDigest:preview.digest},owner)).projectId,p.projectId);
   await assert.rejects(service.submit(p.projectId,'seg1',owner,exec),/审核/);
   await service.review(p.projectId,owner,exec);assert.equal(posts,0);

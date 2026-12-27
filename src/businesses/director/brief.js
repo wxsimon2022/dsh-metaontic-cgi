@@ -1,4 +1,5 @@
 import {SCENES} from '../../core/manifest.js';
+import {CAMPAIGN_TYPES,recommendCreativeDirection} from './creative-engine.js';
 import {planDurations} from '../video/planning.js';
 
 const own=(o,k)=>Object.hasOwn(o,k);
@@ -18,13 +19,14 @@ const list=(v,max,label)=>{
 };
 const PLATFORMS=['short_feed','widescreen','unspecified'];
 export const VIDEO_RATIOS=['16:9','9:16'];
-const REQUEST_FIELDS=['scene','subject','goal','audience','style','platform','durationSeconds','ratio','resolution','generateAudio','facts','constraints','dialogue','unresolved','productFidelity'];
+const REQUEST_FIELDS=['scene','subject','goal','audience','style','platform','durationSeconds','ratio','resolution','generateAudio','facts','constraints','dialogue','unresolved','productFidelity','campaignType'];
 const TREATMENT_FIELDS=['coreMessage','hook','development','ending','visualStyle','soundDesign'];
 
 export function normalizeRequest(input){
   object(input,REQUEST_FIELDS,'创作需求');
   if(!SCENES.includes(input.scene))fail('创作题材');
   if(own(input,'productFidelity')&&!['creative_allowed','reference_required'].includes(input.productFidelity))fail('商品还原要求');
+  if(own(input,'campaignType')&&!CAMPAIGN_TYPES.includes(input.campaignType))fail('传播类型');
   const platform=input.platform??'unspecified';
   if(!PLATFORMS.includes(platform))fail('发布用途');
   const request={scene:input.scene,subject:requiredText(input.subject,500,'创作主体'),
@@ -32,6 +34,7 @@ export function normalizeRequest(input){
     facts:list(input.facts,20,'用户事实'),constraints:list(input.constraints,20,'用户硬约束'),
     unresolved:list(input.unresolved,5,'需要用户澄清的矛盾')};
   if(own(input,'productFidelity'))request.productFidelity=input.productFidelity;
+  if(own(input,'campaignType'))request.campaignType=input.campaignType;
   for(const [key,label] of [['audience','目标受众'],['style','视觉风格']]){
     const v=optionalText(input[key],250,label);if(v!==undefined)request[key]=v;
   }
@@ -103,7 +106,7 @@ export function recommendBrief(input,route=null){
   if(speechBudget!==null&&speechBudget>decision.durationSeconds)warnings.push('原始台词粗略预算约 '+speechBudget+' 秒（不含表演停顿；非实际语速测量），超过目标片长。先集中确认延长或经用户同意修改原文，不能默默删词。');
   if(request.dialogue.length&&!decision.generateAudio)block('DIALOGUE_AUDIO_CONFLICT','有用户原始台词却选择无原生音频；需明确是否取消台词、启用原生音频，或仅交付后期方案（插件当前不会自动配音/字幕）。');
   if(!route&&(!Number.isSafeInteger(decision.durationSeconds)||decision.durationSeconds<4||decision.durationSeconds>300))block('UNSUPPORTED_DURATION','片长超出当前制作层4–300秒范围。');
-  return {request,decision,sources,ratioOptions,modelFamily:route?.family??'unknown',model:route?.model??null,
+  return {request,decision,sources,ratioOptions,creativeDirection:recommendCreativeDirection(request),modelFamily:route?.family??'unknown',model:route?.model??null,
     plannedRequestCount:windows?.requestCount??null,windows:windows?.windows??null,speechBudgetSeconds:speechBudget,blockers,warnings,
     notice:'推荐值不是用户授权；实际制作时必须集中展示并通过方案审核，之后仍独立确认费用。'};
 }

@@ -89,3 +89,10 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 - 涉及商品宣传的场景填写 basis（user_description / creative_design / reference）。reference 必须绑定已登记 reference_image ID，并在每个使用场景的生成段真正传入；按真实素材顺序编译主体及场景作用。反对编造农田、品种、切面、包装及未证实产地。仅声明依据，不验证图片内容或地理事实。
 - 普通真实摄影风格默认允许创意示意；未绑定商品实物时在审核中标明风险并建议真实图片，不强制增加问答。用户严格要求具体实物还原时，request.productFidelity=reference_required，需要渠道启用全参考、核心商品身份参考与对应绑定；不自动改成文生视频。当前仅支持用户有权提供的公网 HTTPS 参考图，未实现本地素材上传。
 - 缺少商品真实性档案/场景依据、严格模式缺少核心商品参考时质量门禁失败。预览及人工审核显示商品/场景依据；编译与保存服务同一校验。规则不鉴定产品、不评估实际画面，不承诺真实还原。已经冻结的旧项目不追溯改变；若外观/场景档案或参考需整改，完整重编为新草案，重新审核及费用确认。
+
+
+## 创意引擎与素材边界
+- brief.creativeDirection 推荐传播类型，基于用户意图和少量显式关键词做辅助路由；语义分类仍由单 Agent 负责，request.campaignType 可声明明确类型，不增加用户问询。明确宣传大片/地域品牌不得降级为普通商品轮转。品牌大片和地域品牌必须提供 storyboard.campaign：type、concept、differentiation、shift（真实镜头 ID 和可见变化）、evidence（镜头证据类型及观察描述）、heroShotId。
+- 地域商品宣传的 origin_context 与实际核心商品在同一生产场景链相连；location.contextKind 明确 production / place / neutral / metaphor。风景或象征摆拍不能代替生产语境。创意方案中至少一项直接主体证据、非重复递进与结尾主视觉。非大片创作不强制套该结构。
+- 商品、实际场景身份参考的 storyboard.references[].source 声明 user_provided 或 user_confirmed；未声明/未确认图不能绑定真实身份（普通非绑定风格图仅参考光色构图）。来源声明不验证真实图片内容或实际用户行为，须由 Agent 忠实提取；用户只确认一张时只用那张的可见特征，无精确参考时不能虚构品种，明确示意或等待真实照片。scope 声明 product_exterior / product_interior / product_full / scene / style；只有切面图时提示整品外观无参考并将该范围约束编入 Seedance 原文。source、scope 不发送至渠道，仍以真实 URL 和 role 构造 API 内容。
+- 新字段和报告进入冻结摘要；旧项目保持原记录及规格。局部改稿仍须重新编译；改变创意概念、身份、素材等则完整重新策划。实际 Seedance 视觉审片仍需真实使用与用户反馈，质量门禁不证明商品识别正确或创意成功。

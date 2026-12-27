@@ -30,7 +30,7 @@ export function makeTools(ctx,config={},dependencies={}) {
   return [
     {
       name:'film_director_brief',
-      description:'生成结构化导演简报，缺少用户明确画幅时优先弹出画幅选择（16:9 / 9:16）；无法取得明确选择则返回阻塞项，需等待用户文字选择，不猜测。其他缺失规格由工具推荐。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
+      description:'生成结构化导演简报，缺少用户明确画幅时优先弹出画幅选择（16:9 / 9:16）；无法取得明确选择则返回阻塞项，需等待用户文字选择，不猜测。其他缺失规格由工具推荐，按传播目标返回创意方向（品牌大片/地域品牌/商品广告等）。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
       timeoutMs:300000,
       parameters:requestSchema,
       async execute(args,exec){
@@ -52,7 +52,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'film_director_compile',
-      description:'只读预览专业分镜：输入 title、简报 creative、视觉一致性档案和结构化镜头 storyboard。按真实渠道配置自动分组或校验显式分组、原始台词、首尾状态和素材绑定，增加全片 editorial 与逐镜 beat，返回导演质量规则 quality（含商品真实性档案和场景依据；错误须整改、警告需核对），编译每段 Seedance 提示词并返回 previewDigest。默认只返回供用户审核的方案/镜头/规格，不返回完整执行提示词；只有用户主动要求查看才传 includePrompts=true。不会保存、提交、收费或评估实际成片。无密钥时仍可预览合法配置。',
+      description:'只读预览专业分镜：输入 title、简报 creative、视觉一致性档案和结构化镜头 storyboard。按真实渠道配置自动分组或校验显式分组、原始台词、首尾状态和素材绑定，增加全片 editorial 与逐镜 beat，返回导演质量规则 quality（含宣传大片创意契约、商品真实性档案、场景和素材依据；错误须整改、警告需核对），编译每段 Seedance 提示词并返回 previewDigest。默认只返回供用户审核的方案/镜头/规格，不返回完整执行提示词；只有用户主动要求查看才传 includePrompts=true。不会保存、提交、收费或评估实际成片。无密钥时仍可预览合法配置。',
       parameters:promptVisibilitySchema(directorSourceSchema),
       execute(args,exec){
         guard(exec,ctx);

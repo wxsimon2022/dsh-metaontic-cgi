@@ -41,6 +41,13 @@
 - 每次普通切镜也填 transitionDetail：为何从上一镜进入这一镜，具体说明因果、图形、动作、空间、主体或声音关系，不写“自然衔接”等空话。连续镜头仍必须满足场景和首尾状态的一致性。不要为题材套统一高级运镜；先选真实可见目标再选摄影。
 - 预览返回 quality.readyForReview、issues（带 code、severity、shotIds、推荐整改）。规则失败不可保存制作；先整改对应原始字段并重新编译，禁止手改提示词或伪造审核/质量结论。对编译返回的警告复核是否符合用户硬约束、片长和实际模型；不用向用户展示机械分数或声称真实画质已验证。
 
+## 创意引擎（宣传片/广告）
+- 先判断传播目标：地域品牌、品牌大片、商品广告、产品演示、纪实或普通影视。film_director_brief 的 creativeDirection 给出建议；语义明确时提取 request.campaignType（regional_brand / brand_film / product_ad / demonstration / documentary / standard）。不要额外询问用户专业类型。用户说“宣传大片”不能自动降级成慢推、旋转、摆一排商品；地域特产宣传优先地域品牌与可见的真实生产/地域连接。若目标明确为单纯电商展示或纪实，遵从实际目标。
+- 品牌大片或地域品牌必填 storyboard.campaign：type、concept（可被观众看到的中心创意）、differentiation（该主体/地域独有或有依据的传播差异）、shift（fromShotId、toShotId、visualChange）、evidence（shotId、kind、observation），heroShotId（结尾主视觉）。证据类型 origin_context / observable_feature / use_or_process / outcome；与镜头实际描写、核心主体、节拍角色一一对应。用画面尺度、空间反差、动作与结果、用途或细节变化建立递进，既不强制硬切也不强求航拍；10秒通常2–4个能读清的镜头，一次生成段。禁止单纯用运镜变换充当信息变化。
+- 地域商品品牌：场景 contextKind=production（实际或明确示意的生产/种植环境）、place（地域生活/地标）、neutral（中性棚拍）、metaphor（象征性风景）。origin_context 必须与核心主体在同一生产场景链相连；象征沙丘、布料、孤立摆拍不能冒充地域生产证据。没有产地依据时不虚构地标、地貌、作物或认证；采用合理中性/示意场景并明确限制。
+- 精确商品名称和品种优先于光色或视觉创意，不能凭名字拆字推断果皮/果肉颜色、包装、材质或结构。用户明确指出哪张图不对，不再使用该图作为身份或场景参考；只根据实际确认的商品照片/事实锁定商品，通用图片不能冒充实物。真实商品和产地照片分别绑定，不能互相替代。产品/场景引用的 reference_image.source 仅按实际声明 user_provided / user_confirmed，其他为 unverified（仅可作非身份的风格倾向）；不假装已搜索、核实或上传图片。一张用户确认的照片只控制图中可见特征。商品身份图 scope=product_exterior（整品可见外观）/product_interior（内部或切面）/product_full（整品与内部都可见），真实场景图 scope=scene，纯风格图 scope=style；只确认切面时不能推断未见整果，严格整品还原需补整品图。
+- 先执行语义审稿：不看旁白是否能认出商品、为什么是这个地方/品牌、前后画面是否带来新信息、结尾是否留有记忆点？删除装饰性重复动作、泛化水滴/沙丘/飘布和滥用光效。quality.campaign 是结构审查，不是实际创意质量或品种识别模型；通过后仍需真实导演判断及用户审核。只展示创意概念和简明分镜，不展示内部评分或原执行词。
+
 ## 商品真实性控制（实际制作）
 - 对商品、食材、农产品广告及其他可见核心商品，在设计前加载 product-fidelity 知识模块。先识别真实商品和场景依据，再选镜头；普通拍得真实可采用创意示意，不自动额外问询或付费。用户明确要求严格还原实际商品时在 request.productFidelity 填 reference_required；需要可访问实物 HTTPS 全参考和实际渠道支持，不得自动改成创意示意。用户允许示意可填 creative_allowed。无用户素材时不能假称可上传本地照片、看过真实产品、验证过产地或鉴定品质。
 - 商品主体 productFidelity 必须包含 form、surface、material、interior、continuity、avoid；无内部展示明确写不展示，不能编造切面或材质。所有相关场景填写 basis（user_description / creative_design / reference）；参考场景必须绑定实际 referenceIds。不要把风格图用作真实商品身份或虚构地域环境。未确定具体种植、工艺、实物特征则用可信的类型/中性环境并声明创意示意；存在产品身份或地理事实冲突先最少澄清。
