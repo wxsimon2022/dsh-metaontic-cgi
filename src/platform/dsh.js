@@ -32,6 +32,7 @@ const str={type:'string'}, int={type:'integer'};
 const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
 function guard(exec,ctx){if(!isDirector(exec,ctx))throw new Error('请切换至 AI影视导演预设再使用该工具。');}
 export function makeTools(ctx,config={},dependencies={}) {
+  const ratios=new WeakMap();
   const research=dependencies.research??createProductResearch(dependencies.getWebService??(()=>null));
   const materials=dependencies.materials??createMaterials(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
   const visualHost=dependencies.visualHost??createVisualHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),exec=>exec?.agent?.ctx?.get?.('llm')??ctx.get?.('llm'));
@@ -54,14 +55,29 @@ export function makeTools(ctx,config={},dependencies={}) {
         let resolved=null;
         try{resolved=(dependencies.configSource??(()=>resolveConfig(config)))();}catch{/* 无合法配置时仍允许设计草案。 */}
         const route=resolved?.route;
+        const session=exec.agent.session;
+        // A pre-production draft has no project ID. Only reuse an answer within
+        // the same host turn, and only for an unchanged creative objective.
+        let turn;
+        try{
+          const events=await session.readEvents?.();
+          turn=events?.findLast(e=>e.type==='turn/start')?.seq;
+        }catch{} // Missing turn identity must never imply a default ratio.
+        const key=Number.isSafeInteger(turn)?JSON.stringify([turn,args.subject,args.goal,args.scene,args.platform,args.durationSeconds,args.campaignType]):null;
         let brief=recommendBrief(args,route??null);
         let ratioSelection={status:brief.blockers.some(b=>b.code==='UNSUPPORTED_RATIO')?'unsupported':'user_stated'};
         if(brief.blockers.some(b=>b.code==='RATIO_CHOICE_REQUIRED')){
-          ratioSelection=await askVideoRatio(ctx,exec,brief.ratioOptions);
+          const previous=ratios.get(session);
+          ratioSelection=key&&previous?.key===key&&!exec.signal?.aborted&&brief.ratioOptions.includes(previous.ratio)
+            ?{status:'selected',ratio:previous.ratio,reused:true}
+            :await askVideoRatio(ctx,exec,brief.ratioOptions);
           if(ratioSelection.status==='selected'){
             brief=recommendBrief({...brief.request,ratio:ratioSelection.ratio},route??null);
           }
         }
+        if(key&&brief.request.ratio&&brief.ratioOptions.includes(brief.request.ratio)&&!exec.signal?.aborted)
+          ratios.set(session,{key,ratio:brief.request.ratio});
+        else ratios.delete(session);
         const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,inlineImages:route.inlineImages===true,allowAudio:route.allowAudio}:null;
         return {...brief,ratioSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
       },

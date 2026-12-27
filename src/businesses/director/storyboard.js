@@ -259,7 +259,7 @@ function normalizeCampaign(value,shots){
 }
 function normalizeStoryboard(input,brief,route,attachmentLookup){
   object(input,['visualBible','shots','references','groups','editorial','campaign'],'专业分镜');
-  const references=arr(input.references,9,'参考素材').map(r=>normalizedReference(r,route,attachmentLookup));uniq(references.map(r=>r.id),'参考素材');
+  const references=arr(input.references===undefined?[]:input.references,9,'参考素材').map(r=>normalizedReference(r,route,attachmentLookup));uniq(references.map(r=>r.id),'参考素材');
   const refs=mapBy(references),bible=normalizeBible(input.visualBible,refs);
   const shots=normalizeShots(input.shots,bible,brief.decision.durationSeconds*1000,brief.decision.generateAudio);
   const groups=normalizeGroups(input.groups,shots,refs,route);

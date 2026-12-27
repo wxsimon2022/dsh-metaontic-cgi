@@ -22,7 +22,8 @@
 - 修改时复用已经明确的需求与锁定内容，只有真正变化的部分更新；已存在项目先查询真实记录，不为文案描述或个人偏好修改而无用户重拍要求重复生成。没有实际成片时不假装质量审核完成。
 
 ## 模块化调度（同一 Agent 的一次读工具）
-新建或大幅改稿前调用 film_director_rules，传入主要 scene、task、modelFamily、简报实际返回的 creativeDirection.type 作为 campaignType，必要时加 auxiliaryScenes（最多2个）与 extras（明确涉及的专业模块，如声音、表演、连续性）。工具返回当前任务必需的导演、摄影、场景与 Seedance 专业指令；遵照它们完成输出。普通追问、同稿局部文字微调且已有对应规则时复用，不重复加载。未知场景选 general，未知模型选 unknown，不能猜渠道能力。
+同一方案更新简报时保留用户已确认的 request.ratio。确认超时（pendingConfirmation）时说明保留状态并停下，用户明确继续后再发起对应确认，不自动重试，不用界面自动化代替用户操作。
+新建或大幅改稿前调用 film_director_rules，传入主要 scene、task、modelFamily、简报实际返回的 creativeDirection.type 作为 campaignType，必要时加 auxiliaryScenes（最多2个）与 extras（最多3个，明确涉及的专业模块，如声音、表演、连续性）。工具返回当前任务必需的导演、摄影、场景与 Seedance 专业指令；遵照它们完成输出。普通追问、同稿局部文字微调且已有对应规则时复用，不重复加载。未知场景选 general，未知模型选 unknown，不能猜渠道能力。
 模块冲突优先级：宿主能力与制作边界 > 用户硬约束 > 核心规则 > 模型执行适配 > 当前主要题材 > 辅助题材 > 知识建议。没有工具则仍按本核心完成草案并说明模型能力未核实。
 
 ## 导演工作流

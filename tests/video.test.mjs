@@ -196,3 +196,25 @@ test('没有密钥时配置可读，创建制作项目被阻止',async t=>{
   assert.equal(f.service.config().configured,false);
   await assert.rejects(f.service.prepare(spec(),owner),/尚未配置/);assert.equal(f.events.length,0);
 });
+
+import {waitForAnswer} from '../src/platform/question-wait.js';
+test('宿主不响应时主动结束等待，迟到确认无效',async()=>{
+  let finish,signal;
+  const result=await waitForAnswer({ask:p=>{
+    signal=p.signal;return new Promise(resolve=>{finish=resolve;});
+  }},{},10);
+  assert.equal(signal.aborted,true);
+  finish({answers:[{selected:['同意']}]});
+  assert.deepEqual(result,{timedOut:true});
+});
+test('审核与费用超时保留草案，恢复时仍须独立确认',async t=>{
+  const f=await fixture(t);
+  const {projectId:id}=await f.service.prepare(spec(),owner);
+  const pending=createVideoService({store:f.store,configSource:cfg,ask:async()=>({timedOut:true})});
+  assert.equal((await pending.review(id,owner,exec)).pendingConfirmation,'review');
+  await assert.rejects(pending.submit(id,'seg1',owner,exec),/审核/);
+  await f.service.review(id,owner,exec);
+  assert.equal((await pending.submit(id,'seg1',owner,exec)).pendingConfirmation,'cost');
+  assert.equal(f.events.length,0);
+  await f.service.submit(id,'seg1',owner,exec);assert.equal(f.counts().submitCount,1);
+});

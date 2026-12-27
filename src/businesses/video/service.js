@@ -125,6 +125,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       const p=await get(id,owner);verifyProject(p);
       if(p.review?.digest===p.digest)return viewProject(p,{includePlan:true});
       const result=await ask(exec,reviewQuestion(p));
+      if(result?.timedOut)return {...viewProject(p),pendingConfirmation:'review',reason:'方案审核超时，草案已保留。用户确认继续后重新发起审核。'};
       if(!result?.approved||exec?.signal?.aborted)return {...viewProject(p),feedback:result?.feedback??null,reason:'未获得方案审核通过'};
       verifyProject(p);p.review={digest:p.digest,at:now()};await save(p);
       return viewProject(p,{includePlan:true});
@@ -141,6 +142,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       const summaryBody=buildBody(p.spec,segmentId,p.route,{validateOnly:true});
       const attachmentIds=p.spec.plan.segments[index].referenceIds.map(r=>p.spec.plan.references.find(x=>x.id===r)?.attachmentId).filter(Boolean);
       const approval=await ask(exec,costQuestion(p,summaryBody,index,new Set(attachmentIds).size));
+      if(approval?.timedOut)return {...viewProject(p),pendingConfirmation:'cost',reason:'费用确认超时，未提交。用户确认继续后重新请求本段费用授权。'};
       if(!approval?.approved||exec?.signal?.aborted)return {...viewProject(p),reason:'未获得本段费用授权，未发送请求'};
       // Do not use a stale config snapshot after the user has reviewed.
       verifyProject(p);
@@ -233,6 +235,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       const result=await clientFactory(cfg).query(taskId,exec?.signal);
       if(result.id!==taskId||result.model!==p.route.model)throw Error('原任务 ID 或模型与保存方案不匹配，不能关联');
       const confirmation=await ask(exec,reconcileQuestion(taskId));
+      if(confirmation?.timedOut)return {...viewProject(p),pendingConfirmation:'reconcile',reason:'关联确认超时，未关联任务。'};
       if(!confirmation?.approved||exec?.signal?.aborted)return {...viewProject(p),reason:'未关联'};
       verifyProject(p);
       j.taskId=taskId;j.state=result.state;j.videoUrl=result.videoUrl;j.error=result.errorCode?{code:result.errorCode}:null;await save(p);

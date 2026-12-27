@@ -61,3 +61,15 @@ test('DSH 模拟宿主：作用域、导演与制作工具、卸载清理',async
   assert.equal(tools.get('film_director_validate').execute(base(),director).valid,true);
   dispose();dispose();assert.equal(disposeCount,24);assert.equal(tools.size,0);
 });
+
+test('超量规则去重并限制可选项，超限部分也必须来自白名单',()=>{
+  const input={scene:'general',task:'creative',auxiliaryScenes:['general','food','product','commercial'],
+    extras:['creative-direction','sound','sound','performance','continuity','editing','product-introduction']};
+  const modules=loadRules(input).modules;
+  assert.equal(modules.filter(m=>m.startsWith('strategies/')).length,3);
+  assert.equal(new Set(modules).size,modules.length);
+  const limited=loadRules({...input,auxiliaryScenes:[]}).modules;
+  assert.ok(!limited.includes('knowledge/editing.md'));
+  assert.ok(limited.includes('knowledge/continuity.md'));
+  assert.throws(()=>loadRules({...input,extras:[...input.extras,'../private']}));
+});

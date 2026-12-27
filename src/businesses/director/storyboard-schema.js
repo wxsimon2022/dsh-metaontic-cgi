@@ -47,7 +47,7 @@ const campaign=object({type:enumOf(CAMPAIGN_TYPES),concept:str,differentiation:s
 export const storyboardSchema=object({
   visualBible:object({style,subjects:arr(subject,12),locations:arr(location,12)},['style','subjects','locations']),
   shots:arr(directorShotSchema,120),references:arr(reference,9),groups:arr(group,75),editorial:editorialSchema,campaign,
-},['visualBible','shots','references']);
+},['visualBible','shots']);
 export const directorSourceSchema=object({title:str,creative:creativeSchema,storyboard:storyboardSchema},['title','creative','storyboard']);
 export const directorPrepareSchema=object({title:str,creative:creativeSchema,storyboard:storyboardSchema,previewDigest:str},['title','creative','storyboard','previewDigest']);
 

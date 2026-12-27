@@ -13,8 +13,8 @@ function sourceUrl(value){
     u.hash='';return u.href;
   }catch{return null;}
 }
-const unavailable=(status,code)=>({status,code,sources:[],notice:'没有可用检索证据。不得冒充已查证商品；使用用户实际提供的事实/图片，或明确请求补充资料、确认创意示意。'});
-export function createProductResearch(getWebService,{now=Date.now}={}){
+const unavailable=(status,code)=>({status,code,offline:true,sources:[],notice:'未取得检索证据，改用离线创作，不自动重试。不得冒充已查证商品；使用用户实际提供的事实/图片，或明确请求补充资料、确认创意示意。'});
+export function createProductResearch(getWebService,{now=Date.now,timeoutMs=25000}={}){
   const receipts=new Map(),pending=new Map();
   function sweep(){
     for(const [id,r] of receipts)if(now()-r.createdAt>=TTL)receipts.delete(id);
@@ -39,11 +39,14 @@ export function createProductResearch(getWebService,{now=Date.now}={}){
       try{
         const provider=exec?.agent?.session?.requestContext?.()?.provider;
         const route=typeof provider==='string'&&provider?{llmProvider:provider}:{};
-        if(typeof service.searchReady==='function'&&await service.searchReady(route.llmProvider)===false)return unavailable('unavailable','DSH_WEB_NOT_READY');
-        const timeout=AbortSignal.timeout(25000);
+        const timeout=AbortSignal.timeout(timeoutMs);
         const signal=exec?.signal?AbortSignal.any([exec.signal,timeout]):timeout;
-        const result=await service.search({query,maxResults:MAX_SOURCES,...route},signal);
-        if(signal.aborted)return unavailable('cancelled','RESEARCH_CANCELLED');
+        const stopped=new Promise((_,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+        if(typeof service.searchReady==='function'&&await Promise.race([service.searchReady(route.llmProvider),stopped])===false)
+          return unavailable('unavailable','DSH_WEB_NOT_READY');
+        signal.throwIfAborted();
+        const result=await Promise.race([service.search({query,maxResults:MAX_SOURCES,...route},signal),stopped]);
+        signal.throwIfAborted();
         const seen=new Set(),sources=[];
         for(const item of (Array.isArray(result?.sources)?result.sources:[])){
           const url=sourceUrl(item?.url),excerpt=safeText(item?.summary||item?.snippet,800),title=safeText(item?.title,160);
@@ -56,6 +59,7 @@ export function createProductResearch(getWebService,{now=Date.now}={}){
         receipts.set(receiptId,{owner,key,subject,createdAt:now(),public:value});sweep();return structuredClone(value);
       }catch(e){
         if(exec?.signal?.aborted)return unavailable('cancelled','RESEARCH_CANCELLED');
+        if(e?.name==='TimeoutError')return unavailable('failed','WEB_SEARCH_TIMEOUT');
         return unavailable('failed',typeof e?.code==='string'&&/^WEB_[A-Z0-9_]{1,60}$/.test(e.code)?e.code:'DSH_WEB_SEARCH_FAILED');
       }
     })();

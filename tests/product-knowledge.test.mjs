@@ -104,3 +104,11 @@ test('DSH真实入口形状的可选 web 注入：服务缺失不阻止核心工
   detach();assert.equal((await research.execute({subject:'测试品牌X2',scene:'product'},exec)).status,'unavailable');
   dispose();assert.equal(registered.size,0);
 });
+
+test('搜索服务未响应时离线返回，不下发凭据或重复请求',async()=>{
+  let calls=0;
+  const r=createProductResearch(()=>({search(){calls++;return new Promise(resolve=>setTimeout(resolve,60));}}),{timeoutMs:10});
+  const result=await r.search({subject:'测试商品',scene:'food'},owner,exec);
+  assert.equal(result.code,'WEB_SEARCH_TIMEOUT');assert.equal(result.offline,true);
+  assert.equal(calls,1);assert.equal(result.receiptId,undefined);
+});

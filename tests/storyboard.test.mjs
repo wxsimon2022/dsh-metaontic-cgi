@@ -214,3 +214,14 @@ test('正常对话默认省略完整执行提示词；主动查看不改变冻�
   await invoke('film_video_status',{projectId:id,segmentId:'seg1'});
   hidden(await invoke('film_video_retake',{projectId:id}));
 });
+
+test('无图时省略 references 与空数组等价，错误类型或悬空引用仍拒绝',()=>{
+  const source=exampleStory();
+  const expected=compile(source);
+  delete source.storyboard.references;
+  assert.deepEqual(compile(source),expected);
+  source.storyboard.references=null;assert.throws(()=>compile(source),/参考素材/);
+  delete source.storyboard.references;
+  source.storyboard.visualBible.subjects[0].referenceIds=['missing'];
+  assert.throws(()=>compile(source));
+});

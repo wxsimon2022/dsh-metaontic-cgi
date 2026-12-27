@@ -1,3 +1,4 @@
+import {waitForAnswer} from './question-wait.js';
 import {resolveConfig} from '../providers/seedance/config.js';
 import {createStore,sessionOwner} from '../businesses/video/store.js';
 import {createVisualReviewService} from '../businesses/video/visual-review-service.js';
@@ -25,10 +26,11 @@ export function createQuestionAdapter(ctx){
     // Only a real response from the host question service can grant approval.
     // The model cannot pass an approved boolean or fabricate an answer in tool args.
     try{
-      const result=await questions.ask({agent:exec.agent,signal:exec.signal,...(exec.callId?{wait:{callId:exec.callId}}:{}),questions:[{
+      const result=await waitForAnswer(questions,{agent:exec.agent,signal:exec.signal,...(exec.callId?{wait:{callId:exec.callId}}:{}),questions:[{
         id:question.id,header:question.header,question:question.question,multiSelect:false,
         options:[{label:question.approveLabel},{label:question.rejectLabel}]
       }]});
+      if(result?.timedOut)return {approved:false,timedOut:true};
       const answer=result?.answers?.find(a=>a.id===question.id);
       if(exec?.signal?.aborted||!answer)return {approved:false};
       if(typeof answer.custom==='string'&&answer.custom.trim())return {approved:false,feedback:answer.custom.trim()};

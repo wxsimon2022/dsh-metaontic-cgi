@@ -34,11 +34,13 @@ export function routeRules({scene='general', task='prompt', modelFamily='unknown
   assertChoice(task,TASKS,'task');
   assertChoice(modelFamily,MODELS,'modelFamily');
   if(campaignType!==undefined)assertChoice(campaignType,CAMPAIGN_TYPES,'campaignType');
-  if(!Array.isArray(auxiliaryScenes) || auxiliaryScenes.length>2 || !Array.isArray(extras) || extras.length>3) throw new Error('辅助题材最多2个，附加知识最多3个');
+  if(!Array.isArray(auxiliaryScenes) || !Array.isArray(extras)) throw new Error('辅助题材和附加知识必须是数组');
   for(const s of auxiliaryScenes) assertChoice(s,SCENES,'auxiliaryScenes');
   for(const x of extras) assertChoice(x,KNOWLEDGE,'extras');
-  const scenes=[...new Set([scene,...auxiliaryScenes])];
-  const keys=[...new Set([...taskRules[task],...scenes.flatMap(s=>sceneRules[s]),...(campaignType==='product_intro'?['creative-engine','product-introduction','product-knowledge','product-fidelity','sound']:[]),...extras])];
+  const scenes=[scene,...[...new Set(auxiliaryScenes)].filter(s=>s!==scene).slice(0,2)];
+  const required=new Set([...taskRules[task],...scenes.flatMap(s=>sceneRules[s]),...(campaignType==='product_intro'?['creative-engine','product-introduction','product-knowledge','product-fidelity','sound']:[])]);
+  const optional=[...new Set(extras)].filter(k=>!required.has(k));
+  const keys=[...required,...optional.slice(0,3)];
   return Object.freeze({scene,task,modelFamily,...(campaignType?{campaignType}:{}),modules:Object.freeze([
     ...keys.map(k=>'knowledge/'+k+'.md'),
     ...scenes.map(s=>'strategies/'+s+'.md'),

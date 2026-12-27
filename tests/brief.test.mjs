@@ -172,3 +172,21 @@ test('完整新流程：简报默认值→方案持久化→一次规格与创�
   assert.equal(stored.spec.creative.sources.generateAudio,'director_proposed');
   assert.ok(!JSON.stringify(stored).includes(key));
 });
+
+test('同一轮补充商品事实不重问画幅，跨目标、轮次和会话不沿用',async()=>{
+  let calls=0,seq=5;
+  const ctx={get:n=>n==='userQuestions'?{ask:async()=>{
+    calls++;return {answers:[{id:'film_ratio',selected:['16:9 横屏']}]};
+  }}:null};
+  const session={...execution.agent.session,readEvents:async()=>[{type:'turn/start',seq}]};
+  const tool=makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='film_director_brief');
+  const run=(args,s=session)=>tool.execute(args,{agent:{session:s}});
+  const args=request();delete args.ratio;
+  await run(args);
+  assert.equal((await run({...args,productFidelity:'creative_allowed'})).ratioSelection.reused,true);
+  await run({...args,ratio:'9:16'});
+  assert.equal((await run(args)).decision.ratio,'9:16');assert.equal(calls,1);
+  await run(args,{...session,id:'another'});assert.equal(calls,2);
+  seq++;await run(args);assert.equal(calls,3);
+  await run({...args,goal:'新的短片'});assert.equal(calls,4);
+});
