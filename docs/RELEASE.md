@@ -8,8 +8,7 @@
 | preset 条目 | preset-metaontic-cgi-director |
 | 用户可选 Agent preset ID | metaontic-cgi-director |
 | npm registry（发布） | https://registry.npmjs.org/ |
-| 源码仓库（当前 PR 目标） | https://github.com/wxsimon2022/dsh-metaontic-film |
-| 计划仓库名（合并后单独重命名） | dsh-metaontic-cgi |
+| 源码仓库 | https://github.com/wxsimon2022/dsh-metaontic-cgi |
 
 本次经明确授权进行一次性独立产品重命名；以上是新固定标识。此后不得因改显示名、发布版本或切换渠道而改唯一标识。旧标识不注册别名、不共享任务和配置；迁移见 [MIGRATION.md](MIGRATION.md)。不得依赖旧插件；所有能力由独立插件提供。保留一个 Agent。
 
@@ -42,7 +41,7 @@ npm pack
 
 ## 5. npm 正式发布（必须单独授权）
 保留主分支现有公开包元数据（license: UNLICENSED），普通开发、PR 和构建不触发发布。实际 npm 发布前：
-1. 确认用户授权、包名归属、公开范围、版本号、项目对外许可和发布账户；实际 GitHub 仓库完成重命名后更新 package.json repository.url 和本表的源码链接；确认真实宿主验收以及已知限制。未获授权不得执行 publish，也不得自动更改发布状态或许可。
+1. 确认用户授权、包名归属、公开范围、版本号、项目对外许可和发布账户；核对 package.json repository.url 与本表的正式源码链接一致；确认真实宿主验收以及已知限制。未获授权不得执行 publish，也不得自动更改发布状态或许可。
 2. 核验 npm 包名及当前远端版本、登录账户；使用 npm 安全登录/受保护的 CI 凭据，不能把 token 写入 Git、命令文档或聊天。
 3. 仅在批准的发布提交中按需调整发布状态，并更新版本与锁文件；再次执行构建、自动测试、pack 和实际安装验证。
 4. 使用同一个已验收 tgz 执行 `npm publish ./dsh-metaontic-cgi-<version>.tgz --access public --registry https://registry.npmjs.org/`。预发行版应显式使用 prerelease tag，不污染正式 dist-tag。
