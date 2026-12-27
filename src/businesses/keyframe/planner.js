@@ -1,0 +1,88 @@
+import {SHOT_SIZES,ANGLES} from '../director/storyboard-schema.js';
+import {digest} from '../../providers/seedance/config.js';
+import {productionDigest} from '../video/spec.js';
+import {IMAGE_SIZES,SEEDREAM_MODEL} from '../../providers/seedream/config.js';
+
+const roles={opening:'开场视觉',proof:'商品证据',climax:'视觉高潮',hero:'最终主视觉'};
+const confirmed=r=>r?.source==='user_provided'||r?.source==='user_confirmed';
+const scopeLabels={product_exterior:'仅可见整品外观',product_interior:'仅可见内部或切面',product_full:'图中确实展示部分的外观和内部',scene:'可见真实空间',style:'仅光色与构图风格'};
+const roleLabels={first_frame:'开场边界构图参考',last_frame:'末镜边界构图参考'};
+function referenceSelection(story,shot,role){
+  const group=story.groups.find(g=>g.shotIds.includes(shot.id));
+  const subjects=story.visualBible.subjects.filter(s=>shot.subjectIds.includes(s.id));
+  const location=story.visualBible.locations.find(l=>l.id===shot.locationId);
+  const mandatory=new Set([...subjects.flatMap(s=>s.referenceIds),...(location.referenceIds??[])]);
+  const refs=story.references.filter(r=>group.referenceIds.includes(r.id));
+  if([...mandatory].some(id=>!refs.some(r=>r.id===id&&confirmed(r))))throw Error('关键帧存在来源不明的身份或场景参考；先核对真实素材并重新保存原分镜');
+  const selected=refs.filter(r=>confirmed(r)&&(mandatory.has(r.id)||r.scope==='style'&&r.role==='reference_image'||
+    role==='opening'&&r.role==='first_frame'||role==='hero'&&r.role==='last_frame'));
+  if(selected.length>4)throw Error('单张关键帧最多使用4张已确认参考，请先精简原分镜素材，不自动忽略身份图');
+  return {refs:selected,subjects,location,skipped:refs.filter(r=>!confirmed(r)).length};
+}
+function compileFrame(story,shot,role,selected,ratio){
+  const {refs,subjects,location}=selected,d=story.visualDesign,p=d.productionDesign,idea=d.productIdea;
+  const state=role==='climax'?p.peak.end:shot.exitState;
+  const target=role==='opening'?p.openingImage:role==='hero'?p.heroComposition:role==='climax'?idea.climaxResult:idea.feature.statement;
+  const frameTitle=roles[role];
+  const style=story.visualBible.style,art=p.art;
+  const lines=[
+    '生成一张 '+ratio+' 的专业 CGI 商业广告静态关键帧，'+frameTitle+'。单一画面，不是视频、拼贴、分屏或时间轴。只表现下述确切静止瞬间。',
+    '画面目标：'+target+'；实际可见状态：'+state+'。',
+    '统一美术：'+style.mood+'；'+style.palette+'；'+art.surface+'；'+art.lighting+'；'+art.space+'；'+art.props+'。',
+    '景别：'+(SHOT_SIZES[shot.camera.size]??shot.camera.size)+'；机位：'+(ANGLES[shot.camera.angle]??shot.camera.angle)+'；构图：'+shot.camera.composition+'；焦点：'+shot.camera.focus+'。'+(shot.camera.lens?'镜头光学：'+shot.camera.lens+'。':'')+(shot.light?'画面灯光：'+shot.light+'。':''),
+    '场景：'+location.description+'；保留：'+location.lockedDetails+'。'+(location.basis==='creative_design'?'创意场景，不冒充实际地理或实拍。':'')
+  ];
+  for(const s of subjects){
+    lines.push('主体「'+s.name+'」：'+s.appearance+'；锁定 '+s.lockedDetails+'。');
+    if(s.knowledge){
+      const known=s.knowledge.facts.filter(f=>['exterior','material','interior','usage','identity'].includes(f.aspect)).map(f=>f.statement);
+      if(known.length)lines.push('已声明特征：'+known.join('；')+'。仅画本镜实际可见的信息。');
+      if(s.knowledge.unknowns.length)lines.push('未知信息不要虚构：'+s.knowledge.unknowns.join('；')+'。');
+    }
+    if(s.productFidelity){const f=s.productFidelity;
+      lines.push('商品真实性：'+[f.form,f.surface,f.material,f.interior,f.continuity,f.avoid].join('；')+'。未绑定真实商品图的输出为 AI 示意。');
+    }
+  }
+  refs.forEach((ref,i)=>{
+    const owners=subjects.filter(s=>s.referenceIds.includes(ref.id)).map(s=>s.name);
+    const usage=owners.length?owners.join('、')+' 的'+(scopeLabels[ref.scope]??'已确认可见身份特征'):
+      location.referenceIds?.includes(ref.id)?'该场景的可见空间':roleLabels[ref.role]??'仅风格参考，不能复制图中其他主体';
+    lines.push('参考图第'+(i+1)+'张：'+usage+'。保持参考中实际覆盖的可见范围，不能推断未展示特征。');
+  });
+  if(shot.beat?.physicalGuard)lines.push('物理状态约束：'+shot.beat.physicalGuard+'。');
+  if(role==='climax')lines.push('此图只画高潮事件已完成时的可见结果，不将三阶段合并到同一张图；不添加无关特效。');
+  lines.push('商品材质、结构、形状与已知信息优先于装饰。保留主体辨识，禁止新增品牌、宣传文字、字幕、水印、未经证实的功效或产地地标。');
+  const prompt=lines.join('\n');
+  if(prompt.length>12000)throw Error('关键帧提示词超过图片接口限制，请精简分镜');
+  return {state,target,prompt};
+}
+export function verifySource(project){
+  if(!project?.spec?.storyboard||!project.spec.quality?.readyForReview||productionDigest(project.spec,project.route)!==project.digest)throw Error('原分镜不存在、未通过质量规则或摘要已变化，请先编译并保存完整分镜');
+  const story=project.spec.storyboard,d=story.visualDesign;
+  if(!IMAGE_SIZES[project.spec.ratio]||project.spec.creative?.request?.ratio!==project.spec.ratio)throw Error('关键帧需要已明确选择的横版或竖版画幅');
+  if(project.spec.plan.segments.length!==1||project.spec.plan.totalDurationMs>15000||!d?.productIdea||!d.productionDesign||d.approach!=='cgi_tvc')throw Error('本期关键帧仅支持已有 CGI 商品创意和制作契约的4–15秒单段广告；其他场景可用原文字设计流程');
+  return story;
+}
+export function planKeyframes(project,{includeProof=false}={}){
+  if(typeof includeProof!=='boolean')throw Error('关键帧证据选项无效');
+  const story=verifySource(project),d=story.visualDesign,byId=new Map(story.shots.map(s=>[s.id,s]));
+  // One still per distinct shot. Deduplicate in priority order, then arrange
+  // chronologically; never invent extra paid frames to reach an arbitrary count.
+  const candidates=[['hero',d.heroShotId],['climax',d.climaxShotId],['opening',story.shots[0].id],...(includeProof?[['proof',d.productIdea.proofShotId]]:[])];
+  const used=new Set(),frames=[],warnings=[];
+  for(const [role,id] of candidates){
+    if(!byId.has(id))throw Error('关键帧镜头不存在');
+    if(used.has(id))continue;used.add(id);
+    const shot=byId.get(id),selected=referenceSelection(story,shot,role),frame=compileFrame(story,shot,role,selected,project.spec.ratio);
+    if(selected.skipped)warnings.push(shot.id+' 有未确认参考，未纳入图片请求');
+    frames.push({id:'kf_'+role,role,label:roles[role],shotId:shot.id,timeMs:shot.endMs-1,startMs:shot.startMs,endMs:shot.endMs,
+      referenceIds:selected.refs.map(r=>r.id),referenceScopes:selected.refs.map(r=>({id:r.id,scope:r.scope??null,source:r.source,role:r.role})),
+      ...frame});
+  }
+  frames.sort((a,b)=>a.timeMs-b.timeMs);
+  if(frames.length<3)warnings.push('部分创意镜头重合，已去重；不增加无必要的出图数量。');
+  if(project.spec.quality?.cgiProduction?.references?.mode!=='reference_bound')warnings.push('未绑定商品实物图，关键帧仅为基于已声明信息的 AI 示意，不能证明真实商品外观。');
+  const plan={version:'keyframe-plan-v1',sourceProjectId:project.id,sourceDigest:project.digest,title:project.spec.title,ratio:project.spec.ratio,
+    resolution:'1K',size:IMAGE_SIZES[project.spec.ratio],model:SEEDREAM_MODEL,frames,warnings};
+  return {plan,digest:digest(plan)};
+}
