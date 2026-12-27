@@ -118,3 +118,10 @@ MetaOntic CGI 不只是扩写提示词，更关注每一个镜头为什么存在
 A Seedance-focused AI video creation plugin for DeepSeek Harness, featuring professional cinematography, creative storytelling, storyboard design and controlled video generation.
 
 > MetaOntic CGI 是原 MetaOntic Film 的新独立产品。安装后请选择「CGI广告导演」，在新插件设置中重新配置渠道和密钥。旧插件的任务、文件及设置保留在原位置；请先完成或核实仍在运行的旧任务，不要在新插件中重复付费提交。
+
+### CGI 动态商业视觉创作
+
+- 一句话表达商品宣传需求，导演自动设计与真实商品轮廓、材质和卖点关联的动态事件、速度、尺度变化、图形美术、连续转场与英雄定格，不再仅靠静物悬浮、旋转和通用装饰特效。
+- 可上传 MP4/MOV 参考片（单文件不超过128 MiB，支持0.2–60秒），由支持图片输入的当前 DSH 对话模型解读真实视频抽帧，提炼通用商业创作规律，并为新商品设计原创视觉。需要宿主附件流读能力及 FFmpeg；抽帧分析不是完整动态/音频识别。
+- 原创动态品牌空间与后期文字排版设计，支持可选关键帧视觉预演与版本确认；高潮关键帧突出事件中间转折，真实商品照片优先。默认不额外生成图片，仍由用户选择横/竖画幅，默认480p，独立确认视频费用。
+- 保留真实成片及抽样评估、受控改稿；Seedance 只模拟 CGI 动效，精确文字合成、逐帧动作执行和商业成片效果仍需实际验收。

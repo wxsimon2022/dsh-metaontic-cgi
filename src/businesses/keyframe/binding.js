@@ -1,3 +1,4 @@
+import {anchorState} from '../director/motion-design.js';
 import {join} from 'node:path';
 import {digest,hash} from '../../providers/seedance/config.js';
 import {createKeyframeFiles} from './image-file.js';
@@ -19,7 +20,7 @@ export function validateBinding(spec,route){
   for(const f of b.frames){
     const m=f.metadata,shot=spec.storyboard?.shots.find(s=>s.id===f.shotId);
     if(!hex(f.boardId)||!/^kf_(opening|proof|climax|hero)$/.test(f.frameId)||f.frameId!=='kf_'+f.role||
-      !shot||f.timeMs!==shot.endMs-1||f.timeMs<=last||!Number.isSafeInteger(f.version)||f.version<1||typeof f.label!=='string'||
+      !shot||f.timeMs!==anchorState(spec.storyboard,shot,f.role).timeMs||f.timeMs<=last||!Number.isSafeInteger(f.version)||f.version<1||typeof f.label!=='string'||
       !m||!hex(m.sha256)||f.assetId!==keyframeAssetId(f.boardId,f.frameId,m.sha256)||
       !['image/png','image/jpeg','image/webp'].includes(m.mediaType)||!Number.isSafeInteger(m.bytes)||m.bytes<24||
       !Number.isSafeInteger(m.width)||!Number.isSafeInteger(m.height)||m.width<=0||m.height<=0||
@@ -35,7 +36,7 @@ export function effectiveKeyframePrompt(spec,segment,route){
   let n=segment.referenceIds.length;
   const lines=b.frames.map(f=>'@图片'+(++n)+'：AI 设计关键帧 '+f.label+'（计划镜头 '+f.shotId+'，对应 '+(f.timeMs/1000).toFixed(3)+' 秒附近的可见状态）。');
   const prompt=segment.prompt+'\n已确认 CGI 视觉设计参考（不是视频首尾帧/实物证据）：\n'+lines.join('\n')+
-    '\n按原分镜时序、镜头动作与高潮三阶段连接上述静态视觉；保留同一商品的形态、表面纹理、色泽、光线方向与空间逻辑。在镜头间用原计划的运动及匹配衔接，不复制成静态幻灯片，不把生成图当作身份或真实产地依据。真实商品参考与原事实优先，禁止额外杜撰。';
+    (spec.storyboard?.visualDesign?.motionDesign?'\n按原分镜时序、动态事件轨迹、速度变化、视觉交接与高潮三阶段连接上述静态视觉；':'\n按原分镜时序、镜头动作与高潮三阶段连接上述静态视觉；')+'保留同一商品的形态、表面纹理、色泽、光线方向与空间逻辑。在镜头间用原计划的运动及匹配衔接，不复制成静态幻灯片，不把生成图当作身份或真实产地依据。真实商品参考与原事实优先，禁止额外杜撰。';
   if(prompt.length>16000)throw Error('关键帧编排后提示词过长，请精简原分镜');
   return prompt;
 }

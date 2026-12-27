@@ -1,3 +1,4 @@
+import {normalizeMotionDesign,motionEventLines} from './motion-design.js';
 import {VISUAL_APPROACHES,VISUAL_EFFECTS,VISUAL_LABELS} from './visual-direction.js';
 import {PEAK_TARGETS,peakTargetLabel,productReferenceCoverage} from './cgi-production-design.js';
 import {IDEA_FEATURE_ASPECTS,IDEA_BASES,IDEA_CLIMAX_TYPES} from './product-idea.js';
@@ -10,7 +11,7 @@ import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,normalizeReferenceLocator,publicReferenceLocator} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v10';
+export const COMPILER_VERSION='seedance-storyboard-v11';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
 const object=(v,keys,label)=>{
@@ -263,7 +264,7 @@ function normalizeCampaign(value,shots){
 }
 function normalizeVisualDesign(value,shots){
   if(value===undefined)return undefined;
-  object(value,['approach','artDirection','escalation','climaxShotId','heroShotId','heroHoldMs','typography','effects','productIdea','productionDesign'],'商业视觉设计');
+  object(value,['approach','artDirection','escalation','climaxShotId','heroShotId','heroHoldMs','typography','effects','productIdea','productionDesign','motionDesign'],'商业视觉设计');
   const byShot=mapBy(shots),shotId=(v,label)=>{const k=id(v,label);resolve(byShot,k,label);return k;};
   const effects=arr(value.effects,120,'逐镜效果',1).map(e=>{
     object(e,['shotId','technique','element','motion','startState','endState','guard'],'逐镜效果');
@@ -291,9 +292,11 @@ function normalizeVisualDesign(value,shots){
         ...Object.fromEntries(['start','turn','end'].map(k=>[k,text(p.peak[k],250,'CGI高潮状态 '+k)]))},
       heroComposition:text(p.heroComposition,250,'CGI末镜构图')};
   }
+  const motionDesign=normalizeMotionDesign(value.motionDesign,shots);
+  if(motionDesign&&productionDesign){const peakEvent=motionDesign.events.find(e=>e.shotId===value.climaxShotId);if(peakEvent)peakEvent.midState=productionDesign.peak.turn;}
   return {approach:choice(value.approach,VISUAL_APPROACHES,'视觉风格'),artDirection:text(value.artDirection,450,'商业美术'),
     escalation:text(value.escalation,350,'视觉高潮递进'),climaxShotId:shotId(value.climaxShotId,'高潮镜头'),heroShotId:shotId(value.heroShotId,'广告主视觉'),
-    heroHoldMs:boundedInt(value.heroHoldMs,'主视觉留停'),typography:choice(value.typography,['none','post_production'],'文字策略'),effects,...(productIdea?{productIdea}:{}),...(productionDesign?{productionDesign}:{})};
+    heroHoldMs:boundedInt(value.heroHoldMs,'主视觉留停'),typography:choice(value.typography,['none','post_production'],'文字策略'),effects,...(productIdea?{productIdea}:{}),...(productionDesign?{productionDesign}:{}),...(motionDesign?{motionDesign}:{})};
 }
 function normalizeStoryboard(input,brief,route,attachmentLookup){
   object(input,['visualBible','shots','references','groups','editorial','campaign','visualDesign'],'专业分镜');
@@ -324,6 +327,7 @@ function compileSegment(group,storyboard,brief,treatment){
     const d=storyboard.visualDesign;
     lines.push('商业视觉表现：'+VISUAL_LABELS[d.approach]+'（AI创意模拟，不伪造实拍）；商业美术：'+d.artDirection+'。商品真实形状、纹理、包装、材质优先于视觉效果。');
     if(d.approach==='cgi_tvc')lines.push('本段按设计好的 CGI 动态商业广告执行，而非普通实景、常规慢推微距或静物商品摄影的拼接。画面内指定效果的主体或环境必须清楚发生可见状态变化；摄影机运动不能替代效果。仅执行以下实际镜头中的主事件，不添加未设计的背景或动作。');
+    if(d.motionDesign){const a=d.motionDesign.art;lines.push('动态品牌美术：图形母题 '+a.motif+'；空间 '+a.graphicSpace+'；景深层次 '+a.depth+'；安全区 '+a.typographyZone+'。动态文字只用抽象无字形状模拟节奏，不生成精确文案。');}
     if(d.productionDesign){
       const a=d.productionDesign.art,idea=d.productIdea,subject=idea&&usedSubjects.find(s=>s.id===idea.subjectId);
       if(subject){
@@ -379,6 +383,7 @@ function compileSegment(group,storyboard,brief,treatment){
     const names=s.subjectIds.map(k=>bySubject.get(k).name);
     lines.push(sec(s.startMs-base)+'–'+sec(s.endMs-base)+'秒｜'+transition+'｜场景「'+byLocation.get(s.locationId).name+'」'+(names.length?'｜主体「'+names.join('、')+'」':'｜环境镜头')+
       '。镜头意图：'+s.purpose+'。入镜：'+s.entryState+'。动作：'+s.action+'。摄影：'+SHOT_SIZES[c.size]+'、'+ANGLES[c.angle]+'、'+MOVEMENTS[c.movement]+'（'+c.path+'）；构图：'+c.composition+'；焦点：'+c.focus+'。'+(c.lens?'镜头与景深倾向：'+c.lens+'。':'')+(s.light?'光线：'+s.light+'。':'')+'结束：'+s.exitState+'。');
+    lines.push(...motionEventLines(storyboard,s,base,{first:i===0}));
     if(storyboard.campaign){
       const campaign=storyboard.campaign;
       for(const e of campaign.evidence.filter(x=>x.shotId===s.id))lines.push('本镜需可见：'+e.observation+'。');
@@ -421,7 +426,7 @@ function compileSegment(group,storyboard,brief,treatment){
 }
 
 // Used identically by preview and by prepare. No network, no task mutation.
-export function compileDirectorSource(input,route,{researchLookup=()=>null,attachmentLookup=()=>null}={}){
+export function compileDirectorSource(input,route,{researchLookup=()=>null,attachmentLookup=()=>null,referenceLookup=()=>null}={}){
   object(input,['title','creative','storyboard'],'导演制作方案');
   if(!route||!['seedance-2.0','seedance-2.5'].includes(route.family))throw Error('当前渠道模型配置未知，只能设计草案');
   object(input.creative,['request','treatment'],'导演简报');
@@ -446,7 +451,10 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
     if(receipt?.receiptId===s.knowledge.researchId&&receipt.subject===s.name&&!researchEvidence.some(r=>r.receiptId===receipt.receiptId))researchEvidence.push(receipt);
   }
   if(researchEvidence.length)spec.researchEvidence=researchEvidence;
-  spec.quality=assessDirectorQuality(story,brief,researchEvidence);
+  const transfer=story.visualDesign?.motionDesign?.referenceTransfer;
+  const referenceProfile=transfer?referenceLookup(transfer.profileId):null;
+  if(referenceProfile?.profileId===transfer?.profileId&&referenceProfile)spec.referenceProfile=referenceProfile;
+  spec.quality=assessDirectorQuality(story,brief,researchEvidence,spec.referenceProfile);
   const warnings=[...brief.warnings];
   if(story.groups.length>1&&!warnings.some(x=>x.includes('独立片段')))warnings.push('当前方案明确选择 '+story.groups.length+' 个独立生成段，尚不支持自动合成或连续续拍。');
   if(story.references.length===0)warnings.push('未绑定真实图片，视觉一致性依靠文本档案，不承诺角色或商品外观完全一致。');
@@ -473,7 +481,7 @@ export function reviseShotSource(spec,shotId,changes){
   const shot=storyboard.shots.find(s=>s.id===shotId);
   if(!shot)throw Error('原项目找不到待修改镜头');
   const v=storyboard.visualDesign;
-  if(v&&(v.heroShotId===shotId||v.climaxShotId===shotId||v.productIdea?.proofShotId===shotId||v.effects.some(e=>e.shotId===shotId))&&['purpose','action','entryState','exitState','transitionDetail','beat'].some(k=>own(changes,k)))
+  if(v&&(v.heroShotId===shotId||v.climaxShotId===shotId||v.productIdea?.proofShotId===shotId||v.effects.some(e=>e.shotId===shotId)||v.motionDesign?.events.some(e=>e.shotId===shotId))&&['purpose','action','entryState','exitState','transitionDetail','beat'].some(k=>own(changes,k)))
     throw Error('商业视觉效果、高潮或主视觉关联镜头需要完整重编，以便同步 visualDesign、动作、节拍与状态。');
   const {camera,beat,...rest}=changes;
   if(own(changes,'camera')){

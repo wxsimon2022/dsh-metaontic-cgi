@@ -51,7 +51,7 @@ test('关键帧默认三张、可追加证据镜头，原分镜摘要、静态�
   assert.equal(b.frames[0].prompt,undefined);
   const detailed=await f.service.read(b.boardId,owner,true);
   assert.match(detailed.frames[0].prompt,/单一画面/);
-  assert.match(detailed.frames[1].prompt,/高潮事件已完成/);
+  assert.match(detailed.frames[1].prompt,/高潮动态事件中间关键转折/);
   assert.match(detailed.frames[1].prompt,/天水花牛苹果/);
   assert.match(b.warnings.join(' '),/AI 示意/);
   assert.equal((await f.plan()).boardId,b.boardId);

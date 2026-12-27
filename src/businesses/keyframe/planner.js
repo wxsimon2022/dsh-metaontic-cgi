@@ -1,3 +1,4 @@
+import {anchorState} from '../director/motion-design.js';
 import {SHOT_SIZES,ANGLES} from '../director/storyboard-schema.js';
 import {digest} from '../../providers/seedance/config.js';
 import {productionDigest} from '../video/spec.js';
@@ -21,8 +22,8 @@ function referenceSelection(story,shot,role){
 }
 function compileFrame(story,shot,role,selected,ratio){
   const {refs,subjects,location}=selected,d=story.visualDesign,p=d.productionDesign,idea=d.productIdea;
-  const state=role==='climax'?p.peak.end:shot.exitState;
-  const target=role==='opening'?p.openingImage:role==='hero'?p.heroComposition:role==='climax'?idea.climaxResult:idea.feature.statement;
+  const {state,timeMs}=anchorState(story,shot,role);
+  const target=role==='opening'?p.openingImage:role==='hero'?p.heroComposition:role==='climax'?(d.motionDesign?state:idea.climaxResult):idea.feature.statement;
   const frameTitle=roles[role];
   const style=story.visualBible.style,art=p.art;
   const lines=[
@@ -50,11 +51,12 @@ function compileFrame(story,shot,role,selected,ratio){
     lines.push('参考图第'+(i+1)+'张：'+usage+'。保持参考中实际覆盖的可见范围，不能推断未展示特征。');
   });
   if(shot.beat?.physicalGuard)lines.push('物理状态约束：'+shot.beat.physicalGuard+'。');
-  if(role==='climax')lines.push('此图只画高潮事件已完成时的可见结果，不将三阶段合并到同一张图；不添加无关特效。');
+  if(role==='climax')lines.push(d.motionDesign?'此图只画高潮动态事件中间关键转折的可见状态，不画完整过程或终态。':'此图只画高潮事件已完成时的可见结果，不将三阶段合并到同一张图；不添加无关特效。');
+  if(d.motionDesign){const a=d.motionDesign.art;lines.push('动态品牌空间的静态截面：'+a.motif+'；'+a.graphicSpace+'；'+a.depth+'；'+a.typographyZone+'。禁止文字、外来品牌。');}
   lines.push('商品材质、结构、形状与已知信息优先于装饰。保留主体辨识，禁止新增品牌、宣传文字、字幕、水印、未经证实的功效或产地地标。');
   const prompt=lines.join('\n');
   if(prompt.length>12000)throw Error('关键帧提示词超过图片接口限制，请精简分镜');
-  return {state,target,prompt};
+  return {state,target,prompt,timeMs};
 }
 export function verifySource(project){
   if(!project?.spec?.storyboard||!project.spec.quality?.readyForReview||productionDigest(project.spec,project.route)!==project.digest)throw Error('原分镜不存在、未通过质量规则或摘要已变化，请先编译并保存完整分镜');
@@ -75,7 +77,7 @@ export function planKeyframes(project,{includeProof=false}={}){
     if(used.has(id))continue;used.add(id);
     const shot=byId.get(id),selected=referenceSelection(story,shot,role),frame=compileFrame(story,shot,role,selected,project.spec.ratio);
     if(selected.skipped)warnings.push(shot.id+' 有未确认参考，未纳入图片请求');
-    frames.push({id:'kf_'+role,role,label:roles[role],shotId:shot.id,timeMs:shot.endMs-1,startMs:shot.startMs,endMs:shot.endMs,
+    frames.push({id:'kf_'+role,role,label:roles[role],shotId:shot.id,timeMs:frame.timeMs,startMs:shot.startMs,endMs:shot.endMs,
       referenceIds:selected.refs.map(r=>r.id),referenceScopes:selected.refs.map(r=>({id:r.id,scope:r.scope??null,source:r.source,role:r.role})),
       ...frame});
   }

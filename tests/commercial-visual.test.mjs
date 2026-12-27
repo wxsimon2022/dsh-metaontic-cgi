@@ -12,7 +12,7 @@ import {createStore} from '../src/businesses/video/store.js';
 import {createVideoService} from '../src/businesses/video/service.js';
 import {makeTools} from '../src/platform/dsh.js';
 import {exampleStory} from './fixtures/storyboard.mjs';
-import {cgiStory} from './fixtures/cgi-story.mjs';
+import {cgiStory,applyMotionFixture} from './fixtures/cgi-story.mjs';
 
 const cfg=()=>resolveConfig({apiKey:'mock-cgi-test'},{}), route=()=>cfg().route;
 const user={scene:'agriculture',subject:'天水花牛苹果',origin:'天水',goal:'生成一个10S的天水花牛苹果的宣传大片',durationSeconds:10,ratio:'16:9',generateAudio:false};
@@ -45,7 +45,7 @@ test('按真实视觉决策加载模块，传给 DSH 工具的 schema 支持 CGI
 });
 test('CGI 苹果和非农产品保温杯：四镜一个10秒480p请求；逐镜效果、高潮、留停、真实材质和文字策略实际编译',()=>{
  for(const s of [cgiStory(),cgiStory({scene:'product',subject:'保温杯',origin:null,goal:'10秒保温杯品牌广告大片'})]){
-  const r=compile(s),body=buildBody(r.spec,'seg1',route()),prompt=body.content[0].text;
+  const r=compile(applyMotionFixture(s)),body=buildBody(r.spec,'seg1',route()),prompt=body.content[0].text;
   assert.deepEqual(errors(r),[],JSON.stringify(r.spec.quality.issues));assert.equal(r.spec.quality.visualDirection.approach,'cgi_tvc');
   assert.equal(r.spec.plan.segments.length,1);assert.equal(body.duration,10);assert.equal(body.resolution,'480p');assert.equal(body.ratio,'16:9');
   for(const re of [/CGI 商业广告/,/本镜商业主效果：完整产品与虚拟外部光环/,/本镜商业主效果：完整(?:高桩苹果的空间弧线运动|金属保温杯的悬浮扶正)/,/本镜为视觉高潮/,/留停 1.2 秒/,/后期文字安全区/,/实物外观约束/,/不展示未知内部/])assert.match(prompt,re);
@@ -193,7 +193,7 @@ test('模拟已确认外观与切面的民勤蜜瓜：15秒完整创意、一段
  peak:{target:'product_feature',start:'完整蜜瓜悬浮在计划剖切平面',turn:'同一瓜体沿真实剖面分离，两半露出橙黄色果肉',end:'两半切面向镜头展开，中央籽腔自然清楚'},
  heroComposition:'独立整果位于左侧，已切两半在右前方露出果肉，背景留白不遮挡'};
  d.productionDesign.peak.start=c.entryState;d.productionDesign.peak.end=c.exitState;
- const r=compile(s),body=buildBody(r.spec,'seg1',route()),prompt=body.content[0].text;
+ const r=compile(applyMotionFixture(s)),body=buildBody(r.spec,'seg1',route()),prompt=body.content[0].text;
  assert.deepEqual(errors(r),[],JSON.stringify(r.spec.quality.issues));assert.equal(body.duration,15);assert.equal(body.resolution,'480p');assert.equal(r.spec.plan.segments.length,1);
  assert.match(prompt,/商品证据焦点.*橙黄色细腻果肉/);assert.match(prompt,/高潮实际可见目标：两半瓜/);assert.match(prompt,/不把纹理做成人工编织浮雕/);assert.doesNotMatch(prompt,/金色光环|保温杯/);
 });
