@@ -67,3 +67,73 @@ test('实际构建的客户端以宿主 loader 注册正确命名空间、原生
   assert.ok(JSON.stringify(page).includes('password'));assert.ok(!JSON.stringify(page).includes(secret));
   assert.match(JSON.stringify(slot.Page({view:'summary'})),/已保存密钥/);
 });
+
+test('宿主详情覆盖：中英文均指定包内空白文档，README 仅保留在仓库和包中',async()=>{
+  const root=new URL('../',import.meta.url);
+  const pkg=JSON.parse(await readFile(new URL('package.json',root),'utf8'));
+  assert.ok(pkg.files.includes('README.md'));
+  for(const lang of ['zh','en']){
+    const locale=JSON.parse(await readFile(new URL('locale/'+lang+'.json',root),'utf8'));
+    assert.equal(locale.meta.detail,'plugin-detail.md');
+    assert.ok(pkg.files.includes(locale.meta.detail));
+    assert.equal((await readFile(new URL(locale.meta.detail,root),'utf8')).trim(),'');
+  }
+  assert.match(await readFile(new URL('README.md',root),'utf8'),/MetaOntic Film/);
+});
+
+test('精简配置页交互：折叠高级设置、保存与取消、清除密钥、换渠道不复用',async()=>{
+  let mod,Page,index=0,current=snapshot(),writes=0;
+  const states=[];
+  const React={
+    createElement:(type,props,...children)=>({type,props,children}),
+    useCallback:x=>x,useSyncExternalStore:(s,g)=>g(),useEffect(){},
+    useState(initial){const i=index++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},
+    useRef:x=>({current:x}),useId:()=>':film:',
+  };
+  runInNewContext(await readFile(new URL('../dist/client.js',import.meta.url),'utf8'),{window:{__ModuleLoader__:{load:x=>mod=x}}});
+  const form={getSnapshot:()=>current,subscribe:()=>()=>{},mutate:async(ops,revision)=>{
+    assert.equal(revision,current.revision);writes++;
+    current=snapshot(patch(current.value,ops),{revision:revision+1});
+    return true;
+  }};
+  mod.factory(()=>React).apply({configForms:{get:()=>form},effect:f=>f(),slots:{inject:(name,f)=>f(),register:(spec,component)=>Page=component}});
+  const render=props=>{index=0;return Page(props??{});};
+  function all(node,predicate){
+    if(!node||typeof node!=='object')return [];
+    return [...(predicate(node)?[node]:[]),...(node.children??[]).flatMap(c=>all(c,predicate))];
+  }
+  const byId=(page,suffix)=>all(page,n=>n.props?.id===':film:'+suffix)[0];
+  const byButton=(page,label)=>all(page,n=>n.type==='button'&&n.children.includes(label))[0];
+  let page=render();
+  assert.match(JSON.stringify(page),/MetaOntic AI/);
+  assert.match(JSON.stringify(page),/默认 Seedance 2.0 mini/);
+  assert.ok(!JSON.stringify(page).includes('README'));
+  assert.equal(byId(page,'model'),undefined);
+  assert.equal(byButton(page,'保存配置').props.disabled,true);
+  assert.equal(byButton(page,'取消改动'),undefined);
+  byId(page,'key').props.onChange({target:{value:secret}});
+  page=render();assert.equal(byButton(page,'保存配置').props.disabled,false);
+  await page.props.onSubmit({preventDefault(){}});
+  page=render();assert.equal(writes,1);
+  assert.ok(!JSON.stringify(page).includes(secret));
+  assert.equal(byId(page,'key').props.value,'');
+  assert.match(JSON.stringify(page),/配置已保存/);
+  assert.match(JSON.stringify(render({view:'summary'})),/已保存密钥/);
+  byButton(page,'高级设置').props.onClick();
+  page=render();assert.ok(byId(page,'model'));assert.ok(byId(page,'provider'));
+  byId(page,'key').props.onChange({target:{value:'unused-replacement'}});
+  page=render();byId(page,'provider').props.onChange({target:{value:'ark'}});
+  page=render();
+  assert.equal(byId(page,'key').props.value,'');assert.match(JSON.stringify(page),/需要新密钥/);
+  assert.equal(all(page,n=>n.type==='input'&&n.props?.type==='checkbox').length,0);
+  byButton(page,'取消改动').props.onClick();
+  page=render();assert.equal(byId(page,'provider').props.value,'metaontic');assert.equal(writes,1);
+  const clear=all(page,n=>n.type==='input'&&n.props?.type==='checkbox')[0];assert.ok(clear);
+  clear.props.onChange({target:{checked:true}});
+  page=render();assert.equal(byId(page,'key').props.disabled,true);
+  await page.props.onSubmit({preventDefault(){}});
+  assert.equal(writes,2);assert.equal(current.value.apiKey,'');
+  assert.equal(resolveConfig(current.value,{METAONTIC_FILM_API_KEY:secret}).configured,false);
+  page=render();assert.match(JSON.stringify(page),/已清除密钥/);
+  assert.ok(!JSON.stringify(page).includes(secret));
+});
