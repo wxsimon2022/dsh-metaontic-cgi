@@ -17,11 +17,13 @@ export const cameraSchema=object({
   path:str,composition:str,focus:str,lens:str,
 },['size','angle','movement','path','composition','focus']);
 const style=object({mood:str,palette:str,lighting:str,texture:str},['mood','palette','lighting','texture']);
+const basis=enumOf(['user_description','creative_design','reference']);
+const productProfile=object({form:str,surface:str,material:str,interior:str,continuity:str,avoid:str},['form','surface','material','interior','continuity','avoid']);
 const subject=object({
   id:str,kind:enumOf(['character','product','object','animal']),name:str,appearance:str,lockedDetails:str,
-  basis:enumOf(['user_description','creative_design','reference']),referenceIds:arr(str,9),voice:str,
+  basis,referenceIds:arr(str,9),voice:str,productFidelity:productProfile,
 },['id','kind','name','appearance','lockedDetails','basis']);
-const location=object({id:str,name:str,description:str,lockedDetails:str},['id','name','description','lockedDetails']);
+const location=object({id:str,name:str,description:str,lockedDetails:str,basis,referenceIds:arr(str,9)},['id','name','description','lockedDetails']);
 const dialogue=object({speakerId:str,line:str,delivery:str},['speakerId','line']);
 export const editorialSchema=object({
   intent:enumOf(EDITORIAL_INTENTS),visualMotif:str,emotionArc:str,rhythm:enumOf(RHYTHMS),focusSubjectIds:arr(str,12),openingReason:str,
