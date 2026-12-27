@@ -56,3 +56,6 @@ export const shotPatchSchema=object({
 export const shotRevisionSchema=object({
   action:enumOf(['preview','prepare']),projectId:str,shotId:str,changes:shotPatchSchema,previewDigest:str,
 },['action','projectId','shotId','changes']);
+export const shotsRevisionSchema=object({
+  action:enumOf(['preview','prepare']),projectId:str,edits:{type:'array',minItems:1,maxItems:12,items:object({shotId:str,changes:shotPatchSchema},['shotId','changes'])},previewDigest:str,
+},['action','projectId','edits']);
