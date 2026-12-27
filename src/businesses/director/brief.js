@@ -58,7 +58,7 @@ export function recommendBrief(input,route=null){
   const defaults={
     durationSeconds:route?Math.max(route.minSeconds,Math.min(15,route.maxSeconds)):15,
     ratio:request.platform==='short_feed'?'9:16':'16:9',
-    resolution:'720p',
+    resolution:'480p',
     generateAudio:request.dialogue.length>0||request.scene==='dialogue'||route?.allowAudio===true,
   };
   if(route){
