@@ -7,6 +7,7 @@ export const Config=z.object({
   model:z.string().default('').volatile().description('视频模型 ID，留空时使用渠道默认值或环境值'),
   modelFamily:z.union(['','seedance-2.0','seedance-2.5']).default('').volatile().description('火山 ep- 接入点的模型系列'),
   maxSeconds:z.number().min(4).max(30).step(1).volatile().description('可选：单段时长能力上限'),
+  inlineImages:z.boolean().volatile().description('可选：当前渠道确认支持本地图片 Base64'),
   referenceImages:z.boolean().volatile().description('可选：明确启用图片全参考'),
   allowAudio:z.boolean().volatile().description('可选：原生音频能力'),
 });

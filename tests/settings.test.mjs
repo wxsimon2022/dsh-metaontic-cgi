@@ -147,3 +147,12 @@ test('精简配置页交互：折叠高级设置、保存与取消、清除密�
   page=render();assert.match(JSON.stringify(page),/已清除密钥/);
   assert.ok(!JSON.stringify(page).includes(secret));
 });
+test('高级设置保存本地图片及全参考能力，换渠道不会继承已开启的能力',()=>{
+  const s=snapshot();
+  const enabled=patch(s.value,saveOps(s,{...draftOf(s),inlineImages:'on',referenceImages:'on'}));
+  assert.equal(enabled.inlineImages,true);assert.equal(enabled.referenceImages,true);
+  const switched=editProvider(draftOf(snapshot(enabled)),'ark');
+  const next=patch(enabled,saveOps(snapshot(enabled),{...switched,model:'ep-test',modelFamily:'seedance-2.0',key:arkKey}));
+  assert.equal(next.inlineImages,false);assert.equal(next.referenceImages,false);
+  assert.equal(resolveConfig(next,{}).route.inlineImages,undefined);
+});

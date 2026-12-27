@@ -1,10 +1,11 @@
 import {setTimeout as sleep} from 'node:timers/promises';
 import {hash,assertConfig,publicConfig,digest} from '../../providers/seedance/config.js';
 import {createSeedanceClient} from '../../providers/seedance/client.js';
-import {buildBody,normalizeSpec,productionDigest} from './spec.js';
+import {buildBody,normalizeSpec,productionDigest,publicReferenceLocator} from './spec.js';
 import {downloadVideo} from './download.js';
 import {creativeReviewSummary} from '../director/brief.js';
 import {compileDirectorSource,publicStoryboard,storyboardPreview,reviseShotsSource} from '../director/storyboard.js';
+import {createKeyframePreview} from '../director/keyframe-preview.js';
 import {mapResultFeedback} from '../director/result-feedback.js';
 import {inspectTechnicalResult} from './technical-review.js';
 const active=new Set(['queued','running']);
@@ -27,14 +28,14 @@ export function viewProject(p,{includePlan=false}={}){
       const j=p.jobs[s.id];
       return {segmentId:s.id,startMs:s.startMs,endMs:s.endMs,state:j.state==='submitting'?'submission_unknown':j.state,
         taskId:j.taskId??null,resultAvailable:!!j.videoUrl,localPath:j.localPath??null,bytes:j.bytes??null,
-        error:j.error??null,queryError:j.queryError??null,...(j.technicalReview?{technicalReview:j.technicalReview}:{}),...(includePlan?{prompt:s.prompt,referenceIds:s.referenceIds}:{})};
+        error:j.error??null,queryError:j.queryError??null,...(j.technicalReview?{technicalReview:j.technicalReview}:{}),...(j.visualReview?{visualReviewRecorded:{status:j.visualReview.status,frameCount:j.visualReview.frameCount,issueCount:j.visualReview.issues?.length??0,evidenceId:j.visualReview.evidenceId,notice:'已记录抽样视觉审查；使用 film_video_visual_evidence action=read 验证当前文件并查看'}}:{}),...(includePlan?{prompt:s.prompt,referenceIds:s.referenceIds}:{})};
     }),
-    ...(includePlan?{shots:p.spec.plan.shots,references:p.spec.plan.references.map(r=>({id:r.id,kind:r.kind,role:r.role,host:new URL(r.url).hostname})),digest:p.digest,...(p.spec.creative?{creative:p.spec.creative}:{}),...(p.spec.storyboard?{storyboard:publicStoryboard(p.spec.storyboard),compilerVersion:p.spec.compilerVersion}:{}),...(p.spec.quality?{quality:p.spec.quality}:{})}:{}),
+    ...(includePlan?{shots:p.spec.plan.shots,references:p.spec.plan.references.map(r=>({id:r.id,kind:r.kind,role:r.role,...publicReferenceLocator(r)})),digest:p.digest,...(p.spec.creative?{creative:p.spec.creative}:{}),...(p.spec.storyboard?{storyboard:publicStoryboard(p.spec.storyboard),compilerVersion:p.spec.compilerVersion}:{}),...(p.spec.quality?{quality:p.spec.quality}:{})}:{}),
     costEstimate:null,costNotice:'暂不能可靠估价，按真实渠道实际用量计费；每段单独取得制作授权。',
     // Succeeded segments are not equivalent to a merged long video.
     deliveryNotice:p.spec.plan.segments.length>1?'独立片段生成；尚未自动合成或续拍。':'单段成功后可下载本地 MP4。'};
 }
-export function createVideoService({store,configSource,clientFactory=createSeedanceClient,ask=async()=>({approved:false}),download=downloadVideo,pause=sleep,researchLookup=()=>null}){
+export function createVideoService({store,configSource,clientFactory=createSeedanceClient,ask=async()=>({approved:false}),download=downloadVideo,pause=sleep,researchLookup=()=>null,materials=null}){
   async function get(id,owner){const p=await store.read(id,owner);if(!p)throw Error('当前会话找不到该项目，请核对项目 ID');return p;}
   async function save(p){p.updatedAt=now();await store.write(p);}
   function requireSegment(p,id){const job=p.jobs[id];if(!Object.hasOwn(p.jobs,id)||!job)throw Error('生成段不存在');return job;}
@@ -43,8 +44,9 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     if(productionDigest(p.spec,p.route)!==p.digest)throw Error('方案内容已发生变化，不能继续旧项目');
     const config=getConfig();assertConfig(config,p);return config;
   }
-  const lookupFor=(owner,frozen=[])=>({researchLookup:(id,subject)=>frozen.find(r=>r.receiptId===id&&r.subject===subject)??researchLookup(owner,id,subject)});
-  async function prepare(input,owner,frozen=[]){
+  const lookupFor=(owner,frozen=[],attachmentLookup=()=>null)=>({attachmentLookup,researchLookup:(id,subject)=>frozen.find(r=>r.receiptId===id&&r.subject===subject)??researchLookup(owner,id,subject)});
+  const materialLookup=async(references,exec)=>Array.isArray(references)&&references.some(r=>r?.attachmentId)?await materials?.lookup(exec):undefined;
+  async function prepare(input,owner,frozen=[],exec){
     const cfg=getConfig();assertConfig(cfg);
     let spec,fingerprint;
     if(input&&Object.hasOwn(input,'storyboard')){
@@ -52,14 +54,14 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       // caller cannot inject a segment prompt, approval or changed parameters.
       if(typeof input.previewDigest!=='string'||!/^[a-f0-9]{64}$/.test(input.previewDigest))throw Error('需先预览编译专业分镜并传入 previewDigest');
       const {previewDigest,...source}=input;
-      const compiled=compileDirectorSource(source,cfg.route,lookupFor(owner,frozen));
+      const compiled=compileDirectorSource(source,cfg.route,lookupFor(owner,frozen,await materialLookup(source.storyboard.references,exec)));
       if(compiled.digest!==previewDigest)throw Error('分镜、规格、参考或渠道已变化，请重新编译预览后审核');
       if(!compiled.spec.quality.readyForReview)throw Error('导演创意质量规则未通过，请按预览 quality.issues 整改并重新编译：'+compiled.spec.quality.issues.filter(x=>x.severity==='error').map(x=>x.code).join('、'));
       spec=compiled.spec;fingerprint=compiled.digest;
     }else{
       // Internal compatibility for P0–P2 spec fixtures and saved projects.
       // The public DSH prepare tool only accepts the new storyboard contract.
-      spec=normalizeSpec(input,cfg.route);fingerprint=productionDigest(spec,cfg.route);
+      spec=normalizeSpec(input,cfg.route,{attachmentLookup:await materialLookup(input.plan?.references,exec)});fingerprint=productionDigest(spec,cfg.route);
     }
     // Same exact plan in same session always maps to one project. No silent duplicate takes.
     const id=hash(owner+':'+fingerprint);
@@ -71,17 +73,17 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       await save(p);return viewProject(p,{includePlan:true});
     });
   }
-  async function reviseShot(input,owner){
+  async function reviseShot(input,owner,exec){
     if(!input||Object.keys(input).some(k=>!['action','projectId','shotId','changes','previewDigest'].includes(k)))throw Error('局部改稿参数无效');
-    return reviseShots({action:input.action,projectId:input.projectId,edits:[{shotId:input.shotId,changes:input.changes}],previewDigest:input.previewDigest},owner);
+    return reviseShots({action:input.action,projectId:input.projectId,edits:[{shotId:input.shotId,changes:input.changes}],previewDigest:input.previewDigest},owner,exec);
   }
-  async function reviseShots(input,owner){
+  async function reviseShots(input,owner,exec){
     if(!input||Object.keys(input).some(k=>!['action','projectId','edits','previewDigest'].includes(k)))throw Error('联合改稿参数无效');
     if(!['preview','prepare'].includes(input.action))throw Error('局部改稿动作无效');
     const p=await get(input.projectId,owner);const cfg=verifyProject(p);
     const source=reviseShotsSource(p.spec,input.edits);
     if(!source.creative.request.ratio)throw Error('原方案未记录用户选择的画幅；请先确认原画幅 '+p.spec.ratio+' 或选择新画幅，再重新编译完整方案并审核');
-    const compiled=compileDirectorSource(source,cfg.route,lookupFor(owner,p.spec.researchEvidence??[]));
+    const compiled=compileDirectorSource(source,cfg.route,lookupFor(owner,p.spec.researchEvidence??[],await materialLookup(source.storyboard.references,exec)));
     // A changed global default must not silently alter every segment in a local edit.
     if(compiled.spec.resolution!==p.spec.resolution)throw Error('当前默认清晰度已变化，局部改稿不能同时修改全片规格；请明确保留原清晰度或选择新清晰度，再重新编译完整方案并审核');
     if(input.action==='preview'){
@@ -90,7 +92,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
         revisionNotice:'一次联合修改指定镜头并重新校验全片；原项目与视频保留，尚未迁移其他已生成片段或自动重拍。'};
     }
     if(input.previewDigest!==compiled.digest)throw Error('局部改稿已变化，必须先预览后保存');
-    return prepare({...source,previewDigest:compiled.digest},owner,p.spec.researchEvidence??[]);
+    return prepare({...source,previewDigest:compiled.digest},owner,p.spec.researchEvidence??[],exec);
   }
   async function retake(input,owner){
     if(!input||Object.keys(input).some(k=>k!=='projectId'))throw Error('重拍只接受原项目 ID，不接受审批、提示词或规格覆盖');
@@ -138,11 +140,16 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       if(p.review?.digest!==p.digest)throw Error('必须先通过当前方案的真实用户审核');
       const index=p.spec.plan.segments.findIndex(s=>s.id===segmentId);
       if(index>0){const preceding=p.jobs[p.spec.plan.segments[index-1].id];if(preceding.state!=='succeeded'||!preceding.videoUrl)throw Error('请先生成并检查上一段的真实结果；本阶段只生成独立片段');}
-      const body=buildBody(p.spec,segmentId,p.route);
-      const question='制作「'+p.spec.title+'」'+(p.take?'（独立重拍第 '+p.take.number+' 版，可能新增费用）':'')+'第'+(index+1)+'段：'+body.duration+'秒，'+body.ratio+'，'+body.resolution+'；模型 '+body.model+'，原生音频 '+(body.generate_audio?'开启':'关闭')+'。当前没有可靠报价，按渠道实际用量收费。本次仅提交这一段；提交结果不明不会自动重试。是否同意付费生成？';
+      const summaryBody=buildBody(p.spec,segmentId,p.route,{validateOnly:true});
+      const attachmentIds=p.spec.plan.segments[index].referenceIds.map(r=>p.spec.plan.references.find(x=>x.id===r)?.attachmentId).filter(Boolean);
+      const question='制作「'+p.spec.title+'」'+(p.take?'（独立重拍第 '+p.take.number+' 版，可能新增费用）':'')+'第'+(index+1)+'段：'+summaryBody.duration+'秒，'+summaryBody.ratio+'，'+summaryBody.resolution+'；模型 '+summaryBody.model+'，原生音频 '+(summaryBody.generate_audio?'开启':'关闭')+'。'+(attachmentIds.length?'本段将把 '+new Set(attachmentIds).size+' 张已绑定用户附件图片发送至当前视频渠道。':'')+'当前没有可靠报价，按渠道实际用量收费。本次仅提交这一段；提交结果不明不会自动重试。是否同意付费生成？';
       const approval=await ask(exec,{id:'film_cost',header:'视频制作费用确认',question,approveLabel:'同意付费生成本段',rejectLabel:'暂不生成'});
       if(!approval?.approved||exec?.signal?.aborted)return {...viewProject(p),reason:'未获得本段费用授权，未发送请求'};
       // Do not use a stale config snapshot after the user has reviewed.
+      verifyProject(p);
+      if(exec?.signal?.aborted)return {...viewProject(p),reason:'已取消，未发送请求'};
+      const images=attachmentIds.length?await materials?.resolve(attachmentIds,exec):new Map();
+      const body=buildBody(p.spec,segmentId,p.route,{images:images??new Map()});
       verifyProject(p);
       if(exec?.signal?.aborted)return {...viewProject(p),reason:'已取消，未发送请求'};
       j.state='submitting';j.intentAt=now();j.requestDigest=digest(body);
@@ -213,7 +220,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       if(j.state!=='succeeded'||!j.videoUrl)throw Error('原任务还没有可验证的视频结果，请先查询任务');
       const file=store.outputPath(id,segmentId);
       if(j.localPath===file&&j.bytes>0&&await store.hasOutput(file,j.bytes)){j.technicalReview=await inspectLocal(p,segmentId);await save(p);return viewProject(p);}
-      j.localPath=null;j.bytes=null;delete j.technicalReview;
+      j.localPath=null;j.bytes=null;delete j.technicalReview;delete j.visualEvidence;delete j.visualReview;
       try{const result=await download(j.videoUrl,file,{signal:exec?.signal});if(result.localPath!==file||!Number.isSafeInteger(result.bytes)||result.bytes<12||!await store.hasOutput(file,result.bytes))throw Error('本地文件取件校验失败');j.localPath=file;j.bytes=result.bytes;j.deliveryError=null;}
       catch(error){j.deliveryError={...safeError(error),message:'下载失败；请刷新原任务链接后再次下载，不重新生成'};await save(p);return {...viewProject(p),deliveryError:j.deliveryError};}
       // Technical findings never discard the original file or trigger a new task.
@@ -235,7 +242,14 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       return viewProject(p);
     });
   }
-  return {config:()=>publicConfig(getConfig()),prepare,reviseShot,reviseShots,resultFeedback,retake,review,submit,status,downloadResult,inspectResult,bindExisting,
+  async function keyframePreview(input,owner,exec){
+    if(!input||Object.keys(input).some(k=>!['projectId','selections'].includes(k)))throw Error('预演参数不合法');
+    const p=await get(input.projectId,owner);
+    if(productionDigest(p.spec,p.route)!==p.digest)throw Error('原项目内容发生变化，不能预演');
+    if(!materials)throw Error('当前宿主不支持附件读取');
+    return createKeyframePreview({project:p,selections:input.selections,materials,exec,file:store.previewPath(p.id,digest(input.selections??[]))});
+  }
+  return {keyframePreview,config:()=>publicConfig(getConfig()),prepare,reviseShot,reviseShots,resultFeedback,retake,review,submit,status,downloadResult,inspectResult,bindExisting,
     read:async(id,owner)=>viewProject(await get(id,owner),{includePlan:true}),
     list:async owner=>(await store.list(owner)).map(x=>viewProject(x))};
 }

@@ -1,5 +1,6 @@
 import {validatePlan} from '../../core/plan-validator.js';
 import {digest} from '../../providers/seedance/config.js';
+import {validAttachmentId} from './material-reference.js';
 import {normalizeCreative} from '../director/brief.js';
 const text=v=>typeof v==='string'&&v.trim().length>0;
 const validId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(v);
@@ -15,7 +16,7 @@ function rejectUnrecognized(obj,fields,label){
   if(!obj||typeof obj!=='object'||Array.isArray(obj))throw Error(label+'必须为对象');
   if(Object.keys(obj).some(key=>!fields.includes(key)))throw Error(label+'含未支持字段');
 }
-export function normalizeSpec(input,route){
+export function normalizeSpec(input,route,{attachmentLookup=()=>null}={}){
   rejectUnrecognized(input,['title','ratio','resolution','generateAudio','plan','creative'],'制作参数');
   const {title,ratio,resolution,generateAudio,plan}=input;
   if(!text(title)||title.length>120)throw Error('标题必须为1–120字符');
@@ -27,9 +28,9 @@ export function normalizeSpec(input,route){
   if(!Number.isSafeInteger(plan.totalDurationMs)||plan.totalDurationMs<4000||plan.totalDurationMs>300000)throw Error('制作总时长须为4–300秒');
   if(!Array.isArray(plan.shots)||plan.shots.length>120||!Array.isArray(plan.segments)||plan.segments.length>75||!Array.isArray(plan.references)||plan.references.length>9)throw Error('镜头、生成段或参考数量不合法');
   const references=plan.references.map(ref=>{
-    rejectUnrecognized(ref,['id','kind','role','url'],'参考素材');
+    rejectUnrecognized(ref,['id','kind','role','url','attachmentId'],'参考素材');
     if(!validId(ref.id)||ref.kind!=='image'||!['first_frame','last_frame','reference_image'].includes(ref.role))throw Error('当前制作层支持首帧、首尾帧与明确启用的图片参考');
-    return {id:ref.id,kind:ref.kind,role:ref.role,url:validateHttps(ref.url)};
+    return {id:ref.id,kind:ref.kind,role:ref.role,...normalizeReferenceLocator(ref,route,attachmentLookup)};
   });
   const shots=plan.shots.map(s=>{
     rejectUnrecognized(s,['id','startMs','endMs','purpose'],'镜头');
@@ -45,10 +46,20 @@ export function normalizeSpec(input,route){
   const check=validatePlan(spec.plan);
   if(!check.valid)throw Error(check.errors.join('；'));
   if(Object.hasOwn(input,'creative'))spec.creative=normalizeCreative(input.creative,route,spec);
-  for(const segment of segments)buildBody(spec,segment.id,route);
+  for(const segment of segments)buildBody(spec,segment.id,route,{validateOnly:true});
   return spec;
 }
-export function buildBody(spec,segmentId,route){
+// The only accepted locator alternatives: HTTPS or a host-owned immutable attachment.
+export function normalizeReferenceLocator(ref,route,lookup){
+  const local=Object.hasOwn(ref,'attachmentId'),remote=Object.hasOwn(ref,'url');
+  if(local===remote)throw Error('素材必须且只能提供 url 或 attachmentId');
+  if(remote)return {url:validateHttps(ref.url)};
+  if(!validAttachmentId(ref.attachmentId)||!lookup(ref.attachmentId))throw Error('未找到当前会话真实上传的图片附件，请先读取素材清单');
+  if(route.inlineImages!==true)throw Error('当前渠道未启用本地附件传输；请确认渠道支持图片 Base64 后在配置中显式开启，或提供真实 HTTPS 图片');
+  return {attachmentId:ref.attachmentId};
+}
+export const publicReferenceLocator=ref=>ref.attachmentId?{attachmentId:ref.attachmentId,materialType:'session_image'}:{host:new URL(ref.url).hostname};
+export function buildBody(spec,segmentId,route,{validateOnly=false,images=new Map()}={}){
   const segment=spec.plan.segments.find(s=>s.id===segmentId);
   if(!segment)throw Error('没有找到该生成段');
   const duration=(segment.endMs-segment.startMs)/1000;
@@ -65,7 +76,17 @@ export function buildBody(spec,segmentId,route){
   for(const [,kind,n] of segment.prompt.matchAll(/(?:@\s*)?(图片|视频|音频)\s*(\d+)/g)){
     if(kind!=='图片'||Number(n)<1||Number(n)>refs.length)throw Error('提示词引用了不存在的素材：'+kind+n);
   }
-  return {model:route.model,content:[{type:'text',text:segment.prompt},...refs.map(r=>({type:'image_url',image_url:{url:r.url},role:r.role}))],
+  const content=[{type:'text',text:segment.prompt}];
+  for(const r of refs){
+    if(r.attachmentId){
+      if(route.inlineImages!==true)throw Error('当前渠道未启用本地附件传输');
+      if(validateOnly)continue;
+      const image=images.get(r.attachmentId);
+      if(!image||!['image/png','image/jpeg','image/webp'].includes(image.mediaType)||!Buffer.isBuffer(image.data))throw Error('真实附件尚未通过宿主读取，未提交');
+      content.push({type:'image_url',image_url:{url:'data:'+image.mediaType+';base64,'+image.data.toString('base64')},role:r.role});
+    }else content.push({type:'image_url',image_url:{url:r.url},role:r.role});
+  }
+  return {model:route.model,content,
     duration,ratio:spec.ratio,resolution:spec.resolution,generate_audio:spec.generateAudio};
 }
 export const productionDigest=(spec,route)=>digest({spec,route});

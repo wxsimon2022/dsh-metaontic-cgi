@@ -19,7 +19,7 @@ export function assessProductFidelity(story,brief,add){
   const summaries=products.map(s=>{
     const shotIds=shots.filter(x=>x.subjectIds.includes(s.id)).map(x=>x.id);
     if(!s.productFidelity)add('PRODUCT_PROFILE_MISSING','error','商品「'+s.name+'」缺少独立的实物外观约束。','补齐形态比例、表面纹理、材质反光、内部/切面（不展示时明确说明）、跨镜状态与应避免的失真。',shotIds);
-    if(s.basis==='reference'&&s.referenceIds.some(id=>!confirmed(id)))add('PRODUCT_REFERENCE_SOURCE_UNCONFIRMED','error','商品「'+s.name+'」的身份参考缺少用户提供或确认的来源声明。','通用搜索、风格图或其他品种图片不能作为实物身份参考。仅登记用户确实提供或确认的对应 HTTPS 图片；无可用图片时如实做示意（严格还原则等待）。',shotIds);
+    if(s.basis==='reference'&&s.referenceIds.some(id=>!confirmed(id)))add('PRODUCT_REFERENCE_SOURCE_UNCONFIRMED','error','商品「'+s.name+'」的身份参考缺少用户提供或确认的来源声明。','通用搜索、风格图或其他品种图片不能作为实物身份参考。仅登记用户确实提供或确认的对应真实 HTTPS 图片或会话附件；无可用图片时如实做示意（严格还原则等待）。',shotIds);
     const referenceScopes=s.referenceIds.map(scope).filter(Boolean);
     if(s.basis==='reference'&&s.referenceIds.some(id=>!productScope(id)))add('PRODUCT_REFERENCE_SCOPE_MISSING','error','商品参考未声明可见商品范围，或被标成场景/风格图。','按实际可见内容标注整品外观、内部切面或二者都展示；不要混用。',shotIds);
     if(s.basis==='reference'&&referenceScopes.includes('product_interior')&&!referenceScopes.some(x=>x==='product_exterior'||x==='product_full'))
@@ -28,7 +28,7 @@ export function assessProductFidelity(story,brief,add){
       const mustReference=strict&&focus.has(s.id);
       add(mustReference?'PRODUCT_REFERENCE_REQUIRED':'PRODUCT_REFERENCE_MISSING',mustReference?'error':'warning',
         '商品「'+s.name+'」未绑定实物身份参考，不能核实具体商品外观。',
-        mustReference?'提供用户有权使用且可访问的实物 HTTPS 图片，启用图片全参考并绑定到主体及每个相关生成段；不能擅自降级。':'可按已知外观制作 AI 创意示意；优先建议用户提供实拍整果、切面或商品细节参考。',shotIds);
+        mustReference?'提供用户有权使用且可访问的实物 HTTPS 图片或会话附件，启用图片全参考并绑定到主体及每个相关生成段；不能擅自降级。':'可按已知外观制作 AI 创意示意；优先建议用户提供实拍整果、切面或商品细节参考。',shotIds);
     }
     return {subjectId:s.id,name:s.name,basis:s.basis,referenceBound:s.basis==='reference',sourceDeclared:s.basis==='reference'&&s.referenceIds.every(confirmed),referenceScopes,profilePresent:!!s.productFidelity};
   });

@@ -40,7 +40,8 @@ export function resolveConfig(host={},env=process.env){
   const apiKey=normalizeKey(rawKey);
   const route={provider,model,family,origin:channel.origin,path:channel.path,minSeconds:4,maxSeconds:max,
     // Conservative defaults; multimedia extensions must be configured intentionally.
-    referenceImages:bool(read('referenceImages','METAONTIC_FILM_REFERENCE_IMAGES',false),false),
+    referenceImages:bool(read('referenceImages','METAONTIC_FILM_REFERENCE_IMAGES',false,sameProvider),false),
+    ...(bool(read('inlineImages','METAONTIC_FILM_INLINE_IMAGES',false,sameProvider),false)?{inlineImages:true}:{}),
     allowAudio:bool(read('allowAudio','METAONTIC_FILM_ALLOW_AUDIO',true),true),
     ratios:['16:9','9:16'],resolutions:['480p','720p']};
   return {route,apiKey,binding:apiKey?hash('metaontic-film-credential-v1:'+apiKey):null,configured:!!apiKey};
@@ -48,7 +49,7 @@ export function resolveConfig(host={},env=process.env){
 export function publicConfig(config){
   return {configured:config.configured,provider:config.route.provider,model:config.route.model,modelFamily:config.route.family,
     minSeconds:config.route.minSeconds,maxSeconds:config.route.maxSeconds,ratios:config.route.ratios,resolutions:config.route.resolutions,
-    referenceImages:config.route.referenceImages,allowAudio:config.route.allowAudio,
+    referenceImages:config.route.referenceImages,inlineImages:config.route.inlineImages===true,allowAudio:config.route.allowAudio,
     costEstimate:null,costNotice:'尚无可靠的渠道报价接口，生成按渠道实际计费；需单独确认。'};
 }
 export function assertConfig(config,project){

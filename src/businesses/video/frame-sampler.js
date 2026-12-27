@@ -1,0 +1,93 @@
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {createHash} from 'node:crypto';
+import {createReadStream,constants} from 'node:fs';
+import {lstat,mkdtemp,readFile,rm,stat} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,isAbsolute} from 'node:path';
+const run=promisify(execFile);
+const MAX_VIDEO_BYTES=512*1024*1024;
+export const MAX_REVIEW_FRAMES=12;
+export const SAMPLER_VERSION='sampled-visual-v1';
+
+export async function videoFingerprint(file,expectedBytes,signal){
+  const before=await lstat(file);
+  if(!before.isFile()||before.size!==expectedBytes||before.size<12||before.size>MAX_VIDEO_BYTES)throw Error('成片文件或大小与原取件记录不符');
+  const hash=createHash('sha256');let count=0;
+  const stream=createReadStream(file,{flags:constants.O_RDONLY|(constants.O_NOFOLLOW??0),signal});
+  for await(const chunk of stream){count+=chunk.length;if(count>MAX_VIDEO_BYTES)throw Error('成片文件超出审查大小限制');hash.update(chunk);}
+  const after=await lstat(file);
+  if(!after.isFile()||count!==expectedBytes||before.size!==after.size||before.mtimeMs!==after.mtimeMs||before.ctimeMs!==after.ctimeMs||before.ino!==after.ino)throw Error('审查期间成片文件发生变化');
+  return hash.digest('hex');
+}
+
+// Target the first/last visible moments and planned shot midpoints, then
+// fill the largest remaining temporal gaps. Targets are not claimed as PTS.
+export function sampleTargets(durationMs,shots,limit=MAX_REVIEW_FRAMES){
+  if(!Number.isSafeInteger(durationMs)||durationMs<200||durationMs>60000||!Number.isSafeInteger(limit)||limit<2||limit>MAX_REVIEW_FRAMES)throw Error('当前仅审查0.2–60秒的独立生成段');
+  const last=Math.max(0,durationMs-Math.min(200,Math.floor(durationMs/4)));
+  const points=new Set([0,last]);
+  const mids=shots.map(s=>Math.round((s.startMs+s.endMs)/2)).filter(t=>t>0&&t<last);
+  // Dense shot lists must not grow decode/model payload unbounded.
+  const capacity=limit-points.size;
+  if(mids.length<=capacity)for(const t of mids)points.add(t);
+  else for(let i=0;i<capacity;i++)points.add(mids[Math.floor((i+0.5)*mids.length/capacity)]);
+  for(const t of shots.slice(1).flatMap(s=>[s.startMs-150,s.startMs+150])){
+    if(points.size>=limit)break;
+    if(t>0&&t<last&&!Array.from(points).some(x=>Math.abs(x-t)<100))points.add(t);
+  }
+  while(points.size<limit){
+    const ordered=[...points].sort((a,b)=>a-b);
+    const gaps=ordered.slice(1).map((b,i)=>({a:ordered[i],b})).sort((x,y)=>(y.b-y.a)-(x.b-x.a));
+    if(!gaps.length||gaps[0].b-gaps[0].a<350)break;
+    points.add(Math.round((gaps[0].a+gaps[0].b)/2));
+  }
+  return [...points].sort((a,b)=>a-b);
+}
+function configuredBinary(env=process.env){
+  const path=env.METAONTIC_FILM_FFMPEG_PATH;
+  if(path&&!isAbsolute(path))throw Error('METAONTIC_FILM_FFMPEG_PATH 必须是宿主配置的绝对可执行文件路径');
+  return path||'ffmpeg';
+}
+export async function extractVideoFrames(file,targets,{signal,env=process.env}={}){
+  if(!Array.isArray(targets)||!targets.length||targets.length>MAX_REVIEW_FRAMES||
+    targets.some((v,i)=>!Number.isSafeInteger(v)||v<0||v>=60000||(i>0&&v<=targets[i-1])))throw Error('审查采样时点不合法');
+  if(signal?.aborted)throw Error('成片审查已取消');
+  const binary=configuredBinary(env);
+  const temporary=await mkdtemp(join(tmpdir(),'metaontic-film-frames-'));
+  try{
+    // Sequential decode preserves decoded PTS. Selecting first frame after
+    // each target is different from claiming an exact requested seek time.
+    const seconds=targets.map(t=>(t/1000).toFixed(3));
+    const crossings=seconds.slice(1).map(t=>'lt(prev_selected_t,'+t+')*gte(t,'+t+')').join('+')||'0';
+    const select='if(isnan(prev_selected_t),gte(t,'+seconds[0]+'),'+crossings+')';
+    const filter="setpts=PTS-STARTPTS,select='"+select+"',scale='min(960,iw)':'min(960,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,showinfo";
+    let stderr;
+    try{
+      ({stderr}=await run(binary,['-nostdin','-hide_banner','-loglevel','info','-xerror',
+        '-protocol_whitelist','file,pipe','-f','mov','-enable_drefs','0','-use_absolute_path','0','-threads','2','-t','60','-i',file,
+        '-map','0:V:0','-an','-sn','-dn','-filter_threads','1','-vf',filter,
+        '-fps_mode','passthrough','-frames:v',String(targets.length),'-c:v','mjpeg','-q:v','3','-threads','1','-start_number','1',join(temporary,'frame-%03d.jpg')],
+        {signal,timeout:60000,maxBuffer:1024*1024,windowsHide:true,encoding:'utf8'}));
+    }catch(error){
+      if(signal?.aborted)throw Error('成片审查已取消');
+      if(error?.code==='ENOENT')throw Error('宿主未安装 FFmpeg 或 DSH 进程找不到 ffmpeg；可配置 METAONTIC_FILM_FFMPEG_PATH，不自动安装');
+      throw Error('无法可靠解码成片抽样画面（解码失败或超时），保留原视频');
+    }
+    const timestamps=[...stderr.matchAll(/\bn:\s*(\d+)\s+pts:\s*-?\d+\s+pts_time:\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)/gi)];
+    const frames=[];
+    for(const match of timestamps){
+      const index=Number(match[1]),timeMs=Math.round(Number(match[2])*1000);
+      if(index!==frames.length||!Number.isSafeInteger(timeMs)||timeMs<0||timeMs>=60000||
+        (frames.length&&timeMs<=frames.at(-1).timeMs)||frames.length>=targets.length)throw Error('无法可靠确定抽样帧时间戳');
+      const path=join(temporary,'frame-'+String(index+1).padStart(3,'0')+'.jpg');
+      const info=await stat(path);
+      if(!info.isFile()||info.size<4||info.size>2*1024*1024)throw Error('抽样图片大小不合法');
+      const data=await readFile(path);
+      if(data[0]!==255||data[1]!==216||data[2]!==255||data.at(-2)!==255||data.at(-1)!==217)throw Error('抽样图片编码不合法');
+      frames.push({timeMs,data});
+    }
+    if(frames.length<2)throw Error('有效抽样不足，不能可靠进行多帧审查');
+    return frames;
+  }finally{await rm(temporary,{recursive:true,force:true});}
+}
