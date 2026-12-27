@@ -12,7 +12,8 @@ import {compileDirectorSource,storyboardPreview} from '../businesses/director/st
 import {createProductResearch} from '../businesses/director/product-research.js';
 import {createVisualHost} from './visual-host.js';
 import {createMaterials} from './materials.js';
-import {sessionOwner} from '../businesses/video/store.js';
+import {createStore,sessionOwner} from '../businesses/video/store.js';
+import {registerVideoPlayback} from './video-playback.js';
 import {recommendBrief} from '../businesses/director/brief.js';
 import {resolveConfig} from '../providers/seedance/config.js';
 import {askVideoRatio} from './ratio-question.js';
@@ -139,6 +140,8 @@ export function mount(ctx,config={},dependencies={}) {
     // 启动时校验核心资源存在，避免发布空提示词。
     corePrompt();
     add(registerModelCheck(ctx,config));
+    const store=dependencies.store??createStore();
+    try{add(registerVideoPlayback(ctx,store));}catch{/* Older hosts retain local-file fallback. */}
     add(ctx.inject(['systemPrompt'],promptCtx=>promptCtx.systemPrompt.section({
       name:'plugin:metaontic-cgi',order:5200,
       text:context=>isDirector(context,ctx)?corePrompt():'',
@@ -164,7 +167,7 @@ export function mount(ctx,config={},dependencies={}) {
     const attachmentFor=exec=>attachmentService??exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments');
     const materials=dependencies.materials??createMaterials(attachmentFor);
     const visualHost=dependencies.visualHost??createVisualHost(attachmentFor,exec=>llmService??exec?.agent?.ctx?.get?.('llm')??ctx.get?.('llm'));
-    for(const tool of makeTools(ctx,config,{...dependencies,materials,visualHost,research:dependencies.research??research})) {
+    for(const tool of makeTools(ctx,config,{...dependencies,store,materials,visualHost,research:dependencies.research??research})) {
       add(ctx.tools.register({
         output:{
           schema:{type:'object'},
