@@ -108,6 +108,14 @@ test('精简配置页交互：折叠高级设置、保存与取消、清除密�
   assert.match(JSON.stringify(page),/MetaOntic AI/);
   assert.match(JSON.stringify(page),/默认 Seedance 2.0 mini/);
   assert.ok(!JSON.stringify(page).includes('README'));
+  assert.equal(all(page,n=>n.props?.className==='mf-card').length,1);
+  const toggle=byButton(page,'高级设置');
+  const panel=byId(page,'advanced');
+  assert.equal(toggle.props['aria-controls'],panel.props.id);
+  assert.equal(toggle.props['aria-expanded'],false);
+  assert.equal(panel.props.hidden,true);
+  assert.equal(all(page,n=>n.props?.className==='mf-state').length,1);
+  assert.equal(all(page,n=>n.props?.className==='mf-footer').length,1);
   assert.equal(byId(page,'model'),undefined);
   assert.equal(byButton(page,'保存配置').props.disabled,true);
   assert.equal(byButton(page,'取消改动'),undefined);
@@ -121,6 +129,8 @@ test('精简配置页交互：折叠高级设置、保存与取消、清除密�
   assert.match(JSON.stringify(render({view:'summary'})),/已保存密钥/);
   byButton(page,'高级设置').props.onClick();
   page=render();assert.ok(byId(page,'model'));assert.ok(byId(page,'provider'));
+  assert.equal(byId(page,'advanced').props.hidden,false);
+  assert.equal(byButton(page,'高级设置').props['aria-expanded'],true);
   byId(page,'key').props.onChange({target:{value:'unused-replacement'}});
   page=render();byId(page,'provider').props.onChange({target:{value:'ark'}});
   page=render();
