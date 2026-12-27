@@ -124,3 +124,83 @@ test('重拍拒绝多段及提交未知任务，不另发请求',async t=>{
   await assert.rejects(uncertain.retake({projectId:p.projectId},owner),/明确终态/);
   assert.equal(posts,1);
 });
+
+import {serveVideoPlayback,videoDeliveryOutput} from '../src/platform/video-playback.js';
+import {playbackUrl,VIDEO_RESULT_KIND} from '../src/shared/video-delivery.js';
+import {createVideoResultDefinition,createVideoResultNode,mountVideoResults,videoDeliveryFromEvent} from '../src/ui/video-result.js';
+
+test('成功取件产生可重放的独立聊天播放器元数据，历史取件不新增付费任务',async t=>{
+  const f=await fixture(t),p=await f.prepare(),args={projectId:p.projectId,segmentId:'seg1'};
+  await f.generate(p.projectId);
+  const v=await f.service.downloadResult(p.projectId,'seg1',owner,exec);
+  const meta=videoDeliveryOutput.presentationMeta(args,v);
+  assert.equal(meta.metaonticCgiVideo.projectId,p.projectId);
+  assert.equal(meta.metaonticCgiVideo.owner,owner);
+  assert.equal(meta.metaonticCgiVideo.segmentCount,1);
+  assert.equal(meta.metaonticCgiVideo.durationMs,15000);
+  assert.equal(JSON.parse(videoDeliveryOutput.render(args,v)[0].text).delivery.owner,undefined);
+  assert.deepEqual(videoDeliveryOutput.presentationMeta({...args,segmentId:'seg2'},v),{});
+  assert.deepEqual(videoDeliveryOutput.presentationMeta(args,{...v,deliveryError:true}),{});
+  const event={type:'tool/result',seq:123,data:{turn:1,message:{role:'tool',source:{kind:'tool',callId:'call-1'},toolCallId:'call-1',content:[]},meta}};
+  const definition=createVideoResultDefinition(),match=definition.match(event);
+  assert.ok(match);const state=definition.start({}, {...match,event});
+  const node=definition.buildViewNode({state,key:'node-123',id:match.id});
+  assert.equal(node.kind,VIDEO_RESULT_KIND);assert.deepEqual(node.location,{kind:'session'});assert.equal(node.visibility,'visible');
+  assert.equal(node.data.delivery.localPath,v.delivery.localPath);
+  for(const input of [
+    {...event,type:'assistant/message'},
+    {...event,data:{...event.data,name:'cgi_video_status'}},
+    {...event,data:{...event.data,message:{...event.data.message,isError:true}}},
+    {...event,data:{...event.data,message:{role:'user'}}},
+    {...event,data:{...event.data,meta:{metaonticCgiVideo:{...v.delivery,localPath:'/etc/passwd'}}}},
+  ])assert.equal(videoDeliveryFromEvent(input),null);
+  const React={createElement:(type,props,...children)=>({type,props,children}),useState:v=>[v,()=>{}],useEffect(){}};
+  const Result=createVideoResultNode(React,{getBase:()=> 'dsh-app://app/'});
+  const element=Result({node}),card=element.type(element.props);
+  const player=card.children.find(c=>c?.type==='video');
+  assert.equal(player.props.controls,true);assert.equal(player.props.playsInline,true);
+  assert.match(player.props.src,/^dsh-app:\/\/app\/plugins\/dsh-metaontic-cgi\/video\?/);
+  assert.equal(Result({node:{data:{delivery:{}}}}),null);
+  const registrations=[];
+  const scope={effect(fn){registrations.push(fn());},uiConversation:{events:{register:def=>def}},slots:{inject:(_name,fn)=>fn(),register:(slot,component)=>({slot,component})}};
+  mountVideoResults({inject:(_names,fn)=>fn(scope)},React);
+  assert.equal(registrations[0].kind,VIDEO_RESULT_KIND);assert.equal(registrations[1].slot.key,VIDEO_RESULT_KIND);
+  assert.equal(registrations[1].slot.name,'conversation.chat.node');
+  const again=await f.service.downloadResult(p.projectId,'seg1',owner,exec);
+  assert.deepEqual(again.delivery,v.delivery);assert.deepEqual(f.calls,{post:1,query:1,download:1});
+});
+
+test('认证播放器只交付原项目文件：HEAD、部分读取、拖动、附件、越权和失效文件',async t=>{
+  const media=metadataMp4(),f=await fixture(t,{media}),p=await f.prepare();
+  await f.generate(p.projectId);const v=await f.service.downloadResult(p.projectId,'seg1',owner,exec);
+  const url=playbackUrl('https://dsh.test/mount/',v.delivery);
+  assert.match(url,/^https:\/\/dsh.test\/mount\/plugins\//);
+  assert.match(playbackUrl('dsh-app://app/',v.delivery,{native:true}),/^dsh-app:\/\/app\/api\/file\?path=/);
+  assert.equal(playbackUrl('file:///tmp/',v.delivery),null);
+  const fetch=(options={},u=url)=>serveVideoPlayback(new Request(u,options),f.store);
+  const response=await fetch();
+  assert.equal(response.status,200);assert.equal(response.headers.get('content-type'),'video/mp4');
+  assert.equal(response.headers.get('accept-ranges'),'bytes');assert.deepEqual(Buffer.from(await response.arrayBuffer()),media);
+  const head=await fetch({method:'HEAD'});assert.equal(head.status,200);assert.equal(Number(head.headers.get('content-length')),media.length);assert.equal(head.body,null);
+  for(const [range,start,end] of [['bytes=3-11',3,11],['bytes=-8',media.length-8,media.length-1],['bytes=12-',12,media.length-1]]){
+    const partial=await fetch({headers:{range}});assert.equal(partial.status,206);
+    assert.equal(partial.headers.get('content-range'),`bytes ${start}-${end}/${media.length}`);
+    assert.deepEqual(Buffer.from(await partial.arrayBuffer()),media.subarray(start,end+1));
+  }
+  for(const range of ['bytes=900000-','bytes=-0','bytes=3-2','bytes=1-2,3-4','bytes=1-999999999999999999999']){
+    const r=await fetch({headers:{range}});assert.equal(r.status,416);assert.equal(r.headers.get('content-range'),'bytes */'+media.length);
+  }
+  const download=await fetch({},playbackUrl('https://dsh.test/',v.delivery,{download:true}));
+  assert.match(download.headers.get('content-disposition'),/^attachment/);await download.arrayBuffer();
+  for(const [key,value] of [['owner','f'.repeat(64)],['segmentId','../seg1'],['projectId','a'.repeat(64)]]){
+    const u=new URL(url);u.searchParams.set(key,value);assert.equal((await fetch({},u)).status,404);
+  }
+  assert.equal((await fetch({method:'POST'})).status,405);
+  const duplicate=new URL(url);duplicate.searchParams.append('owner',owner);assert.equal((await fetch({},duplicate)).status,404);
+  await rm(v.delivery.localPath);assert.equal((await fetch()).status,404);
+  if(process.platform!=='win32'){
+    const {symlink}=await import('node:fs/promises');const target=join(f.store.root,'outside.mp4');
+    await writeFile(target,media);await symlink(target,v.delivery.localPath);
+    assert.equal((await fetch()).status,404);
+  }
+});

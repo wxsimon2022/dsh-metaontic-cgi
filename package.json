@@ -1,6 +1,6 @@
 {
   "name": "dsh-metaontic-cgi",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "MetaOntic CGI：面向 DSH 的 CGI 广告导演，商业美术、动态特效、专业分镜与 Seedance 品牌短片创作。",
   "license": "UNLICENSED",
   "type": "module",
@@ -37,7 +37,8 @@
     "client": {
       "platform": "web",
       "inject": [
-        "@deepseek-ai/dsh-client-ui-settings"
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-conversation"
       ]
     }
   },
@@ -59,7 +60,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/wxsimon2022/dsh-metaontic-film.git"
+    "url": "git+https://github.com/wxsimon2022/dsh-metaontic-cgi.git"
   },
   "keywords": [
     "dsh",

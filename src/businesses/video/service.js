@@ -7,6 +7,7 @@ import {reviewQuestion,costQuestion,reconcileQuestion} from './confirmation.js';
 import {compileDirectorSource,publicStoryboard,storyboardPreview,reviseShotsSource} from '../director/storyboard.js';
 import {createKeyframePreview} from '../director/keyframe-preview.js';
 import {mapResultFeedback} from '../director/result-feedback.js';
+import {deliveryMetadata} from '../../shared/video-delivery.js';
 import {inspectTechnicalResult} from './technical-review.js';
 const active=new Set(['queued','running']);
 const terminal=new Set(['succeeded','failed','cancelled','expired']);
@@ -212,19 +213,26 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
   async function inspectResult(id,segmentId,owner){
     return store.lock(id,async()=>inspectLocal(await get(id,owner),segmentId));
   }
+  function downloadedView(p,segmentId){
+    const view=viewProject(p),index=p.spec.plan.segments.findIndex(s=>s.id===segmentId),segment=p.spec.plan.segments[index],job=p.jobs[segmentId];
+    const delivery=deliveryMetadata({version:1,owner:p.owner,projectId:p.id,segmentId,localPath:job.localPath,bytes:job.bytes,
+      title:p.spec.title,durationMs:segment.endMs-segment.startMs,segmentCount:p.spec.plan.segments.length,segmentIndex:index+1,
+      ratio:p.spec.ratio,resolution:p.spec.resolution});
+    return delivery?{...view,delivery}:view;
+  }
   async function downloadResult(id,segmentId,owner,exec){
     return store.lock(id,async()=>{
       const p=await get(id,owner);const j=requireSegment(p,segmentId);
       if(productionDigest(p.spec,p.route)!==p.digest)throw Error('方案内容已发生变化，不能下载旧项目');
       if(j.state!=='succeeded'||!j.videoUrl)throw Error('原任务还没有可验证的视频结果，请先查询任务');
       const file=store.outputPath(id,segmentId);
-      if(j.localPath===file&&j.bytes>0&&await store.hasOutput(file,j.bytes)){j.technicalReview=await inspectLocal(p,segmentId);await save(p);return viewProject(p);}
+      if(j.localPath===file&&j.bytes>0&&await store.hasOutput(file,j.bytes)){j.technicalReview=await inspectLocal(p,segmentId);await save(p);return downloadedView(p,segmentId);}
       j.localPath=null;j.bytes=null;delete j.technicalReview;delete j.visualEvidence;delete j.visualReview;
       try{const result=await download(j.videoUrl,file,{signal:exec?.signal});if(result.localPath!==file||!Number.isSafeInteger(result.bytes)||result.bytes<12||!await store.hasOutput(file,result.bytes))throw Error('本地文件取件校验失败');j.localPath=file;j.bytes=result.bytes;j.deliveryError=null;}
       catch(error){j.deliveryError={...safeError(error),message:'下载失败；请刷新原任务链接后再次下载，不重新生成'};await save(p);return {...viewProject(p),deliveryError:j.deliveryError};}
       // Technical findings never discard the original file or trigger a new task.
       j.technicalReview=await inspectLocal(p,segmentId);
-      await save(p);return viewProject(p);
+      await save(p);return downloadedView(p,segmentId);
     });
   }
   async function bindExisting(id,segmentId,taskId,owner,exec){

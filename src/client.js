@@ -1,6 +1,7 @@
 import {PLUGIN_PACKAGE,PLUGIN_ID,DEFAULT_MODEL} from './settings/constants.js';
 import {viewOf,draftOf,editProvider,persistForm} from './settings/form.js';
 import {settingsStyles} from './settings/styles.js';
+import {mountVideoResults} from './ui/video-result.js';
 
 window.__ModuleLoader__.load({
   id:PLUGIN_PACKAGE,
@@ -18,6 +19,7 @@ window.__ModuleLoader__.load({
       lock:'M6 11h12v9H6z M8.5 11V7a3.5 3.5 0 0 1 7 0v4 M12 15v2',
     };
     return {inject:['slots','configForms'],apply(ctx){
+      mountVideoResults(ctx,React);
       const form=ctx.configForms.get(PLUGIN_ID);
       function Page(props){
         const subscribe=React.useCallback(listener=>form.subscribe(listener),[form]);
