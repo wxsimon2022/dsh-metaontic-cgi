@@ -4,7 +4,7 @@ import {assessVisualDesign} from './visual-direction.js';
 import {assessProductKnowledge} from './product-knowledge.js';
 import {assessCampaign,recommendCreativeDirection} from './creative-engine.js';
 import {assessProductFidelity} from './product-fidelity.js';
-export const QUALITY_VERSION='director-quality-v6';
+export const QUALITY_VERSION='director-quality-v7';
 const compact=v=>String(v??'').trim().replace(/[\s，。！、；：,.!;:]/gu,'');
 const genericLink=/^(?:自然(?:切换|衔接|过渡|转场)|流畅(?:衔接|过渡)|顺畅(?:衔接|过渡)|切镜|切换|转场|承接上一个镜头|承接上一镜|保持连贯)$/u;
 const role=(shot,name)=>shot.beat?.roles.includes(name)===true;

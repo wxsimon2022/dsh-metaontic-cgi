@@ -116,3 +116,38 @@ test('饮料的流体动效与包装身份保持：不同商品可用不同效�
  assert.deepEqual(errors(r),[]);assert.match(prompt,/本镜商业主效果：外部淡黄果汁弧线/);assert.match(prompt,/保持同一绿色铝罐与拉环/);
  assert.doesNotMatch(compile(cgiStory()).spec.plan.segments[0].prompt,/外部淡黄果汁弧线/);
 });
+
+test('误放三种同级模块自动无损归位，冻结方案、提示词与正确定义相同；输入不被修改',()=>{
+ const canonical=cgiStory(),expected=compile(canonical),s=structuredClone(canonical);
+ for(const key of ['editorial','campaign','visualDesign']){
+  s.storyboard.visualBible[key]=s.storyboard[key];delete s.storyboard[key];
+ }
+ const before=structuredClone(s),r=compile(s);
+ assert.equal(r.digest,expected.digest);assert.deepEqual(r.spec,expected.spec);
+ assert.deepEqual(s,before);assert.equal(r.layoutRepairs.length,3);
+ const duplicate=structuredClone(canonical);duplicate.storyboard.visualBible.visualDesign=structuredClone(duplicate.storyboard.visualDesign);
+ assert.equal(compile(duplicate).digest,expected.digest);
+ const different=structuredClone(duplicate);different.storyboard.visualBible.visualDesign.artDirection='冲突的商业美术';
+ assert.throws(()=>compile(different),/storyboard\.visualBible\.visualDesign.*内容冲突/);
+ const bad=structuredClone(s);bad.storyboard.visualBible.visualDesign.effects='wrong';
+ assert.throws(()=>compile(bad),/storyboard\.visualDesign\.effects/);
+});
+
+test('CGI 禁止将普通微距光照当作高潮、长实景慢推当作开场；真实设计通过',()=>{
+ const passive=cgiStory(),v=passive.storyboard.visualDesign;
+ v.effects.forEach(e=>{e.technique='material_reveal';});
+ assert.ok(errors(compile(passive)).includes('VISUAL_EFFECTS_FLAT'));
+ assert.ok(errors(compile(passive)).includes('CGI_CLIMAX_TOO_PASSIVE'));
+ const late=cgiStory();late.storyboard.visualDesign.effects=late.storyboard.visualDesign.effects.slice(2);
+ assert.ok(errors(compile(late)).includes('CGI_HOOK_TOO_LATE'));
+ const weakClimax=cgiStory();weakClimax.storyboard.visualDesign.effects[2].technique='light_reveal';
+ assert.ok(errors(compile(weakClimax)).includes('CGI_CLIMAX_TOO_PASSIVE'));
+ assert.deepEqual(errors(compile(cgiStory())),[]);
+ assert.match(compile(cgiStory()).spec.plan.segments[0].prompt,/摄影机运动不能替代效果/);
+});
+
+test('误放 CGI 设计仍需通过商业质量门禁',()=>{
+ const s=cgiStory();s.storyboard.visualBible.visualDesign=s.storyboard.visualDesign;delete s.storyboard.visualDesign;
+ s.storyboard.visualBible.visualDesign.effects[2].technique='material_reveal';
+ assert.ok(errors(compile(s)).includes('CGI_CLIMAX_TOO_PASSIVE'));
+});

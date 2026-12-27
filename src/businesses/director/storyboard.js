@@ -2,12 +2,13 @@ import {VISUAL_APPROACHES,VISUAL_EFFECTS,VISUAL_LABELS} from './visual-direction
 import {SHOT_SIZES,ANGLES,MOVEMENTS,TRANSITIONS,EDITORIAL_INTENTS,RHYTHMS,BEAT_ROLES,SUBJECT_MOTIONS} from './storyboard-schema.js';
 import {CAMPAIGN_TYPES,CAMPAIGN_EVIDENCE,LOCATION_CONTEXTS} from './creative-engine.js';
 import {IDENTITY_KINDS,KNOWLEDGE_STATES,KNOWLEDGE_ASPECTS,KNOWLEDGE_BASES} from './product-knowledge.js';
+import {normalizeStoryboardLayout} from './storyboard-layout.js';
 import {assessDirectorQuality} from './quality.js';
 import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,normalizeReferenceLocator,publicReferenceLocator} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v7';
+export const COMPILER_VERSION='seedance-storyboard-v8';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
 const object=(v,keys,label)=>{
@@ -300,6 +301,7 @@ function compileSegment(group,storyboard,brief,treatment){
   if(storyboard.visualDesign){
     const d=storyboard.visualDesign;
     lines.push('商业视觉表现：'+VISUAL_LABELS[d.approach]+'（AI创意模拟，不伪造实拍）；商业美术：'+d.artDirection+'。商品真实形状、纹理、包装、材质优先于视觉效果。');
+    if(d.approach==='cgi_tvc')lines.push('本段按设计好的 CGI 动态商业广告执行，而非普通实景、常规慢推微距或静物商品摄影的拼接。画面内指定效果的主体或环境必须清楚发生可见状态变化；摄影机运动不能替代效果。仅执行以下实际镜头中的主事件，不添加未设计的背景或动作。');
     if(group.shotIds.includes(d.climaxShotId)&&group.shotIds.includes(d.heroShotId))lines.push('本段视觉高潮与收束：'+d.escalation+'。仅执行本段指定画面。');
     lines.push(d.typography==='post_production'?'保留干净的后期文字安全区；本次视频不生成精确文字或额外商标，不执行后期排版。':'不新增装饰文字、伪造商标或水印。');
   }
@@ -383,7 +385,8 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   if(brief.blockers.length)throw Error('导演简报尚有需要确认的内容：'+brief.blockers.map(x=>x.code).join('、'));
   const treatment=normalizeTreatment(input.creative.treatment);
   text(treatment.coreMessage,500,'导演核心表达');
-  const story=normalizeStoryboard(input.storyboard,brief,route,attachmentLookup);
+  const {storyboard,repairs}=normalizeStoryboardLayout(input.storyboard);
+  const story=normalizeStoryboard(storyboard,brief,route,attachmentLookup);
   const plan={
     totalDurationMs:brief.decision.durationSeconds*1000,modelFamily:route.family,
     shots:story.shots.map(({id,startMs,endMs,purpose})=>({id,startMs,endMs,purpose})),
@@ -403,7 +406,7 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   const warnings=[...brief.warnings];
   if(story.groups.length>1&&!warnings.some(x=>x.includes('独立片段')))warnings.push('当前方案明确选择 '+story.groups.length+' 个独立生成段，尚不支持自动合成或连续续拍。');
   if(story.references.length===0)warnings.push('未绑定真实图片，视觉一致性依靠文本档案，不承诺角色或商品外观完全一致。');
-  return {spec,digest:productionDigest(spec,route),warnings};
+  return {spec,digest:productionDigest(spec,route),warnings,...(repairs.length?{layoutRepairs:repairs}:{})};
 }
 export function publicStoryboard(storyboard){
   return {...storyboard,references:storyboard.references.map(r=>({id:r.id,kind:r.kind,role:r.role,...(r.source?{source:r.source}:{}),...(r.scope?{scope:r.scope}:{}),...publicReferenceLocator(r)}))};
@@ -413,6 +416,7 @@ export function storyboardPreview(result){
   return {title:spec.title,modelFamily:spec.plan.modelFamily,ratio:spec.ratio,resolution:spec.resolution,generateAudio:spec.generateAudio,
     totalDurationMs:spec.plan.totalDurationMs,creative:spec.creative,storyboard:publicStoryboard(spec.storyboard),
     segments:spec.plan.segments,requestCount:spec.plan.segments.length,compilerVersion:spec.compilerVersion,previewDigest:digest,warnings,quality:spec.quality,
+    ...(result.layoutRepairs?.length?{layoutRepairs:result.layoutRepairs}:{}),
     notice:(spec.quality.readyForReview?'创意设计规则通过，可进入人工方案审核。':'导演质量规则未通过；按 quality.issues 整改后重新编译，不可保存制作。')+' 不代表实际成片质量；未调用渠道、未扣费、未保存方案。'};
 }
 

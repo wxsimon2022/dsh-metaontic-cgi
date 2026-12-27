@@ -7,6 +7,7 @@ import {validatePlan} from '../core/plan-validator.js';
 import {createVideoTools} from './video-tools.js';
 import {requestSchema} from '../businesses/director/schema.js';
 import {directorSourceSchema} from '../businesses/director/storyboard-schema.js';
+import {storyboardLayoutFailure} from '../businesses/director/storyboard-layout.js';
 import {compileDirectorSource,storyboardPreview} from '../businesses/director/storyboard.js';
 import {createProductResearch} from '../businesses/director/product-research.js';
 import {createVisualHost} from './visual-host.js';
@@ -85,7 +86,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_compile',
-      description:'只读预览专业分镜：输入 title、简报 creative、视觉一致性档案和结构化镜头 storyboard。按真实渠道配置自动分组或校验显式分组、原始台词、首尾状态和素材绑定，增加全片 editorial 与逐镜 beat，返回导演质量规则 quality（含 CGI 商业视觉契约、商品介绍及宣传大片创意契约、商品真实性档案、场景和素材依据；错误须整改、警告需核对），编译每段 Seedance 提示词并返回 previewDigest。默认只返回供用户审核的方案/镜头/规格，不返回完整执行提示词；只有用户主动要求查看才传 includePrompts=true。不会保存、提交、收费或评估实际成片。无密钥时仍可预览合法配置。',
+      description:'只读预览专业分镜：输入 title、简报 creative、视觉一致性档案和结构化镜头 storyboard。visualBible 仅包含 style、subjects、locations；editorial、campaign、visualDesign 是 storyboard 同级字段。格式错误返回 needs_revision 与具体字段路径，Agent 内部修复再编译。按真实渠道配置自动分组或校验显式分组、原始台词、首尾状态和素材绑定，增加全片 editorial 与逐镜 beat，返回导演质量规则 quality（含 CGI 商业视觉契约、商品介绍及宣传大片创意契约、商品真实性档案、场景和素材依据；错误须整改、警告需核对），编译每段 Seedance 提示词并返回 previewDigest。默认只返回供用户审核的方案/镜头/规格，不返回完整执行提示词；只有用户主动要求查看才传 includePrompts=true。不会保存、提交、收费或评估实际成片。无密钥时仍可预览合法配置。',
       parameters:promptVisibilitySchema(directorSourceSchema),
       execute(args,exec){
         guard(exec,ctx);
@@ -94,8 +95,10 @@ export function makeTools(ctx,config={},dependencies={}) {
         catch{throw Error('当前渠道配置不可读，请先提供文字草案或修复设置');}
         const {source,includePrompts}=splitPromptVisibility(args);
         const compile=attachmentLookup=>{
-          const preview=storyboardPreview(compileDirectorSource(source,resolved.route,{attachmentLookup,researchLookup:(id,subject)=>research.lookup(sessionOwner(exec),id,subject)}));
-          return presentPlan({...preview,configured:resolved.configured===true,canPrepare:resolved.configured===true&&preview.quality.readyForReview},includePrompts);
+          try{
+            const preview=storyboardPreview(compileDirectorSource(source,resolved.route,{attachmentLookup,researchLookup:(id,subject)=>research.lookup(sessionOwner(exec),id,subject)}));
+            return presentPlan({...preview,configured:resolved.configured===true,canPrepare:resolved.configured===true&&preview.quality.readyForReview},includePrompts);
+          }catch(error){return storyboardLayoutFailure(error,{configured:resolved.configured===true});}
         };
         return source.storyboard?.references?.some?.(r=>r?.attachmentId)?materials.lookup(exec).then(compile):compile();
       },

@@ -60,9 +60,24 @@ export function assessVisualDesign(story,brief,direction,add){
   const effects=design.effects;
   if(!effects.some(e=>e.shotId===climax.id))
     add('VISUAL_CLIMAX_EFFECT_MISSING','error','高潮镜头没有明确的主视觉效果。','为高潮镜头选择一项创意主效果，明确元素、动作和始末状态。',[climax.id]);
-  const dynamic=effects.filter(e=>!['light_reveal','sensory_action'].includes(e.technique));
+  // Macro, lighting and ordinary sensory actions are supporting photography,
+  // not by themselves designed CGI events.
+  const dynamic=effects.filter(e=>!['light_reveal','sensory_action','material_reveal'].includes(e.technique));
   if(['cgi_tvc','hybrid_tvc','motion_graphics','surreal'].includes(design.approach)&&!dynamic.length)
-    add('VISUAL_EFFECTS_FLAT','error','CGI/动效方案仅有灯光或实际动作，缺少可辨认的三维/动态视觉创意。','选择适合该商品的悬浮、解构、流体、尺度、粒子或图形运动等；不要求每个镜头都用特效。');
+    add('VISUAL_EFFECTS_FLAT','error','CGI/动效方案仅有普通灯光、材质微距或实际动作，缺少可辨认的三维/动态视觉创意。','选择适合该商品的悬浮、解构、流体、尺度、粒子或图形运动等；不要求每个镜头都用特效。');
+  if(['cgi_tvc','hybrid_tvc'].includes(design.approach)&&!dynamic.some(e=>e.shotId===climax.id))
+    add('CGI_CLIMAX_TOO_PASSIVE','error','CGI 高潮只是普通摄影或材质展示，没有独立的动态视觉事件。','在高潮镜设计与商品有关的具体空间、运动、尺度、流体或图形变换；保持商品身份，不靠慢推、水珠微距或静物摆拍充当高潮。',[climax.id]);
+  // Short pure-CGI ads need a timely designed hook, not a long live-action
+  // establishing section. These are editable planning heuristics, not proof
+  // that Seedance will render any planned effect. Hybrid films may establish
+  // the real location first, so this gate does not apply to them.
+  const duration=story.shots.at(-1).endMs;
+  if(design.approach==='cgi_tvc'&&duration>=4000&&duration<=15000&&dynamic.length){
+    const early=dynamic.some(e=>shots.get(e.shotId).startMs<=Math.min(2500,duration*.25));
+    if(!early)add('CGI_HOOK_TOO_LATE','error','短 CGI 广告前四分之一没有独立设计的动态事件。','压缩普通实景铺垫，在开场建立一个立即可辨认的产品关联动态视觉意象。', [story.shots[0].id]);
+    const coverage=dynamic.reduce((total,e)=>{const shot=shots.get(e.shotId);return total+shot.endMs-shot.startMs;},0);
+    if(coverage<duration*.3)add('CGI_MOTION_COVERAGE_LOW','warning','承担设计性动态效果的镜头不足全片约30%，可能退化为普通产品摄影。','检查是否需要精简静物/微距停留，增加清晰的空间运动和视觉递进；不要堆叠无关特效。');
+  }
   for(const e of effects){
     const shot=shots.get(e.shotId);
     if(compact(e.startState)===compact(e.endState)||[e.element,e.motion,e.guard].some(v=>generic.test(compact(v))))
