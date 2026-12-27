@@ -1,0 +1,162 @@
+import {setTimeout as sleep} from 'node:timers/promises';
+import {hash,assertConfig,publicConfig,digest} from '../../providers/seedance/config.js';
+import {createSeedanceClient} from '../../providers/seedance/client.js';
+import {buildBody,normalizeSpec,productionDigest} from './spec.js';
+import {downloadVideo} from './download.js';
+const active=new Set(['queued','running']);
+const terminal=new Set(['succeeded','failed','cancelled','expired']);
+const now=()=>new Date().toISOString();
+function safeError(e){return {code:typeof e?.code==='string'&&/^[A-Za-z0-9_.-]{1,100}$/.test(e.code)?e.code:'OPERATION_FAILED',...(Number.isInteger(e?.status)?{httpStatus:e.status}:{})};}
+function projectStatus(p){
+  const values=Object.values(p.jobs);
+  if(values.every(j=>j.state==='succeeded'&&j.videoUrl))return 'segments_succeeded';
+  if(values.some(j=>j.state==='submitting'||j.state==='submission_unknown'))return 'submission_unknown';
+  if(values.some(j=>active.has(j.state)))return 'generating';
+  if(values.some(j=>terminal.has(j.state)))return 'partial';
+  return p.review?.digest===p.digest?'reviewed':'draft';
+}
+export function viewProject(p,{includePlan=false}={}){
+  return {projectId:p.id,title:p.spec.title,status:projectStatus(p),model:p.route.model,modelFamily:p.route.family,
+    totalDurationMs:p.spec.plan.totalDurationMs,ratio:p.spec.ratio,resolution:p.spec.resolution,generateAudio:p.spec.generateAudio,
+    reviewDigest:p.review?.digest??null,updatedAt:p.updatedAt,
+    segments:p.spec.plan.segments.map(s=>{
+      const j=p.jobs[s.id];
+      return {segmentId:s.id,startMs:s.startMs,endMs:s.endMs,state:j.state==='submitting'?'submission_unknown':j.state,
+        taskId:j.taskId??null,resultAvailable:!!j.videoUrl,localPath:j.localPath??null,bytes:j.bytes??null,
+        error:j.error??null,queryError:j.queryError??null,...(includePlan?{prompt:s.prompt,referenceIds:s.referenceIds}:{})};
+    }),
+    ...(includePlan?{shots:p.spec.plan.shots,references:p.spec.plan.references.map(r=>({id:r.id,kind:r.kind,role:r.role,host:new URL(r.url).hostname})),digest:p.digest}:{}),
+    costEstimate:null,costNotice:'暂不能可靠估价，按真实渠道实际用量计费；每段单独取得制作授权。',
+    // Succeeded segments are not equivalent to a merged long video.
+    deliveryNotice:p.spec.plan.segments.length>1?'独立片段生成；尚未自动合成或续拍。':'单段成功后可下载本地 MP4。'};
+}
+export function createVideoService({store,configSource,clientFactory=createSeedanceClient,ask=async()=>({approved:false}),download=downloadVideo,pause=sleep}){
+  async function get(id,owner){const p=await store.read(id,owner);if(!p)throw Error('当前会话找不到该项目，请核对项目 ID');return p;}
+  async function save(p){p.updatedAt=now();await store.write(p);}
+  function requireSegment(p,id){const job=p.jobs[id];if(!Object.hasOwn(p.jobs,id)||!job)throw Error('生成段不存在');return job;}
+  const getConfig=()=>configSource();
+  function verifyProject(p){
+    if(productionDigest(p.spec,p.route)!==p.digest)throw Error('方案内容已发生变化，不能继续旧项目');
+    const config=getConfig();assertConfig(config,p);return config;
+  }
+  async function prepare(input,owner){
+    const cfg=getConfig();assertConfig(cfg);
+    const spec=normalizeSpec(input,cfg.route);
+    const fingerprint=productionDigest(spec,cfg.route);
+    // Same exact plan in same session always maps to one project. No silent duplicate takes.
+    const id=hash(owner+':'+fingerprint);
+    return store.lock(id,async()=>{
+      const existing=await store.read(id,owner);
+      if(existing){assertConfig(cfg,existing);return viewProject(existing,{includePlan:true});}
+      const p={schemaVersion:1,id,owner,binding:cfg.binding,route:cfg.route,digest:fingerprint,spec,review:null,
+        jobs:Object.fromEntries(spec.plan.segments.map(s=>[s.id,{state:'draft',taskId:null}])),createdAt:now(),updatedAt:now()};
+      await save(p);return viewProject(p,{includePlan:true});
+    });
+  }
+  async function review(id,owner,exec){
+    return store.lock(id,async()=>{
+      const p=await get(id,owner);verifyProject(p);
+      if(p.review?.digest===p.digest)return viewProject(p,{includePlan:true});
+      const summary=p.spec.plan.segments.map(s=>s.id+' '+(s.startMs/1000)+'–'+(s.endMs/1000)+'秒').join('；');
+      const question='审核本次保存的视频方案：'+p.spec.title+'；'+p.spec.plan.totalDurationMs/1000+'秒，'+p.spec.ratio+'，'+p.spec.resolution+'，'+p.route.model+'；'+summary+'。请核对刚展示的完整剧本、参考素材与执行提示词。本次审核不提交任务、不扣费；制作费用另确认。';
+      const result=await ask(exec,{id:'film_review',header:'视频方案审核',question,approveLabel:'方案通过',rejectLabel:'需要修改'});
+      if(!result?.approved||exec?.signal?.aborted)return {...viewProject(p),feedback:result?.feedback??null,reason:'未获得方案审核通过'};
+      verifyProject(p);p.review={digest:p.digest,at:now()};await save(p);
+      return viewProject(p,{includePlan:true});
+    });
+  }
+  async function submit(id,segmentId,owner,exec){
+    return store.lock(id,async()=>{
+      const p=await get(id,owner);const cfg=verifyProject(p);
+      const j=requireSegment(p,segmentId);
+      if(j.state!=='draft')return {...viewProject(p),reason:'该段已有提交记录或状态不确定，禁止再次提交'};
+      if(p.review?.digest!==p.digest)throw Error('必须先通过当前方案的真实用户审核');
+      const index=p.spec.plan.segments.findIndex(s=>s.id===segmentId);
+      if(index>0){const preceding=p.jobs[p.spec.plan.segments[index-1].id];if(preceding.state!=='succeeded'||!preceding.videoUrl)throw Error('请先生成并检查上一段的真实结果；本阶段只生成独立片段');}
+      const body=buildBody(p.spec,segmentId,p.route);
+      const question='制作「'+p.spec.title+'」第'+(index+1)+'段：'+body.duration+'秒，'+body.ratio+'，'+body.resolution+'；模型 '+body.model+'，原生音频 '+(body.generate_audio?'开启':'关闭')+'。当前没有可靠报价，按渠道实际用量收费。本次仅提交这一段；提交结果不明不会自动重试。是否同意付费生成？';
+      const approval=await ask(exec,{id:'film_cost',header:'视频制作费用确认',question,approveLabel:'同意付费生成本段',rejectLabel:'暂不生成'});
+      if(!approval?.approved||exec?.signal?.aborted)return {...viewProject(p),reason:'未获得本段费用授权，未发送请求'};
+      // Do not use a stale config snapshot after the user has reviewed.
+      verifyProject(p);
+      if(exec?.signal?.aborted)return {...viewProject(p),reason:'已取消，未发送请求'};
+      j.state='submitting';j.intentAt=now();j.requestDigest=digest(body);
+      // Persist intent before POST. Any crash/timeout after this point is uncertain.
+      await save(p);
+      try{
+        const result=await clientFactory(cfg).submit(body,exec?.signal);
+        if(!result?.taskId)throw Error('任务 ID 缺失');
+        j.taskId=result.taskId;j.state='queued';j.submittedAt=now();j.error=null;await save(p);
+      }catch(error){
+        j.state='submission_unknown';j.error=safeError(error);
+        // If save fails, the durable submitting intent still prevents duplicate charge.
+        await save(p);
+      }
+      return viewProject(p);
+    });
+  }
+  async function queryOnce(id,segmentId,owner,exec){
+    return store.lock(id,async()=>{
+      const p=await get(id,owner);const j=requireSegment(p,segmentId);
+      if(!j.taskId)return viewProject(p);
+      // Local record remains available even if key is unset, but remote lookup is blocked.
+      const cfg=verifyProject(p);
+      try{
+        const result=await clientFactory(cfg).query(j.taskId,exec?.signal);
+        if(result.id!==j.taskId)throw Error('状态查询返回错误的任务 ID');
+        // A late queued/running response must not downgrade a terminal result.
+        if(!terminal.has(j.state)||j.state===result.state){
+          j.state=result.state;
+          if(result.state==='succeeded'&&result.videoUrl)j.videoUrl=result.videoUrl;
+          if(result.errorCode)j.error={code:result.errorCode};
+        }
+        j.queryError=null;j.queriedAt=now();
+      }catch(error){j.queryError=safeError(error);}
+      await save(p);
+      return viewProject(p);
+    });
+  }
+  async function status(id,segmentId,owner,exec,{waitSeconds=0}={}){
+    if(!Number.isInteger(waitSeconds)||waitSeconds<0||waitSeconds>180)throw Error('waitSeconds 支持0–180秒');
+    const deadline=Date.now()+waitSeconds*1000;
+    let v=await queryOnce(id,segmentId,owner,exec);
+    while(waitSeconds>0&&Date.now()<deadline){
+      const s=v.segments.find(x=>x.segmentId===segmentId);
+      if(!s||!s.taskId||!active.has(s.state)||s.queryError||exec?.signal?.aborted)break;
+      try{await pause(Math.min(5000,Math.max(0,deadline-Date.now())),undefined,{signal:exec?.signal});}catch{break;}
+      if(Date.now()>=deadline)break;
+      // Never hand off a POST when polling expires.
+      v=await queryOnce(id,segmentId,owner,exec);
+    }
+    return v;
+  }
+  async function downloadResult(id,segmentId,owner,exec){
+    return store.lock(id,async()=>{
+      const p=await get(id,owner);const j=requireSegment(p,segmentId);
+      if(j.state!=='succeeded'||!j.videoUrl)throw Error('原任务还没有可验证的视频结果，请先查询任务');
+      const file=store.outputPath(id,segmentId);
+      if(j.localPath===file&&j.bytes>0&&await store.hasOutput(file,j.bytes))return viewProject(p);
+      j.localPath=null;j.bytes=null;
+      try{const result=await download(j.videoUrl,file,{signal:exec?.signal});if(result.localPath!==file||!Number.isSafeInteger(result.bytes)||result.bytes<12||!await store.hasOutput(file,result.bytes))throw Error('本地文件取件校验失败');j.localPath=file;j.bytes=result.bytes;j.deliveryError=null;}
+      catch(error){j.deliveryError={...safeError(error),message:'下载失败；请刷新原任务链接后再次下载，不重新生成'};await save(p);return {...viewProject(p),deliveryError:j.deliveryError};}
+      await save(p);return viewProject(p);
+    });
+  }
+  async function bindExisting(id,segmentId,taskId,owner,exec){
+    return store.lock(id,async()=>{
+      const p=await get(id,owner);const j=requireSegment(p,segmentId);const cfg=verifyProject(p);
+      if(!['submitting','submission_unknown'].includes(j.state)||j.taskId)throw Error('只允许为提交结果不明且尚无任务ID的段关联原任务');
+      if(Object.values(p.jobs).some(x=>x.taskId===taskId))throw Error('该任务已绑定同一项目中的其他段');
+      const result=await clientFactory(cfg).query(taskId,exec?.signal);
+      if(result.id!==taskId||result.model!==p.route.model)throw Error('原任务 ID 或模型与保存方案不匹配，不能关联');
+      const confirmation=await ask(exec,{id:'film_reconcile',header:'关联渠道原任务',question:'原提交状态未知。请在渠道后台确认此任务 ID 确实来自该次提交：'+taskId+'。仅关联并查询，不提交或新增费用。',approveLabel:'已核实，关联原任务',rejectLabel:'不关联'});
+      if(!confirmation?.approved||exec?.signal?.aborted)return {...viewProject(p),reason:'未关联'};
+      verifyProject(p);
+      j.taskId=taskId;j.state=result.state;j.videoUrl=result.videoUrl;j.error=result.errorCode?{code:result.errorCode}:null;await save(p);
+      return viewProject(p);
+    });
+  }
+  return {config:()=>publicConfig(getConfig()),prepare,review,submit,status,downloadResult,bindExisting,
+    read:async(id,owner)=>viewProject(await get(id,owner),{includePlan:true}),
+    list:async owner=>(await store.list(owner)).map(x=>viewProject(x))};
+}

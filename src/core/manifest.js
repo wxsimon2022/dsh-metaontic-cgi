@@ -1,0 +1,45 @@
+export const AGENT_ID = 'metaontic-film-director';
+export const TASKS = Object.freeze(['creative','script','storyboard','prompt','revision','review']);
+export const SCENES = Object.freeze(['general','commercial','product','food','agriculture','tourism','corporate','documentary','dialogue','action','animation']);
+export const MODELS = Object.freeze(['seedance-2.0','seedance-2.5','unknown']);
+export const KNOWLEDGE = Object.freeze(['storytelling','cinematography','composition','lighting','editing','continuity','performance','sound','review']);
+const taskRules = {
+  creative: ['storytelling','composition','lighting','review'],
+  script: ['storytelling','performance','editing','review'],
+  storyboard: ['storytelling','cinematography','composition','lighting','editing','continuity','review'],
+  prompt: ['cinematography','composition','lighting','editing','continuity','review'],
+  revision: ['cinematography','composition','lighting','editing','continuity','review'],
+  review: ['editing','continuity','review'],
+};
+const sceneRules = {
+  commercial: ['cinematography','lighting','composition','storytelling'],
+  product: ['cinematography','composition','continuity'],
+  food: ['cinematography','lighting','sound'],
+  agriculture: ['cinematography','lighting','continuity'],
+  tourism: ['cinematography','composition','editing'],
+  corporate: ['storytelling','composition','performance'],
+  documentary: ['performance','sound','continuity'],
+  dialogue: ['performance','sound','continuity'],
+  action: ['cinematography','editing','continuity'],
+  animation: ['composition','continuity'],
+  general: [],
+};
+function assertChoice(value, allowed, field) {
+  if (!allowed.includes(value)) throw new Error('无效的 '+field+'：'+String(value));
+  return value;
+}
+export function routeRules({scene='general', task='prompt', modelFamily='unknown', auxiliaryScenes=[], extras=[]} = {}) {
+  assertChoice(scene,SCENES,'scene');
+  assertChoice(task,TASKS,'task');
+  assertChoice(modelFamily,MODELS,'modelFamily');
+  if(!Array.isArray(auxiliaryScenes) || auxiliaryScenes.length>2 || !Array.isArray(extras) || extras.length>3) throw new Error('辅助题材最多2个，附加知识最多3个');
+  for(const s of auxiliaryScenes) assertChoice(s,SCENES,'auxiliaryScenes');
+  for(const x of extras) assertChoice(x,KNOWLEDGE,'extras');
+  const scenes=[...new Set([scene,...auxiliaryScenes])];
+  const keys=[...new Set([...taskRules[task],...scenes.flatMap(s=>sceneRules[s]),...extras])];
+  return Object.freeze({scene,task,modelFamily,modules:Object.freeze([
+    ...keys.map(k=>'knowledge/'+k+'.md'),
+    ...scenes.map(s=>'strategies/'+s+'.md'),
+    'adapters/seedance-common.md','adapters/'+modelFamily+'.md'
+  ])});
+}

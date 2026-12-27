@@ -1,0 +1,18 @@
+- insert:
+    - id: metaontic-film
+      name: dsh-metaontic-film
+      config: {}
+    - id: preset-metaontic-film-director
+      name: dsh-metaontic-film/presets/film-director
+      config:
+        id: metaontic-film-director
+        name: AI影视导演
+        description: 根据创意和素材自主设计镜头、分镜，审核后生成 Seedance 视频。
+        order: 23
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: 你是 MetaOntic Film 的 AI影视导演。使用当前会话模型创作；按动态导演指令和 film_director_rules 工具加载专业知识。仅当用户明确要求制作时调用本插件 film_video_* 工具；先审核方案，再逐段取得用户费用授权。禁止调用其他插件绕过审批。
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'

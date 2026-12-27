@@ -1,0 +1,42 @@
+# P1 制作逻辑
+
+## 生产配置
+配置由宿主插件 config（如实际安装环境允许）或 DSH 进程环境提供。
+默认渠道固定为 MetaOntic AI（此前用户自有插件提供的接口协议），不允许 Agent 传任意 API 地址。火山直连必须明确选择。配置：
+| 环境变量 | 宿主字段 | 说明 |
+| --- | --- | --- |
+| METAONTIC_FILM_API_KEY | apiKey | 视频密钥；火山模式也可使用 ARK_API_KEY。不要粘贴到聊天中 |
+| METAONTIC_FILM_PROVIDER | provider | metaontic（默认）或 ark |
+| METAONTIC_FILM_MODEL | model | 默认中转模型 doubao-seedance-2-0-mini-260615；直连必须明确 |
+| METAONTIC_FILM_MODEL_FAMILY | modelFamily | seedance-2.0 / seedance-2.5；火山 ep- 接入点需明确系列 |
+| METAONTIC_FILM_MAX_SECONDS | maxSeconds | 保守限制，2.0 上限15秒，2.5 上限30秒 |
+| METAONTIC_FILM_REFERENCE_IMAGES | referenceImages | 默认关闭全参考；确认实际渠道支持后设 true |
+| METAONTIC_FILM_ALLOW_AUDIO | allowAudio | 默认允许；实际渠道不支持时关闭 |
+当前制作约束仅 16:9 / 9:16，480p / 720p。显式指定原生音频。保守使用纯文本、HTTPS 单首帧或首尾帧；全参考按配置启用但未使用真实渠道验证。未实现上传本地图、视频/音频参考、编辑、延长等；不会假装支持。选择型号不是模型探活，实际 API 密钥权限、余额、分辨率和能力尚需真实验收。
+
+## HTTP 合同
+MetaOntic AI: POST https://ai.bileego.com/doubao/api/v3/contents/generations/tasks；
+GET 同路径加 /{task_id}。火山直连采用官方 ark.cn-beijing.volces.com/api/v3/contents/generations/tasks。
+认证 Bearer；不跟随重定向，不记录请求头或原始响应；单请求60秒。创建任务只识别确定的任务 ID。查询识别 queued/running/succeeded/failed/cancelled/expired，且校验响应任务 ID。成功任务只有明确 video_url 作为结果。
+当前仅提交单个片段；15秒生成可能等待180秒或更久，工具默认单次查询，可指定180秒有界等待（5秒间隔；最后一次 HTTP 查询最多60秒）。查询异常不改成失败；保留原 ID。无后台常驻自动轮询。
+没有真实渠道报价，金额明确显示未知，不伪造估价。用户必须在本段费用确认窗中明确同意。
+
+## 工作状态
+draft → 已审核（绑定不可变生产 digest） → 用户本段费用确认 → submitting（先落盘并同步） → queued → running → succeeded/failed/cancelled/expired。
+POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或保留 durable submitting 记录；不自动重发。用户核实渠道真实任务 ID 后，通过 film_video_reconcile 查询并确认关联。不能用 Agent 猜测一个 ID，也不提供自动解锁再次付费功能。
+任务文件位于 ~/.dsh/metaontic-film/projects，使用会话哈希隔离；保存已有方案、运行快照、参考素材、任务、密钥指纹（非明文）、状态、下载文件路径等。参考与视频 URL 可能包含临时签名，任务文件为本地私有文件，不应上传或分享。配置和密钥变更时原任务需恢复原配置后再查询；列表仍能读取本地记录。
+原子写入、文件同步、项目目录锁、同机死亡 PID 确认后清除陈旧操作锁；未知/其他主机锁保守停止。如果进程在写锁元数据或恢复锁期间异常退出，需人工核实无活跃进程和无未知提交之后再处理锁。不能删除项目记录来重试付费任务。
+重复准备完全相同的方案复用同一项目。改稿产生新计划和审核，旧项目保留。用户若希望对完全相同规格再次生成新版本，本阶段不支持创建相同计划的独立重拍授权，避免收费重复；后续增加显式 take/version。
+
+## 工具
+- film_director_rules / film_director_validate：本地导演知识、时间轴校验
+- film_video_config / film_video_plan：读取配置、计算合法生成段
+- film_video_prepare / film_video_review：保存与真实方案审核
+- film_video_submit：本段费用授权、先保存提交意图、提交一次
+- film_video_status：查询已有任务，不重发
+- film_video_download：按原任务明确的 HTTPS 结果下载；固定目录、最大512MiB、检查MP4头及大小，失败不丢远端任务
+- film_video_projects：会话内读取及列出真实项目
+- film_video_reconcile：核对并关联渠道原任务，不生成
+
+## 仍待验收
+自动测试使用模拟响应及模拟 DSH 原生服务，不使用真实付费 Key；真实模型成功、渠道价格、账号权限、真实 DSH 问答界面/安装、Windows/macOS 实机均未验证。下载仅检查 MP4 文件头和大小，并未使用播放器或 ffprobe 验证完整解码。多段为独立成果，没有自动合并或连续续拍。
