@@ -1,4 +1,5 @@
 import {VISUAL_APPROACHES,VISUAL_EFFECTS,VISUAL_LABELS} from './visual-direction.js';
+import {PEAK_TARGETS,peakTargetLabel,productReferenceCoverage} from './cgi-production-design.js';
 import {IDEA_FEATURE_ASPECTS,IDEA_BASES,IDEA_CLIMAX_TYPES} from './product-idea.js';
 import {SHOT_SIZES,ANGLES,MOVEMENTS,TRANSITIONS,EDITORIAL_INTENTS,RHYTHMS,BEAT_ROLES,SUBJECT_MOTIONS} from './storyboard-schema.js';
 import {CAMPAIGN_TYPES,CAMPAIGN_EVIDENCE,LOCATION_CONTEXTS} from './creative-engine.js';
@@ -9,7 +10,7 @@ import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,normalizeReferenceLocator,publicReferenceLocator} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v9';
+export const COMPILER_VERSION='seedance-storyboard-v10';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
 const object=(v,keys,label)=>{
@@ -262,7 +263,7 @@ function normalizeCampaign(value,shots){
 }
 function normalizeVisualDesign(value,shots){
   if(value===undefined)return undefined;
-  object(value,['approach','artDirection','escalation','climaxShotId','heroShotId','heroHoldMs','typography','effects','productIdea'],'商业视觉设计');
+  object(value,['approach','artDirection','escalation','climaxShotId','heroShotId','heroHoldMs','typography','effects','productIdea','productionDesign'],'商业视觉设计');
   const byShot=mapBy(shots),shotId=(v,label)=>{const k=id(v,label);resolve(byShot,k,label);return k;};
   const effects=arr(value.effects,120,'逐镜效果',1).map(e=>{
     object(e,['shotId','technique','element','motion','startState','endState','guard'],'逐镜效果');
@@ -280,9 +281,19 @@ function normalizeVisualDesign(value,shots){
       climaxResult:text(i.climaxResult,250,'高潮可见结果'),heroResult:text(i.heroResult,250,'主视觉记忆图像')};
   }
 
+  let productionDesign;
+  if(value.productionDesign!==undefined){
+    const p=value.productionDesign;
+    object(p,['art','openingImage','peak','heroComposition'],'CGI执行设计');
+    object(p.peak,['target','start','turn','end'],'CGI高潮三阶段');
+    productionDesign={art:fixedText(p.art,['surface','lighting','space','props'],250,'CGI美术'),
+      openingImage:text(p.openingImage,250,'CGI开场画面'),peak:{target:choice(p.peak.target,PEAK_TARGETS,'CGI高潮变化载体'),
+        ...Object.fromEntries(['start','turn','end'].map(k=>[k,text(p.peak[k],250,'CGI高潮状态 '+k)]))},
+      heroComposition:text(p.heroComposition,250,'CGI末镜构图')};
+  }
   return {approach:choice(value.approach,VISUAL_APPROACHES,'视觉风格'),artDirection:text(value.artDirection,450,'商业美术'),
     escalation:text(value.escalation,350,'视觉高潮递进'),climaxShotId:shotId(value.climaxShotId,'高潮镜头'),heroShotId:shotId(value.heroShotId,'广告主视觉'),
-    heroHoldMs:boundedInt(value.heroHoldMs,'主视觉留停'),typography:choice(value.typography,['none','post_production'],'文字策略'),effects,...(productIdea?{productIdea}:{})};
+    heroHoldMs:boundedInt(value.heroHoldMs,'主视觉留停'),typography:choice(value.typography,['none','post_production'],'文字策略'),effects,...(productIdea?{productIdea}:{}),...(productionDesign?{productionDesign}:{})};
 }
 function normalizeStoryboard(input,brief,route,attachmentLookup){
   object(input,['visualBible','shots','references','groups','editorial','campaign','visualDesign'],'专业分镜');
@@ -313,6 +324,17 @@ function compileSegment(group,storyboard,brief,treatment){
     const d=storyboard.visualDesign;
     lines.push('商业视觉表现：'+VISUAL_LABELS[d.approach]+'（AI创意模拟，不伪造实拍）；商业美术：'+d.artDirection+'。商品真实形状、纹理、包装、材质优先于视觉效果。');
     if(d.approach==='cgi_tvc')lines.push('本段按设计好的 CGI 动态商业广告执行，而非普通实景、常规慢推微距或静物商品摄影的拼接。画面内指定效果的主体或环境必须清楚发生可见状态变化；摄影机运动不能替代效果。仅执行以下实际镜头中的主事件，不添加未设计的背景或动作。');
+    if(d.productionDesign){
+      const a=d.productionDesign.art,idea=d.productIdea,subject=idea&&usedSubjects.find(s=>s.id===idea.subjectId);
+      if(subject){
+        const coverage=productReferenceCoverage(storyboard,subject,idea);
+        const localLabels=ids=>ids.filter(id=>group.referenceIds.includes(id)).map(id=>'@图片'+(group.referenceIds.indexOf(id)+1)).join('、');
+        if(localLabels(coverage.exterior))lines.push('商品整品身份优先锁定：'+localLabels(coverage.exterior)+'；只复现已展示形态、比例、颜色、天然纹理或包装。');
+        if(localLabels(coverage.interior))lines.push('商品切面/内部优先锁定：'+localLabels(coverage.interior)+'；仅用于确实安排的内部展示。');
+        if(!coverage.exterior.length)lines.push('整品外观仅基于已声明文字依据或创意示意；不要自造具体实物细节。');
+      }
+      lines.push('执行美术（商品优先）：材质光学响应：'+a.surface+'；定向布光：'+a.lighting+'；空间及背景：'+a.space+'；道具规则：'+a.props+'。');
+    }
     if(group.shotIds.includes(d.climaxShotId)&&group.shotIds.includes(d.heroShotId))lines.push('本段视觉高潮与收束：'+d.escalation+'。仅执行本段指定画面。');
     lines.push(d.typography==='post_production'?'保留干净的后期文字安全区；本次视频不生成精确文字或额外商标，不执行后期排版。':'不新增装饰文字、伪造商标或水印。');
   }
@@ -365,6 +387,13 @@ function compileSegment(group,storyboard,brief,treatment){
     if(storyboard.visualDesign){
       const d=storyboard.visualDesign,e=d.effects.find(x=>x.shotId===s.id);
       const idea=d.productIdea;
+      const p=d.productionDesign;
+      if(p&&s.id===storyboard.shots[0].id)lines.push('开场构图目标：'+p.openingImage+'。');
+      if(p&&s.id===d.climaxShotId){
+        const mid=s.startMs+Math.round((s.endMs-s.startMs)/2);
+        lines.push('高潮三阶段（主变化载体：'+peakTargetLabel(p.peak.target)+'）：'+sec(s.startMs-base)+'秒入镜：'+p.peak.start+'；约'+sec(mid-base)+'秒关键转折：'+p.peak.turn+'；'+sec(s.endMs-base)+'秒前揭示完成：'+p.peak.end+'。保持动作因果与同一商品，背景仅辅助。');
+      }
+      if(p&&s.id===d.heroShotId)lines.push('最终商业构图：'+p.heroComposition+'。');
       if(idea&&s.id===idea.proofShotId)lines.push('商品证据焦点（'+(idea.feature.basis==='illustrative'?'创意示意':'已声明可见特征')+'）：'+idea.feature.statement+'。让主体特征真实可辨，不以抽象背景代替。');
       if(idea&&s.id===d.climaxShotId)lines.push('产品创意机制：'+idea.mechanism+'；高潮实际可见目标：'+idea.climaxResult+'。产品主导，特效辅助；不增加未安排的切面、包装、物理功能。');
       if(idea&&s.id===d.heroShotId)lines.push('最终产品记忆画面：'+idea.heroResult+'。保持主体识别与干净空间，不延续无意义装饰运动。');

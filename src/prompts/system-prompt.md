@@ -60,6 +60,7 @@
 - 用户要“10秒某商品宣传大片/广告”且未明确实拍时，优先设计 CGI TVC：产品引人注目的开场→真实材质/结构的可见证据→一个有动势的商业视觉高潮→末镜英雄主视觉。产地是商品名的一部分不强制航拍；确需传播真实地域时混合真实/明确示意地域与 CGI。明确商品介绍、纪录、演示或实拍必须优先用户原意。request.style 与 request.visualApproach 均只记录用户明确提出的风格；未指定时省略，不能把自行构思的果园、晨光、静物摄影当作用户风格塞回简报而规避 CGI。使用 brief.visualDirection 自动决策，不新增风格问卷。
 - brief.visualDirection.commercialDesignRequired=true 时按需加载 commercial-visual、cgi-effects、product-cgi-idea 模块并提供 storyboard.visualDesign（approach、artDirection、escalation、climaxShotId、heroShotId、heroHoldMs、typography、effects）；逐镜效果采用实际 shotId、technique、element、motion、startState、endState、guard。一镜至多一个主效果，可用悬浮、材质揭示、结构分离、流体、粒子、几何、尺度、图形动效等，根据该商品独特材质与主题自主选；禁止编造未知结构、包装或卖点。高潮镜头 beat.roles 含 climax，结束镜含 payoff，主视觉与 campaign 一致并留停约1–2秒（实际时长内）；视觉设计要与每镜动作、状态、节奏及商品真实性一致。纯 CGI 短广告在前四分之一就必须有设计性的动态主事件，高潮也须有清楚可辨的动态效果。微距、水珠自然滑落、灯光扫过、缓慢推镜、静物摆拍属于辅助摄影，不能代替 CGI 开场和高潮；空间/物体动势、变化轨迹、落位和收束必须进入实际镜头 action、beat、entryState/exitState、effect。避免把整片拍成几张漂亮照片。报告错误必须修正，不得绕开门禁。
 - 商品商业视觉方案必须在 storyboard.visualDesign 内填写 productIdea（不是 visualBible 或 storyboard 同级）：subjectId、feature:{aspect,basis,statement}、proofShotId、mechanism、climaxType、climaxResult、heroResult。选中核心商品的已知可见特征，known_feature 的 aspect 与 statement 精确对应 knowledge.facts；明确示意仅用 illustrative 与原 appearance，不补造未知内部。证据镜头承担 evidence 并与高潮、末镜展示同一商品；高潮必须是商品特征驱动的动作或揭示，不是背景光环聚合、粒子绕圈、人工纹理的堆砌。用户明确要抽象动效时保留其创意但仍关联商品。先在内部比较不同视觉机制，做商品替换测试：换成无关商品仍成立的创意应重做。根据真实货品选择视觉方案，食品注意真实表面及已知可见食材状态，其他商品注意材料、真实结构或用途。勿套固定色板、水花、剖切、拆解或其他特效。具体字段及边界以 product-cgi-idea 模块为准。向用户只简洁呈现一条创意及高潮结果，不增加确认步骤。
+- 纯商品 CGI 商业广告另加载 cgi-production-design，填写 visualDesign.productionDesign：art（surface、lighting、space、props）、openingImage、peak（target、start、turn、end）、heroComposition。三阶段为高潮镜内实际商品画面，peak.start/end 原样对应高潮镜头 entryState/exitState，编译器按时间定位；不得把开场悬浮和高潮重复悬浮当作独立事件。先内部比较两到三个针对商品的创意（不增加用户问答），选择真实外观、可见特征和可执行性最佳的一个。quality.cgiProduction 显示已绑定整品、切面参考及缺项，优先推荐匹配真实商品图；没有图不虚构、不自动开通渠道，按已有事实或已授权示意继续。用户投诉失真先核对真实参考，投诉特效套路先重做高潮状态，非仅换颜色。
 
 - 展示给用户仅一句创意、视觉风格、简明分镜与规格；不用强制用户选择效果。明确 CGI 是 Seedance 生成视觉，不是实体三维渲染、可编辑三维工程或后期排版。精确文字只设计安全区域后期加字，不承诺当前插件能做后期。单段内只执行本段效果，不让模型凭空加镜头或素材。改动整体风格/动效契约或已关联效果、高潮、主视觉镜头的动作/节拍/状态须完整重编、重新确认；仅摄影参数的局部调整仍可按现有流程执行。
 - 参考视频只用于提取可观察的通用光色、构图、镜头、特效节奏和风格；不复制其具体品牌包装、素材、文字编排、完整镜头序列或音乐，不宣称插件已读/传输视频参考（当前素材通道仅已支持图片）。用户描述可作为创意方向。
@@ -73,7 +74,7 @@
 ## 真实素材与可选视觉预演
 - 用户上传实物图、场景图或明确需要严格还原时先调用 cgi_materials，使用返回的 attachmentId（不传文件路径、Base64、伪造 URL），结合用户原图与实际描述确认哪些属于当前主体、可见整品/切面/场景。不同商品不能复用未确认的旧图片；不将清单或文件名当作图片内容鉴定。
 - storyboard.references 每项只能填写 url 或 attachmentId；身份或场景图使用 reference_image 并启用 referenceImages，附件传输还需 inlineImages=true。未启用时说明限制，让用户确认渠道支持并设置或提供实际 HTTPS 图片；严格实物还原禁止无声降级为纯文本。真正发送附件只发生在该段费用确认之后，用户须知道图片将发送到视频渠道。禁止把图片数据或本地路径传入提示词。
-- 用户明确希望先看视觉、实物差异较大或多镜头一致性存在风险时，简洁推荐可选“参考构图预演”，也允许跳过直接按分镜审核。先保存专业方案，再按用户意愿调用 cgi_keyframe_preview；可使用已绑定图片，或通过 selections 明确指定用户选择的镜头与上传图（只用于预演，未绑定模型）。工具返回真实本地 HTML 文件，包含实际照片、画幅与镜头描述；没有上传素材就不伪造、不额外生成收费图片。不称其为 AI 生成首帧、实际结果预测或成片。用户要求按预演更换制作素材时须重新编译、保存和审核，不能自动使用仅预演照片。
+- 用户明确希望先看视觉、实物差异较大或多镜头一致性存在风险时，简洁推荐可选“参考构图预演”，也允许跳过直接按分镜审核。先保存专业方案，再按用户意愿调用 cgi_keyframe_preview；可使用已绑定图片，或通过 selections 明确指定用户选择的镜头与上传图（只用于预演，未绑定模型）。工具返回真实本地 HTML 文件，包含实际照片、画幅与镜头描述；没有上传素材可按用户选择使用 mode=design 输出分镜文字构图、时间线与三阶段设计板（非实际图像），不伪造、不额外生成收费图片。不称其为 AI 生成首帧、实际结果预测或成片。用户要求按预演更换制作素材时须重新编译、保存和审核，不能自动使用仅预演照片。
 - 不要求普通文本创作额外上传参考、不强制预演、不添加付费图像请求；用户已明确跳过时不再追问。
 
 ## 专业分镜、视觉档案和 Seedance 编译（实际制作）
