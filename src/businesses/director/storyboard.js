@@ -1,4 +1,5 @@
 import {VISUAL_APPROACHES,VISUAL_EFFECTS,VISUAL_LABELS} from './visual-direction.js';
+import {IDEA_FEATURE_ASPECTS,IDEA_BASES,IDEA_CLIMAX_TYPES} from './product-idea.js';
 import {SHOT_SIZES,ANGLES,MOVEMENTS,TRANSITIONS,EDITORIAL_INTENTS,RHYTHMS,BEAT_ROLES,SUBJECT_MOTIONS} from './storyboard-schema.js';
 import {CAMPAIGN_TYPES,CAMPAIGN_EVIDENCE,LOCATION_CONTEXTS} from './creative-engine.js';
 import {IDENTITY_KINDS,KNOWLEDGE_STATES,KNOWLEDGE_ASPECTS,KNOWLEDGE_BASES} from './product-knowledge.js';
@@ -8,7 +9,7 @@ import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,normalizeReferenceLocator,publicReferenceLocator} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v8';
+export const COMPILER_VERSION='seedance-storyboard-v9';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
 const object=(v,keys,label)=>{
@@ -261,7 +262,7 @@ function normalizeCampaign(value,shots){
 }
 function normalizeVisualDesign(value,shots){
   if(value===undefined)return undefined;
-  object(value,['approach','artDirection','escalation','climaxShotId','heroShotId','heroHoldMs','typography','effects'],'商业视觉设计');
+  object(value,['approach','artDirection','escalation','climaxShotId','heroShotId','heroHoldMs','typography','effects','productIdea'],'商业视觉设计');
   const byShot=mapBy(shots),shotId=(v,label)=>{const k=id(v,label);resolve(byShot,k,label);return k;};
   const effects=arr(value.effects,120,'逐镜效果',1).map(e=>{
     object(e,['shotId','technique','element','motion','startState','endState','guard'],'逐镜效果');
@@ -269,9 +270,19 @@ function normalizeVisualDesign(value,shots){
       ...Object.fromEntries(['element','motion','startState','endState','guard'].map(k=>[k,text(e[k],250,'效果 '+k)]))};
   });
   uniq(effects.map(e=>e.shotId),'主效果镜头');
+  let productIdea;
+  if(value.productIdea!==undefined){
+    const i=value.productIdea;
+    object(i,['subjectId','feature','proofShotId','mechanism','climaxType','climaxResult','heroResult'],'商品创意');
+    object(i.feature,['aspect','basis','statement'],'创意商品特征');
+    productIdea={subjectId:id(i.subjectId,'创意商品'),feature:{aspect:choice(i.feature.aspect,IDEA_FEATURE_ASPECTS,'创意特征维度'),basis:choice(i.feature.basis,IDEA_BASES,'创意特征依据'),statement:text(i.feature.statement,400,'创意特征原文')},
+      proofShotId:shotId(i.proofShotId,'创意证据镜头'),mechanism:text(i.mechanism,250,'特征与效果机制'),climaxType:choice(i.climaxType,IDEA_CLIMAX_TYPES,'高潮类型'),
+      climaxResult:text(i.climaxResult,250,'高潮可见结果'),heroResult:text(i.heroResult,250,'主视觉记忆图像')};
+  }
+
   return {approach:choice(value.approach,VISUAL_APPROACHES,'视觉风格'),artDirection:text(value.artDirection,450,'商业美术'),
     escalation:text(value.escalation,350,'视觉高潮递进'),climaxShotId:shotId(value.climaxShotId,'高潮镜头'),heroShotId:shotId(value.heroShotId,'广告主视觉'),
-    heroHoldMs:boundedInt(value.heroHoldMs,'主视觉留停'),typography:choice(value.typography,['none','post_production'],'文字策略'),effects};
+    heroHoldMs:boundedInt(value.heroHoldMs,'主视觉留停'),typography:choice(value.typography,['none','post_production'],'文字策略'),effects,...(productIdea?{productIdea}:{})};
 }
 function normalizeStoryboard(input,brief,route,attachmentLookup){
   object(input,['visualBible','shots','references','groups','editorial','campaign','visualDesign'],'专业分镜');
@@ -353,6 +364,10 @@ function compileSegment(group,storyboard,brief,treatment){
     }
     if(storyboard.visualDesign){
       const d=storyboard.visualDesign,e=d.effects.find(x=>x.shotId===s.id);
+      const idea=d.productIdea;
+      if(idea&&s.id===idea.proofShotId)lines.push('商品证据焦点（'+(idea.feature.basis==='illustrative'?'创意示意':'已声明可见特征')+'）：'+idea.feature.statement+'。让主体特征真实可辨，不以抽象背景代替。');
+      if(idea&&s.id===d.climaxShotId)lines.push('产品创意机制：'+idea.mechanism+'；高潮实际可见目标：'+idea.climaxResult+'。产品主导，特效辅助；不增加未安排的切面、包装、物理功能。');
+      if(idea&&s.id===d.heroShotId)lines.push('最终产品记忆画面：'+idea.heroResult+'。保持主体识别与干净空间，不延续无意义装饰运动。');
       if(e)lines.push('本镜商业主效果：'+e.element+'；起始：'+e.startState+'；动态过程：'+e.motion+'；结束：'+e.endState+'；特效边界：'+e.guard+'。不改变未经确认的商品身份或结构。');
       if(d.climaxShotId===s.id)lines.push('本镜为视觉高潮，主效果清晰可读，避免额外叠加无关粒子或运镜。');
       if(d.heroShotId===s.id)lines.push('本镜为最终广告主视觉，结束前计划留停 '+sec(d.heroHoldMs)+' 秒，保持核心主体可辨认，特效不遮挡主体。');
@@ -429,7 +444,7 @@ export function reviseShotSource(spec,shotId,changes){
   const shot=storyboard.shots.find(s=>s.id===shotId);
   if(!shot)throw Error('原项目找不到待修改镜头');
   const v=storyboard.visualDesign;
-  if(v&&(v.heroShotId===shotId||v.climaxShotId===shotId||v.effects.some(e=>e.shotId===shotId))&&['purpose','action','entryState','exitState','transitionDetail','beat'].some(k=>own(changes,k)))
+  if(v&&(v.heroShotId===shotId||v.climaxShotId===shotId||v.productIdea?.proofShotId===shotId||v.effects.some(e=>e.shotId===shotId))&&['purpose','action','entryState','exitState','transitionDetail','beat'].some(k=>own(changes,k)))
     throw Error('商业视觉效果、高潮或主视觉关联镜头需要完整重编，以便同步 visualDesign、动作、节拍与状态。');
   const {camera,beat,...rest}=changes;
   if(own(changes,'camera')){

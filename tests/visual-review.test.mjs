@@ -8,12 +8,13 @@ import {createHash} from 'node:crypto';
 import {sampleTargets,extractVideoFrames,videoFingerprint} from '../src/businesses/video/frame-sampler.js';
 import {createVisualHost,visualEvidenceOutput} from '../src/platform/visual-host.js';
 import {createVisualReviewService} from '../src/businesses/video/visual-review-service.js';
-import {interpretVisualChecks,VISUAL_DIMENSIONS} from '../src/businesses/director/visual-review.js';
+import {interpretVisualChecks,VISUAL_DIMENSIONS,CGI_VISUAL_DIMENSIONS,requiredVisualDimensions} from '../src/businesses/director/visual-review.js';
 import {createStore,sessionOwner} from '../src/businesses/video/store.js';
 import {makeTools} from '../src/platform/dsh.js';
 import {compileDirectorSource} from '../src/businesses/director/storyboard.js';
 import {resolveConfig} from '../src/providers/seedance/config.js';
 import {exampleStory} from './fixtures/storyboard.mjs';
+import {cgiStory} from './fixtures/cgi-story.mjs';
 import {metadataMp4} from './fixtures/mp4-metadata.mjs';
 
 const cfg=resolveConfig({apiKey:'fixture-key'},{});
@@ -170,4 +171,30 @@ test('实际绑定的本会话身份附件作为图像块提供，URL及未绑�
   const checks=observations(evidence);checks[1]={dimension:'identity',status:'issue',severity:'major',frameIds:[evidence.frames[1].frameId],referenceIds:['photo'],observation:'模拟比对：该样本与参考图片的可见外观有差异。'};
   const result=await service.report({projectId:h.input.projectId,segmentId:h.input.segmentId,evidenceId:evidence.evidenceId,checks},h.owner,h.exec);
   assert.equal(result.status,'issues_observed');assert.equal(result.issues[0].dimension,'identity');
+});
+
+test('商品 CGI 抽样优先高潮两时点；真实交付的报告要求十维，旧报告仍七维且不自动重拍',async t=>{
+ const shots=[{id:'s1',startMs:0,endMs:2500},{id:'s2',startMs:2500,endMs:5500},{id:'s3',startMs:5500,endMs:8000},{id:'s4',startMs:8000,endMs:10000}];
+ const points=sampleTargets(10000,shots,8,{climaxShotId:'s3'});
+ assert.ok(points.includes(6125));assert.ok(points.includes(7375));assert.ok(points.length<=8);
+ assert.equal(points[0],0);assert.equal(points.at(-1),9800);
+ const f=await fixture(t,{source:cgiStory()});
+ const visual=createVisualReviewService({store:f.store,host:f.host,extract:fakeDecode(f)});
+ const e=await visual.inspect(f.input,f.owner,f.exec);
+ assert.equal(e.status,'evidence_ready');assert.equal(Object.keys(e.context.requiredReviewDimensions).length,10);
+ assert.equal(e.context.commercialVisual.proofShotId,'s2');assert.equal(e.context.commercialVisual.climaxShotId,'s3');assert.equal(e.context.commercialVisual.heroShotId,'s4');
+ assert.equal(e.context.commercialVisual.feature.aspect,'exterior');
+ f.deliver(e);
+ const base=observations(e),args={projectId:f.input.projectId,segmentId:f.input.segmentId,evidenceId:e.evidenceId};
+ await assert.rejects(visual.report({...args,checks:base},f.owner,f.exec),/10 个视觉维度/);
+ const extended=[...base,...Object.keys(CGI_VISUAL_DIMENSIONS).map(dimension=>({dimension,status:'uncertain',frameIds:[],observation:'测试：当前样本证据不足'}))];
+ const effect=extended.find(x=>x.dimension==='effect_relevance');Object.assign(effect,{status:'issue',severity:'major',frameIds:[e.frames[0].frameId],observation:'测试：背景光环取代产品动作'});
+ await assert.rejects(visual.report({...args,checks:extended},f.owner,f.exec),/至少需要两个/);
+ effect.frameIds=e.frames.slice(0,2).map(x=>x.frameId);
+ const report=await visual.report({...args,checks:extended},f.owner,f.exec);
+ assert.equal(report.checks.length,10);assert.equal(report.status,'issues_observed');assert.match(report.issues.at(-1).reviewFocus,/产品创意机制/);
+ assert.equal(report.nextStep,'review_identity_or_story_then_replan');
+ const same=await f.store.read(f.record.id,f.owner);assert.equal(same.jobs.seg1.taskId,'fixture-task');assert.equal(same.jobs.seg1.state,'succeeded');
+ assert.equal(Object.keys(requiredVisualDimensions()).length,7);
+ assert.equal(interpretVisualChecks({frames:e.frames,references:[]},base).checks.length,7);
 });

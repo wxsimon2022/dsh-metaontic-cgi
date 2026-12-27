@@ -23,12 +23,22 @@ export async function videoFingerprint(file,expectedBytes,signal){
 
 // Target the first/last visible moments and planned shot midpoints, then
 // fill the largest remaining temporal gaps. Targets are not claimed as PTS.
-export function sampleTargets(durationMs,shots,limit=MAX_REVIEW_FRAMES){
+export function sampleTargets(durationMs,shots,limit=MAX_REVIEW_FRAMES,{climaxShotId}={}){
   if(!Number.isSafeInteger(durationMs)||durationMs<200||durationMs>60000||!Number.isSafeInteger(limit)||limit<2||limit>MAX_REVIEW_FRAMES)throw Error('当前仅审查0.2–60秒的独立生成段');
   const last=Math.max(0,durationMs-Math.min(200,Math.floor(durationMs/4)));
   const points=new Set([0,last]);
   const mids=shots.map(s=>Math.round((s.startMs+s.endMs)/2)).filter(t=>t>0&&t<last);
   // Dense shot lists must not grow decode/model payload unbounded.
+  // For an actual product CGI plan, prioritize two separated moments of
+  // the planned climax rather than spending every slot on generic cut points.
+  // These are sampling targets only, not verified actual event times.
+  const climax=shots.find(s=>climaxShotId&&s.id===climaxShotId);
+  if(climax&&limit>=5){
+    const from=Math.max(0,climax.startMs),to=Math.min(last,climax.endMs);
+    if(to-from>=300)for(const t of [.25,.75].map(f=>Math.round(from+(to-from)*f))){
+      if(t>0&&t<last&&points.size<limit)points.add(t);
+    }
+  }
   const capacity=limit-points.size;
   if(mids.length<=capacity)for(const t of mids)points.add(t);
   else for(let i=0;i<capacity;i++)points.add(mids[Math.floor((i+0.5)*mids.length/capacity)]);

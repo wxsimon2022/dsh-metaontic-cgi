@@ -2,7 +2,7 @@ import {digest} from '../../providers/seedance/config.js';
 import {productionDigest} from './spec.js';
 import {readMp4Metadata} from './technical-review.js';
 import {extractVideoFrames,videoFingerprint,sampleTargets,SAMPLER_VERSION,MAX_REVIEW_FRAMES} from './frame-sampler.js';
-import {interpretVisualChecks} from '../director/visual-review.js';
+import {interpretVisualChecks,requiredVisualDimensions} from '../director/visual-review.js';
 const now=()=>new Date().toISOString();
 const unavailable=reason=>({status:'unavailable',reason,notice:'原视频始终保留；可由用户查看并反馈，不伪造视觉审查、不发起重拍。'});
 const sameRoute=(receipt,route)=>receipt.provider===route.provider&&receipt.model===route.model;
@@ -13,11 +13,20 @@ function localShots(project,segment){
 }
 function planContext(project,segment,shots){
   const bible=project.spec.storyboard?.visualBible;
+  const visual=project.spec.storyboard?.visualDesign;
+  const idea=visual?.productIdea;
+  const shotIds=new Set(shots.map(s=>s.id));
   return {title:project.spec.title,expectedDurationMs:segment.endMs-segment.startMs,ratio:project.spec.ratio,
     shots,subjects:bible?.subjects?.filter(s=>shots.some(shot=>shot.subjectIds?.includes(s.id)))??[],
     locations:bible?.locations?.filter(l=>shots.some(shot=>shot.locationId===l.id))??[],
     coreMessage:project.spec.creative?.treatment?.coreMessage??null,
-    visualStyle:bible?.style??null};
+    visualStyle:bible?.style??null,
+    requiredReviewDimensions:requiredVisualDimensions(Boolean(idea)),
+    ...(idea?{commercialVisual:{subjectId:idea.subjectId,feature:idea.feature,
+      ...(shotIds.has(idea.proofShotId)?{proofShotId:idea.proofShotId}:{}),
+      ...(shotIds.has(visual.climaxShotId)?{climaxShotId:visual.climaxShotId,mechanism:idea.mechanism,climaxType:idea.climaxType,climaxResult:idea.climaxResult}:{}),
+      ...(shotIds.has(visual.heroShotId)?{heroShotId:visual.heroShotId,heroResult:idea.heroResult}:{}),
+      effects:visual.effects.filter(e=>shotIds.has(e.shotId))}}:{})};
 }
 function candidates(project,segment,context){
   // Only already-bound durable user pictures; never download external URLs
@@ -88,7 +97,7 @@ export function createVisualReviewService({store,host,materials=null,extract=ext
           }
           referenceNotice=references.some(r=>r.identityComparable)?'已提供部分真实身份参考；仅比较图片可见范围，不鉴定产品、产地或人物身份。':'没有可直接比较的已绑定真实身份图片；身份一致性必须标记 uncertain，可检查文本档案与可见外观。';
           const frameLimit=Math.min(MAX_REVIEW_FRAMES,route.maxImages-references.length);
-          targetMs=sampleTargets(sampleDuration,shots,frameLimit);
+          targetMs=sampleTargets(sampleDuration,shots,frameLimit,{climaxShotId:context.commercialVisual?.climaxShotId});
           const decoded=await extract(file,targetMs,{signal:exec?.signal});
           if(!Array.isArray(decoded)||decoded.length<2||decoded.length>frameLimit)throw Error('实际解码抽样数量不足或超限');
           let byteCount=references.reduce((n,r)=>n+r.image.bytes,0);
@@ -116,7 +125,7 @@ export function createVisualReviewService({store,host,materials=null,extract=ext
       return {status:'evidence_ready',evidenceId:receipt.evidenceId,projectId:p.id,segmentId:segment.id,model:route.model,
         actualDurationMs,frameCount:frames.length,frames,references,referenceNotice,context,
         unobservedShotIds:shots.filter(s=>!frames.some(f=>f.plannedShotId===s.id)).map(s=>s.id),
-        notice:'按真实解码 PTS 抽样，非完整动态或音频观看；计划镜头是时间映射，不是已验证剪辑点。当前对话模型接收图像，可能消耗其图像输入 token；不发起视频模型请求。请只根据随后真实图像块报告七个维度。'};
+        notice:'按真实解码 PTS 抽样，非完整动态或音频观看；计划镜头是时间映射，不是已验证剪辑点。当前对话模型接收图像，可能消耗其图像输入 token；不发起视频模型请求。请只根据随后真实图像块报告 context.requiredReviewDimensions 中的全部维度。'};
     });
   }
   async function report(input,owner,exec){
@@ -131,7 +140,7 @@ export function createVisualReviewService({store,host,materials=null,extract=ext
       // Verify the real result carrying the image blocks was committed by DSH
       // before this subsequent tool call (not a fabricated or parallel report).
       if(!await host.delivered(receipt,exec))throw Error('未找到宿主实际投递的图片结果，不能保存视觉观察');
-      const interpretation=interpretVisualChecks(receipt,input.checks);
+      const interpretation=interpretVisualChecks(receipt,input.checks,{productIdea:Boolean(p.spec.storyboard?.visualDesign?.productIdea)});
       j.visualReview={version:SAMPLER_VERSION,evidenceId:receipt.evidenceId,projectId:p.id,segmentId:segment.id,
         source:'current_agent_sampled_frames',model:receipt.model,frameCount:receipt.frames.length,actualDurationMs:receipt.actualDurationMs,
         referenceNotice:receipt.referenceNotice,unobservedShotIds:localShots(p,segment).filter(s=>!receipt.frames.some(f=>f.plannedShotId===s.id)).map(s=>s.id),
