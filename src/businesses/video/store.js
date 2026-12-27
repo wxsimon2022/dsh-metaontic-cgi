@@ -7,10 +7,10 @@ export function sessionOwner(exec){
   const session=exec?.agent?.session;
   const id=session?.id??session?.header?.id;
   if(typeof id!=='string'||!id)throw Error('制作任务需要可识别的 DSH 会话');
-  return hash('metaontic-film-session:'+id);
+  return hash('metaontic-cgi-session:'+id);
 }
 function valid(id){if(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id))throw Error('无效项目 ID');return id;}
-export function createStore(root=join(homedir(),'.dsh','metaontic-film')){
+export function createStore(root=join(homedir(),'.dsh','metaontic-cgi')){
   const projects=join(root,'projects');
   const pathFor=id=>join(projects,valid(id)+'.json');
   async function read(id,owner){

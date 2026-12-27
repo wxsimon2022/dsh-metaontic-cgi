@@ -8,7 +8,7 @@ export async function checkModel(host, draft, request=fetch, env=process.env){
   try{
     const current=host.provider;
     const stored=typeof current?.get==='function'?current.get():current?.value??current;
-    if(!normalizeKey(key)&&provider!==(stored||env.METAONTIC_FILM_PROVIDER||'metaontic'))return 'config';
+    if(!normalizeKey(key)&&provider!==(stored||env.METAONTIC_CGI_PROVIDER||'metaontic'))return 'config';
     // Resolve the proposed settings with the same environment and credential binding as generation.
     config=resolveConfig({...host,provider,model,modelFamily,...(key?{apiKey:key,credentialProvider:provider}:{})},env);
   }catch{return 'config';}

@@ -14,7 +14,7 @@ import {exampleStory} from './fixtures/storyboard.mjs';
 import {compileDirectorSource} from '../src/businesses/director/storyboard.js';
 const key='test-key-never-real';
 const cfg=()=>resolveConfig({apiKey:key},{});
-const exec={agent:{session:{id:'s1',header:{agentPreset:'metaontic-film-director'}}}};
+const exec={agent:{session:{id:'s1',header:{agentPreset:'metaontic-cgi-director'}}}};
 const owner=sessionOwner(exec);
 const spec=()=>({title:'民勤瓜田',ratio:'16:9',resolution:'720p',generateAudio:false,plan:{
   modelFamily:'seedance-2.0',totalDurationMs:15000,
@@ -109,13 +109,13 @@ test('结果解析仅认任务ID和明确 video_url；不把参考图或输入�
   assert.equal(parseTask({id:'task',status:'failed',error:{code:'bad'}},'task').errorCode,'bad');
 });
 test('模拟宿主问答：拒绝自定义、无答复、关闭确认，仅接受精确选项',async()=>{
-  let response={answers:[{id:'film_cost',selected:['同意']}]},policy='ask';
+  let response={answers:[{id:'cgi_cost',selected:['同意']}]},policy='ask';
   const h={get(n){return n==='userQuestions'?{ask:async()=>response}:n==='approval'?{config:{policy}}:undefined;}};
-  const ask=createQuestionAdapter(h);const q={id:'film_cost',header:'费用',question:'授权？',approveLabel:'同意',rejectLabel:'不'};
+  const ask=createQuestionAdapter(h);const q={id:'cgi_cost',header:'费用',question:'授权？',approveLabel:'同意',rejectLabel:'不'};
   assert.equal((await ask(exec,q)).approved,true);
-  response={answers:[{id:'film_cost',selected:['同意'],custom:'请修改'}]};assert.equal((await ask(exec,q)).approved,false);
+  response={answers:[{id:'cgi_cost',selected:['同意'],custom:'请修改'}]};assert.equal((await ask(exec,q)).approved,false);
   response={answers:[]};assert.equal((await ask(exec,q)).approved,false);
-  policy='never';response={answers:[{id:'film_cost',selected:['同意']}]};assert.equal((await ask(exec,q)).approved,false);
+  policy='never';response={answers:[{id:'cgi_cost',selected:['同意']}]};assert.equal((await ask(exec,q)).approved,false);
   assert.equal((await createQuestionAdapter({})(exec,q)).approved,false);
 });
 test('下载不接受 HTML 或伪装文件，不留下部分成品',async t=>{
@@ -166,12 +166,12 @@ test('DSH 工具入口模拟问答服务取得两个确认，未授权时不能�
   const map=new Map(ts.map(x=>[x.name,x]));
   const input=exampleStory();
   const {digest:previewDigest}=compileDirectorSource(input,cfg().route);
-  const v=await map.get('film_video_prepare').execute({...input,previewDigest},exec);
-  await assert.rejects(map.get('film_video_submit').execute({projectId:v.projectId,segmentId:'seg1',approved:true},exec),/审核/);
+  const v=await map.get('cgi_video_prepare').execute({...input,previewDigest},exec);
+  await assert.rejects(map.get('cgi_video_submit').execute({projectId:v.projectId,segmentId:'seg1',approved:true},exec),/审核/);
   assert.equal(posts,0);
-  await map.get('film_video_review').execute({projectId:v.projectId},exec);
-  await map.get('film_video_submit').execute({projectId:v.projectId,segmentId:'seg1'},exec);
-  assert.deepEqual(labels,['film_review','film_cost']);assert.equal(posts,1);
+  await map.get('cgi_video_review').execute({projectId:v.projectId},exec);
+  await map.get('cgi_video_submit').execute({projectId:v.projectId,segmentId:'seg1'},exec);
+  assert.deepEqual(labels,['cgi_review','cgi_cost']);assert.equal(posts,1);
 });
 test('多段独立生成：上一段无结果不得继续，下一段仍单独授权',async t=>{
   let posts=0,queries=0;

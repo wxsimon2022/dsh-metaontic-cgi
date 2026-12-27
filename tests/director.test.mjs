@@ -48,7 +48,7 @@ test('DSH 模拟宿主：作用域、导演与制作工具、卸载清理',async
   const tools=new Map();let section,disposeCount=0;
   const ctx={tools:{register(tool){tools.set(tool.name,tool);return ()=>{tools.delete(tool.name);disposeCount++;};}},
     inject(names,cb){return cb({systemPrompt:{section(s){section=s;return ()=>{section=null;disposeCount++;};}}});}};
-  const director={agent:{session:{header:{agentPreset:'metaontic-film-director'}}}};
+  const director={agent:{session:{header:{agentPreset:'metaontic-cgi-director'}}}};
   const ordinary={agent:{session:{header:{agentPreset:'ordinary'}}}};
   const dispose=apply(ctx);
   assert.equal(tools.size,23);
@@ -56,9 +56,9 @@ test('DSH 模拟宿主：作用域、导演与制作工具、卸载清理',async
     assert.deepEqual(tool.output.schema,{type:'object'});
     assert.deepEqual(tool.output.render({}, {valid:true}),[{type:'text',text:JSON.stringify({valid:true})}]);
   } assert.equal(section.text(ordinary),'');assert.equal(section.text(director),corePrompt());
-  const ruleTool=tools.get('film_director_rules');
+  const ruleTool=tools.get('cgi_director_rules');
   assert.throws(()=>ruleTool.execute({},ordinary));assert.ok(ruleTool.execute({scene:'food',task:'prompt',modelFamily:'seedance-2.0'},director).instructions);
-  assert.equal(tools.get('film_director_validate').execute(base(),director).valid,true);
+  assert.equal(tools.get('cgi_director_validate').execute(base(),director).valid,true);
   dispose();dispose();assert.equal(disposeCount,24);assert.equal(tools.size,0);
 });
 

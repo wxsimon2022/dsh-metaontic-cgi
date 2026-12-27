@@ -23,7 +23,7 @@ export function reviewQuestion(project){
   else if(products.some(p=>p.referenceScopes?.includes('product_interior')&&!p.referenceScopes.some(s=>s==='product_exterior'||s==='product_full')))lines.push('部分整品外观没有实物参考。');
   if(fidelity?.locations?.some(l=>l.basis==='creative_design'))lines.push('部分场景为创意示意。');
   lines.push('确认上方方案？本次不扣费。');
-  return {id:'film_review',header:'确认方案',question:lines.join('\n'),approveLabel:'确认方案',rejectLabel:'修改方案'};
+  return {id:'cgi_review',header:'确认方案',question:lines.join('\n'),approveLabel:'确认方案',rejectLabel:'修改方案'};
 }
 export function costQuestion(project,body,index,attachmentCount){
   const count=project.spec.plan.segments.length;
@@ -36,9 +36,9 @@ export function costQuestion(project,body,index,attachmentCount){
   ];
   if(attachmentCount)lines.push('本段将发送 '+attachmentCount+' 张用户图片至'+channel+'。');
   lines.push('暂无可靠报价，按渠道实际用量收费。');
-  return {id:'film_cost',header:'确认付费',question:lines.join('\n'),approveLabel:'付费生成',rejectLabel:'暂不生成'};
+  return {id:'cgi_cost',header:'确认付费',question:lines.join('\n'),approveLabel:'付费生成',rejectLabel:'暂不生成'};
 }
 export function reconcileQuestion(taskId){
-  return {id:'film_reconcile',header:'关联原任务',question:'任务 ID：'+taskId+'\n请确认是上次提交的原任务。仅关联，不重新生成或收费。',
+  return {id:'cgi_reconcile',header:'关联原任务',question:'任务 ID：'+taskId+'\n请确认是上次提交的原任务。仅关联，不重新生成或收费。',
     approveLabel:'确认关联',rejectLabel:'取消'};
 }

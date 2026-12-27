@@ -10,10 +10,10 @@ import {createVideoService} from '../src/businesses/video/service.js';
 import {exampleStory} from './fixtures/storyboard.mjs';
 import {compileDirectorSource} from '../src/businesses/director/storyboard.js';
 import {resolveConfig} from '../src/providers/seedance/config.js';
-const cfg=resolveConfig({apiKey:'fixture-only-key'},{}),exec={agent:{session:{id:'delivery-session',header:{agentPreset:'metaontic-film-director'}}}},owner=sessionOwner(exec);
+const cfg=resolveConfig({apiKey:'fixture-only-key'},{}),exec={agent:{session:{id:'delivery-session',header:{agentPreset:'metaontic-cgi-director'}}}},owner=sessionOwner(exec);
 const expected={ratio:'16:9',resolution:'480p',durationSeconds:15,generateAudio:false};
 async function fileFixture(t){
-  const dir=await mkdtemp(join(tmpdir(),'film-technical-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const dir=await mkdtemp(join(tmpdir(),'cgi-technical-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   const path=join(dir,'metadata.mp4');
   return {dir,path,async inspect(bytes,overrides={}){await writeFile(path,bytes);return inspectTechnicalResult(path,{...expected,...overrides},{expectedBytes:bytes.length});}};
 }

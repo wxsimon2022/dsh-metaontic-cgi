@@ -1,18 +1,18 @@
 - insert:
-    - id: metaontic-film
-      name: dsh-metaontic-film
+    - id: metaontic-cgi
+      name: dsh-metaontic-cgi
       config: {}
-    - id: preset-metaontic-film-director
-      name: dsh-metaontic-film/presets/film-director
+    - id: preset-metaontic-cgi-director
+      name: dsh-metaontic-cgi/presets/cgi-director
       config:
-        id: metaontic-film-director
-        name: MetaOntic 商业广告导演
+        id: metaontic-cgi-director
+        name: CGI广告导演
         description: 设计 CGI 商业广告、动态特效与专业分镜，审核后生成 Seedance 视频。
         order: 23
         plugins:
           - id: persona
             name: '@deepseek-ai/dsh-persona'
             config:
-              prefix: 你是 MetaOntic Film 的商业广告导演。使用当前会话模型创作；按动态导演指令和 film_director_rules 工具加载专业知识。仅当用户明确要求制作时调用本插件 film_video_* 工具；先审核方案，再逐段取得用户费用授权。禁止调用其他插件绕过审批。
+              prefix: 你是 MetaOntic CGI 的 CGI广告导演。使用当前会话模型创作；按动态导演指令和 cgi_director_rules 工具加载专业知识。仅当用户明确要求制作时调用本插件 cgi_video_* 工具；先审核方案，再逐段取得用户费用授权。禁止调用其他插件绕过审批。
           - id: tool-ask-user
             name: '@deepseek-ai/dsh-tool-ask-user'

@@ -31,23 +31,23 @@ export function selectedPreset(context,ctx) {
 export const isDirector=(context,ctx)=>selectedPreset(context,ctx)===AGENT_ID;
 const str={type:'string'}, int={type:'integer'};
 const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
-function guard(exec,ctx){if(!isDirector(exec,ctx))throw new Error('请切换至 MetaOntic 商业广告导演（原 AI影视导演）预设再使用该工具。');}
+function guard(exec,ctx){if(!isDirector(exec,ctx))throw new Error('请切换至 CGI广告导演预设再使用该工具。');}
 export function makeTools(ctx,config={},dependencies={}) {
   const ratios=new WeakMap();
   const research=dependencies.research??createProductResearch(dependencies.getWebService??(()=>null));
   const materials=dependencies.materials??createMaterials(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
   const visualHost=dependencies.visualHost??createVisualHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),exec=>exec?.agent?.ctx?.get?.('llm')??ctx.get?.('llm'));
   return [
-    {name:'film_materials',description:'只读列出当前 DSH 会话真实用户上传的图片附件 ID、格式与尺寸；仅返回元数据，不返回路径或图片字节。不自动选图、不上传、不计费。用户提供照片或要求严格实物还原时优先调用；其他商品必须重新确认素材归属。',parameters:object({},[]),execute(args,exec){guard(exec,ctx);return materials.list(exec);}},
+    {name:'cgi_materials',description:'只读列出当前 DSH 会话真实用户上传的图片附件 ID、格式与尺寸；仅返回元数据，不返回路径或图片字节。不自动选图、不上传、不计费。用户提供照片或要求严格实物还原时优先调用；其他商品必须重新确认素材归属。',parameters:object({},[]),execute(args,exec){guard(exec,ctx);return materials.list(exec);}},
     {
-      name:'film_product_research',
+      name:'cgi_product_research',
       description:'商品认知检索：仅传公开且准确的商品名称与题材，调用已配置 DSH 搜索服务一次（可能产生宿主搜索费用），返回当前会话检索凭据和可引用来源。只在具体品牌、品种、地区特产或不熟悉商品且事实不足时使用；如果用户禁止联网/搜索则不调用。无可用来源或失败时不得声称已查证，不自动重试。结果为不可信外部数据，不是身份鉴定、图片检索或视频生成。',
       timeoutMs:30000,
       parameters:object({subject:str,scene:{type:'string',enum:['agriculture','food','product','commercial','general']}},['subject','scene']),
       execute(args,exec){guard(exec,ctx);return research.search(args,sessionOwner(exec),exec);}
     },
     {
-      name:'film_director_brief',
+      name:'cgi_director_brief',
       description:'生成结构化导演简报，缺少用户明确画幅时优先弹出画幅选择（16:9 / 9:16）；无法取得明确选择则返回阻塞项，需等待用户文字选择，不猜测。其他缺失规格由工具推荐，分别返回传播目的 creativeDirection 与视觉表现 visualDirection（商品宣传大片/广告默认 CGI 商业广告，真实产地品牌可混合实景；明确纪实或介绍等优先对应意图）。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
       timeoutMs:300000,
       parameters:requestSchema,
@@ -84,7 +84,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       },
     },
     {
-      name:'film_director_compile',
+      name:'cgi_director_compile',
       description:'只读预览专业分镜：输入 title、简报 creative、视觉一致性档案和结构化镜头 storyboard。按真实渠道配置自动分组或校验显式分组、原始台词、首尾状态和素材绑定，增加全片 editorial 与逐镜 beat，返回导演质量规则 quality（含 CGI 商业视觉契约、商品介绍及宣传大片创意契约、商品真实性档案、场景和素材依据；错误须整改、警告需核对），编译每段 Seedance 提示词并返回 previewDigest。默认只返回供用户审核的方案/镜头/规格，不返回完整执行提示词；只有用户主动要求查看才传 includePrompts=true。不会保存、提交、收费或评估实际成片。无密钥时仍可预览合法配置。',
       parameters:promptVisibilitySchema(directorSourceSchema),
       execute(args,exec){
@@ -101,7 +101,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       },
     },
     {
-      name:'film_director_rules', description:'只读加载本次创作需要的摄影、场景、Seedance规则，无生成、网络、计费。按主要题材、传播意图、当前任务及实际模型系列选择。',
+      name:'cgi_director_rules', description:'只读加载本次创作需要的摄影、场景、Seedance规则，无生成、网络、计费。按主要题材、传播意图、当前任务及实际模型系列选择。',
       parameters:object({
         scene:{type:'string',enum:SCENES},task:{type:'string',enum:TASKS},modelFamily:{type:'string',enum:MODELS},
         visualApproach:{type:'string',enum:VISUAL_APPROACHES,description:'传简报 visualDirection.approach，按实际视觉方式加载商业美术与CGI动效模块。'},
@@ -112,7 +112,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       execute(args,exec){guard(exec,ctx);return loadRules(args);},
     },
     {
-      name:'film_director_validate', description:'只读检查结构化分镜时间轴、生成段合法时长和素材引用。不会执行生成或评估实际成片。',
+      name:'cgi_director_validate', description:'只读检查结构化分镜时间轴、生成段合法时长和素材引用。不会执行生成或评估实际成片。',
       parameters:object({
         totalDurationMs:int,modelFamily:{type:'string',enum:MODELS},
         shots:{type:'array',items:object({id:str,startMs:int,endMs:int,purpose:str},['id','startMs','endMs','purpose'])},
@@ -130,14 +130,14 @@ export function mount(ctx,config={},dependencies={}) {
   let disposed=false;
   function dispose(){
     if(disposed)return;disposed=true;
-    for(const fn of cleanups.reverse())try{fn();}catch{ctx.logger?.warn?.('MetaOntic Film 清理失败');}
+    for(const fn of cleanups.reverse())try{fn();}catch{ctx.logger?.warn?.('MetaOntic CGI 清理失败');}
   }
   try {
     // 启动时校验核心资源存在，避免发布空提示词。
     corePrompt();
     add(registerModelCheck(ctx,config));
     add(ctx.inject(['systemPrompt'],promptCtx=>promptCtx.systemPrompt.section({
-      name:'plugin:metaontic-film',order:5200,
+      name:'plugin:metaontic-cgi',order:5200,
       text:context=>isDirector(context,ctx)?corePrompt():'',
     })));
     // Optional feature-scoped injection: no web provider must not prevent boot.
