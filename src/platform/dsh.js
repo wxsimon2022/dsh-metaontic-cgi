@@ -2,6 +2,11 @@ import {AGENT_ID,SCENES,TASKS,MODELS,KNOWLEDGE} from '../core/manifest.js';
 import {corePrompt,loadRules} from '../core/prompt-loader.js';
 import {validatePlan} from '../core/plan-validator.js';
 import {createVideoTools} from './video-tools.js';
+import {requestSchema} from '../businesses/director/schema.js';
+import {directorSourceSchema} from '../businesses/director/storyboard-schema.js';
+import {compileDirectorSource,storyboardPreview} from '../businesses/director/storyboard.js';
+import {recommendBrief} from '../businesses/director/brief.js';
+import {resolveConfig} from '../providers/seedance/config.js';
 
 export function selectedPreset(context,ctx) {
   const agent=context?.agent, session=agent?.session;
@@ -20,6 +25,32 @@ const object=(properties,required)=>({type:'object',properties,required,addition
 function guard(exec,ctx){if(!isDirector(exec,ctx))throw new Error('请切换至 AI影视导演预设再使用该工具。');}
 export function makeTools(ctx,config={},dependencies={}) {
   return [
+    {
+      name:'film_director_brief',
+      description:'只读生成结构化导演简报与保守制作规格推荐，不调用渠道、不计费、不取得授权。仅传用户明确提供的时长、画幅、分辨率、原生音频；缺失项由工具推荐。保留主体、事实、硬约束、逐字台词及待澄清矛盾。返回规格来源、能力冲突、分段建议。',
+      parameters:requestSchema,
+      execute(args,exec){
+        guard(exec,ctx);
+        let resolved=null;
+        try{resolved=(dependencies.configSource??(()=>resolveConfig(config)))();}catch{/* 无合法配置时仍允许设计草案。 */}
+        const brief=recommendBrief(args,resolved?.route??null);
+        const route=resolved?.route;
+        const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,allowAudio:route.allowAudio}:null;
+        return {...brief,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
+      },
+    },
+    {
+      name:'film_director_compile',
+      description:'只读预览专业分镜：输入 title、简报 creative、视觉一致性档案和结构化镜头 storyboard。按真实渠道配置自动分组或校验显式分组、原始台词、首尾状态和素材绑定，编译为每段从0秒开始的 Seedance 提示词，返回 previewDigest。不会保存、提交、收费或评估实际成片。无密钥时仍可预览合法配置。',
+      parameters:directorSourceSchema,
+      execute(args,exec){
+        guard(exec,ctx);
+        let resolved;
+        try{resolved=(dependencies.configSource??(()=>resolveConfig(config)))();}
+        catch{throw Error('当前渠道配置不可读，请先提供文字草案或修复设置');}
+        return {...storyboardPreview(compileDirectorSource(args,resolved.route)),configured:resolved.configured===true};
+      },
+    },
     {
       name:'film_director_rules', description:'只读加载本次创作需要的摄影、场景、Seedance规则，无生成、网络、计费。按主要题材、当前任务及实际模型系列选择。',
       parameters:object({

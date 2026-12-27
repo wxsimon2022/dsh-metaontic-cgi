@@ -1,0 +1,129 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,readFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {recommendBrief,normalizeCreative} from '../src/businesses/director/brief.js';
+import {resolveConfig} from '../src/providers/seedance/config.js';
+import {makeTools} from '../src/platform/dsh.js';
+import {createStore,sessionOwner} from '../src/businesses/video/store.js';
+import {createVideoService} from '../src/businesses/video/service.js';
+import {normalizeSpec,productionDigest} from '../src/businesses/video/spec.js';
+
+const key='mock-brief-key-not-real';
+const cfg=(overrides={})=>resolveConfig({apiKey:key,...overrides},{});
+const request=(overrides={})=>({scene:'commercial',subject:'民勤白兰瓜',goal:'产地与产品宣传',...overrides});
+const treatment=(overrides={})=>({coreMessage:'真实产地与瓜果质感',hook:'日出时的瓜田',development:'自然生长与切开果肉',ending:'产品定格',visualStyle:'暖色自然光，真实摄影质感',soundDesign:'环境声与真实动作声',...overrides});
+const execution={agent:{session:{id:'brief-session',header:{agentPreset:'metaontic-film-director'}}}};
+const owner=sessionOwner(execution);
+const makeSpec=(r=request(),t=treatment(),config=cfg())=>{
+  const b=recommendBrief(r,config.route);
+  const duration=b.decision.durationSeconds*1000;
+  return {
+    title:'风里有甜',ratio:b.decision.ratio,resolution:b.decision.resolution,generateAudio:b.decision.generateAudio,
+    creative:{request:r,treatment:t},
+    plan:{totalDurationMs:duration,modelFamily:config.route.family,shots:[{id:'a',startMs:0,endMs:3000,purpose:'建立产地'},
+      {id:'b',startMs:3000,endMs:duration,purpose:'产品定格'}],
+      segments:[{id:'seg1',startMs:0,endMs:duration,prompt:'日出瓜田航拍，切换至真实白兰瓜产品特写。',referenceIds:[]}],references:[]}
+  };
+};
+
+test('一句创意即可推荐单次约15秒、720p，按发布用途自动画幅，明确推荐非用户授权',()=>{
+  const b=recommendBrief(request(),cfg().route);
+  assert.deepEqual(b.decision,{durationSeconds:15,ratio:'16:9',resolution:'720p',generateAudio:true});
+  assert.equal(b.plannedRequestCount,1);assert.equal(b.blockers.length,0);
+  assert.ok(Object.values(b.sources).every(x=>x==='director_proposed'));
+  assert.equal(recommendBrief(request({platform:'short_feed'}),cfg().route).decision.ratio,'9:16');
+  assert.equal(recommendBrief(request(),cfg({maxSeconds:10}).route).decision.durationSeconds,10);
+});
+test('用户明确规格优先，不被推断默认覆盖，保留事实、禁项及原话',()=>{
+  const original=request({durationSeconds:12,ratio:'16:9',resolution:'480p',generateAudio:false,platform:'short_feed',
+    facts:['用户明确产地是民勤'],constraints:['不能虚构认证'],style:'真实摄影',audience:'本地消费者'});
+  const b=recommendBrief(original,cfg().route);
+  assert.deepEqual(b.decision,{durationSeconds:12,ratio:'16:9',resolution:'480p',generateAudio:false});
+  assert.ok(Object.values(b.sources).every(x=>x==='user_stated'));assert.equal(b.request.facts[0],original.facts[0]);
+  assert.deepEqual(b.request.constraints,original.constraints);
+});
+test('渠道和事实冲突集中报告，不擅自降低画质、改画幅或静音',()=>{
+  const b=recommendBrief(request({durationSeconds:3,ratio:'1:1',resolution:'1080p',generateAudio:true,
+    unresolved:['用户的两个产品名称相互冲突']}),cfg({allowAudio:false}).route);
+  assert.deepEqual(b.decision,{durationSeconds:3,ratio:'1:1',resolution:'1080p',generateAudio:true});
+  assert.ok(['UNSUPPORTED_DURATION','UNSUPPORTED_RATIO','UNSUPPORTED_RESOLUTION','AUDIO_UNSUPPORTED','NEEDS_CLARIFICATION'].every(code=>b.blockers.some(x=>x.code===code)));
+  assert.equal(b.plannedRequestCount,null);
+  assert.throws(()=>normalizeSpec(makeSpec(request({resolution:'1080p'})),cfg().route),/画幅及分辨率/);
+  assert.throws(()=>normalizeSpec(makeSpec(request({unresolved:['需要澄清产品实际品牌']})),cfg().route),/需要确认/);
+});
+test('长片依实际能力拆段；配置未知只返回草案推荐，不虚构模型',()=>{
+  const a=recommendBrief(request({durationSeconds:30}),cfg().route);
+  assert.equal(a.plannedRequestCount,2);assert.match(a.warnings.join(''),/不支持自动合成/);
+  const b=recommendBrief(request(),null);
+  assert.equal(b.modelFamily,'unknown');assert.equal(b.plannedRequestCount,null);assert.match(b.warnings.join(''),/草案/);
+});
+test('原始台词粗略时长提示和静音冲突，保留说话人及顺序',()=>{
+  const dialogue=[{speaker:'甲',line:'这款瓜来自民勤。'},{speaker:'乙',line:'我们一起去看看吧！'}];
+  const r=request({scene:'dialogue',dialogue,generateAudio:true});
+  const b=recommendBrief(r,cfg().route);
+  assert.deepEqual(b.request.dialogue,dialogue);
+  assert.ok(b.speechBudgetSeconds>0);
+  const long=recommendBrief(request({scene:'dialogue',durationSeconds:4,dialogue:[{speaker:'甲',line:'今天天气很好。'.repeat(20)}]}),cfg().route);
+  assert.match(long.warnings.join(''),/超过目标片长/);
+  assert.ok(recommendBrief({...r,generateAudio:false},cfg().route).blockers.some(x=>x.code==='DIALOGUE_AUDIO_CONFLICT'));
+  let spec=makeSpec(r);
+  spec.plan.segments[0].prompt='甲：这款瓜来自民勤。乙：我们一起去看看吧！';
+  assert.deepEqual(normalizeSpec(spec,cfg().route).creative.request.dialogue,dialogue);
+  spec.plan.segments[0].prompt='乙：我们一起去看看吧！甲：这款瓜来自民勤。';
+  assert.throws(()=>normalizeSpec(spec,cfg().route),/台词/);
+  spec.plan.segments[0].prompt='这款瓜来自民勤。我们一起去看看吧！';
+  assert.throws(()=>normalizeSpec(spec,cfg().route),/说话人/);
+});
+test('简报与真实制作规格绑定，拒绝伪造推荐来源、已批准字段和未知字段',()=>{
+  const spec=makeSpec();
+  const normalized=normalizeSpec(spec,cfg().route);
+  assert.equal(normalized.creative.sources.ratio,'director_proposed');
+  assert.equal(normalized.creative.decision.ratio,'16:9');
+  assert.notEqual(productionDigest(normalized,cfg().route),productionDigest(normalizeSpec(makeSpec(request(),treatment({ending:'新结尾'})),cfg().route),cfg().route));
+  const bad={...spec,ratio:'9:16'};
+  assert.throws(()=>normalizeSpec(bad,cfg().route),/不一致/);
+  assert.throws(()=>normalizeCreative({...spec.creative,approved:true},cfg().route,spec),/格式无效/);
+  assert.throws(()=>recommendBrief({...request(),sources:{ratio:'user_stated'}},cfg().route),/格式无效/);
+  assert.throws(()=>normalizeSpec({...spec,creative:{...spec.creative,treatment:{...treatment(),hook:''}}},cfg().route),/导演方案/);
+});
+test('原生导演工具读简报不发 HTTP，不暴露密钥，普通会话不能使用；无密钥/无配置仍可设计',async()=>{
+  const pick=(configSource)=>new Map(makeTools({}, {}, {configSource}).map(t=>[t.name,t]));
+  const tool=pick(()=>cfg()).get('film_director_brief');
+  const r=tool.execute(request(),execution);
+  assert.ok(r.canPrepare);assert.equal(r.capabilities.maxSeconds,15);
+  assert.ok(!JSON.stringify(r).includes(key));assert.ok(!JSON.stringify(r).includes('binding'));
+  assert.throws(()=>tool.execute(request(),{agent:{session:{header:{agentPreset:'ordinary'}}}}),/AI影视导演/);
+  const noKey=pick(()=>resolveConfig({},{})).get('film_director_brief').execute(request(),execution);
+  assert.equal(noKey.canPrepare,false);assert.equal(noKey.modelFamily,'seedance-2.0');
+  const invalid=pick(()=>{throw Error(key)}).get('film_director_brief').execute(request(),execution);
+  assert.equal(invalid.canPrepare,false);assert.equal(invalid.modelFamily,'unknown');assert.ok(!JSON.stringify(invalid).includes(key));
+  await assert.rejects(pick(()=>cfg()).get('film_video_prepare').execute({...makeSpec(),creative:undefined},execution),/导演简报/);
+});
+test('完整新流程：简报默认值→方案持久化→一次规格与创意审核→独立费用授权→一次提交',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'film-brief-test-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const store=createStore(dir);let posts=0;
+  const answers=[false,true,false,true]; const questions=[];
+  const service=createVideoService({store,configSource:()=>cfg(),ask:async(_e,q)=>{questions.push(q);return {approved:answers.shift()}},
+    clientFactory:()=>({async submit(){posts++;return {taskId:'fake-task'};}})});
+  const spec=makeSpec();
+  const p=await service.prepare(spec,owner);
+  assert.equal(p.status,'draft');assert.equal(p.creative.treatment.hook,'日出时的瓜田');
+  assert.equal(posts,0);
+  assert.equal((await service.prepare(spec,owner)).projectId,p.projectId);
+  await assert.rejects(service.submit(p.projectId,'seg1',owner,execution),/审核/);
+  assert.equal((await service.review(p.projectId,owner,execution)).status,'draft');
+  assert.match(questions[0].question,/请同时确认导演推荐参数/);
+  assert.match(questions[0].question,/核心表达：真实产地与瓜果质感/);
+  assert.match(questions[0].question,/制作费用另确认/);
+  assert.equal(posts,0);
+  assert.equal((await service.review(p.projectId,owner,execution)).status,'reviewed');
+  assert.equal((await service.submit(p.projectId,'seg1',owner,execution)).segments[0].state,'draft');
+  assert.match(questions[2].question,/按渠道实际用量收费/);assert.equal(posts,0);
+  assert.equal((await service.submit(p.projectId,'seg1',owner,execution)).segments[0].taskId,'fake-task');
+  await service.submit(p.projectId,'seg1',owner,execution);assert.equal(posts,1);
+  const stored=JSON.parse(await readFile(join(dir,'projects',p.projectId+'.json'),'utf8'));
+  assert.equal(stored.spec.creative.sources.generateAudio,'director_proposed');
+  assert.ok(!JSON.stringify(stored).includes(key));
+});

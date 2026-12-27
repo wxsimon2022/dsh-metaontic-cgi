@@ -1,5 +1,6 @@
 import {validatePlan} from '../../core/plan-validator.js';
 import {digest} from '../../providers/seedance/config.js';
+import {normalizeCreative} from '../director/brief.js';
 const text=v=>typeof v==='string'&&v.trim().length>0;
 const validId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(v);
 export function validateHttps(value){
@@ -15,7 +16,7 @@ function rejectUnrecognized(obj,fields,label){
   if(Object.keys(obj).some(key=>!fields.includes(key)))throw Error(label+'含未支持字段');
 }
 export function normalizeSpec(input,route){
-  rejectUnrecognized(input,['title','ratio','resolution','generateAudio','plan'],'制作参数');
+  rejectUnrecognized(input,['title','ratio','resolution','generateAudio','plan','creative'],'制作参数');
   const {title,ratio,resolution,generateAudio,plan}=input;
   if(!text(title)||title.length>120)throw Error('标题必须为1–120字符');
   if(!route.ratios.includes(ratio)||!route.resolutions.includes(resolution))throw Error('当前制作层仅接受已配置的画幅及分辨率');
@@ -43,6 +44,7 @@ export function normalizeSpec(input,route){
   const spec={title:title.trim(),ratio,resolution,generateAudio,plan:{totalDurationMs:plan.totalDurationMs,modelFamily:plan.modelFamily,shots,segments,references}};
   const check=validatePlan(spec.plan);
   if(!check.valid)throw Error(check.errors.join('；'));
+  if(Object.hasOwn(input,'creative'))spec.creative=normalizeCreative(input.creative,route,spec);
   for(const segment of segments)buildBody(spec,segment.id,route);
   return spec;
 }
