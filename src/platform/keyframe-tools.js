@@ -1,0 +1,86 @@
+import {createHash} from 'node:crypto';
+import {createStore,sessionOwner} from '../businesses/video/store.js';
+import {resolveConfig} from '../providers/seedance/config.js';
+import {resolveImageConfig} from '../providers/seedream/config.js';
+import {createKeyframeService} from '../businesses/keyframe/service.js';
+import {createKeyframeWorkflow,keyframeCheckDimensions} from '../businesses/keyframe/workflow.js';
+import {presentPlan} from './plan-presentation.js';
+import {createQuestionAdapter} from './video-tools.js';
+
+const str={type:'string'},bool={type:'boolean'};
+const object=(properties,required=[])=>({type:'object',properties,required,additionalProperties:false});
+const frameFields={boardId:str,frameId:str};
+const sha=data=>createHash('sha256').update(data).digest('hex');
+// Real DSH-native image attachment output, distinct from user-uploaded image
+// catalog and the evidence collector. Never registers this as product identity.
+export function createKeyframeHost(getAttachments){
+  return {async deliver(saved,frame,exec){
+    if(exec?.signal?.aborted)throw Error('图片显示已取消');
+    const host=getAttachments(exec);
+    if(typeof host?.saveImage!=='function'||typeof host?.readImage!=='function')return null;
+    const name='cgi-'+frame.id+'.'+({'image/jpeg':'jpg','image/png':'png','image/webp':'webp'}[saved.mediaType]);
+    const returned=await host.saveImage({data:saved.data,mediaType:saved.mediaType,name});
+    if(!returned||typeof returned.attachmentId!=='string'||!returned.attachmentId||['mediaType','bytes','width','height'].some(k=>returned[k]!==saved[k]))return null;
+    const ref={attachmentId:returned.attachmentId,mediaType:returned.mediaType,bytes:returned.bytes,width:returned.width,height:returned.height,name};
+    const result=await host.readImage(ref,exec?.signal);
+    if(!result?.ref||['attachmentId','mediaType','bytes','width','height'].some(k=>result.ref[k]!==ref[k])||
+      !(result.data instanceof Uint8Array)||result.data.byteLength!==ref.bytes||sha(result.data)!==saved.sha256)return null;
+    return ref;
+  },async verify(ref,expectedSha256,exec){
+    const host=getAttachments(exec);if(typeof host?.readImage!=='function')throw Error('无法核验原图片附件');
+    const result=await host.readImage(ref,exec?.signal);
+    if(!result?.ref||['attachmentId','mediaType','bytes','width','height'].some(k=>result.ref[k]!==ref[k])||
+      !(result.data instanceof Uint8Array)||result.data.byteLength!==ref.bytes||sha(result.data)!==expectedSha256)throw Error('实际图片附件字节已变化');
+    return true;
+  }};
+}
+export const keyframeImageOutput={schema:{type:'object'},render(_args,value){
+  if(value?.status!=='image_ready'||!value.image)return [{type:'text',text:JSON.stringify(value)}];
+  const {image,...summary}=value;
+  return [{type:'text',text:JSON.stringify(summary)},{type:'text',text:'AI 关键帧 · '+value.label},{type:'image',attachment:image}];
+}};
+export const keyframeEvidenceOutput={schema:{type:'object'},render(_args,value){
+  if(value?.status!=='evidence_ready')return [{type:'text',text:JSON.stringify(value)}];
+  const {frames,references,...summary}=value;
+  const blocks=[{type:'text',text:JSON.stringify({...summary,frames:frames.map(({image,...f})=>f),references:[]})}];
+  for(const f of frames)blocks.push({type:'text',text:'AI 设计关键帧 '+f.frameId+' · '+f.label+' v'+f.version},{type:'image',attachment:f.image});
+  return blocks;
+}};
+export function createKeyframeTools(ctx,config,guard,dependencies={}){
+  const videoConfigSource=dependencies.configSource??(()=>resolveConfig(config));
+  const imageConfigSource=dependencies.imageConfigSource??(()=>resolveImageConfig(videoConfigSource()));
+  const videoStore=dependencies.store??createStore();
+  const service=createKeyframeService({videoStore,configSource:imageConfigSource,
+    materials:dependencies.materials,host:dependencies.keyframeHost,ask:createQuestionAdapter(ctx),
+    clientFactory:dependencies.imageClientFactory,download:dependencies.imageDownload,pause:dependencies.imagePause});
+  const workflow=createKeyframeWorkflow({videoStore,keyframes:service,configSource:videoConfigSource,keyframeHost:dependencies.keyframeHost,visualHost:dependencies.visualHost,ask:createQuestionAdapter(ctx)});
+  const tool=(name,description,parameters,execute,timeoutMs=90000)=>({name,description,parameters,timeoutMs,
+    execute(args,exec){guard(exec,ctx);return execute(args??{},exec);}});
+  const owner=sessionOwner;
+  const selectionFields={selectionId:str};
+  return [
+    tool('cgi_keyframes_revise','用户明确要求单张重绘后，按 boardId、frameId 和 change 创建独立新版本草案。已成功原图默认复用为 AI 设计参考，useParentImage=false 可明确不复用；原真实参考优先。未提交、任务不明不可重绘，旧版保留。仅规划，不扣费；另行使用 submit 确认付费。',object({...frameFields,change:{type:'string',minLength:3,maxLength:800},useParentImage:bool},['boardId','frameId','change']),(a,e)=>service.revise(a,owner(e))),
+    tool('cgi_keyframes_select','根据用户选择冻结同一原分镜的关键帧版本：baseBoardId 为原始方案，frames 每个原镜头恰好一项 boardId/frameId/assetId（实际已生成资产）。使用真实保存图片校验，拒绝画幅不符、跨商品或跨会话资产。创建选择草案，不付费、不绑定。',object({baseBoardId:str,frames:{type:'array',minItems:1,maxItems:4,items:object({...frameFields,assetId:str},['boardId','frameId','assetId'])}},['baseBoardId','frames']),(a,e)=>workflow.select(a,owner(e))),
+    {...tool('cgi_keyframes_consistency','对已选择的真实关键帧使用当前对话视觉模型审查。action=sample 会返回所有实际图像附件及 evidenceId（可能发生当前对话模型图像 token 用量）；只有实际图像可用时，才根据图像提交四维报告。action=read 仅查询已有选择及报告。无视觉能力应提示人工看图，不伪造，不调用额外图片或视频生成。',object({...selectionFields,action:{type:'string',enum:['sample','read']}},['selectionId','action']),(a,e)=>{
+      if(a.action==='sample')return workflow.inspect({selectionId:a.selectionId},owner(e),e);
+      if(a.action==='read')return workflow.read(a.selectionId,owner(e));
+      throw Error('一致性审查动作无效');
+    }),output:keyframeEvidenceOutput},
+    tool('cgi_keyframes_consistency_report','仅收到真正的 cgi_keyframes_consistency 图片证据后，由同一视觉 Agent 记录四维实际观察。每维给 consistent/issue/uncertain、具体可见观察和证据 frameIds；一致性维度至少两图。不得把内部一致性当作实物鉴定。',object({...selectionFields,evidenceId:str,checks:{type:'array',minItems:4,maxItems:4,items:object({dimension:{type:'string',enum:keyframeCheckDimensions},status:{type:'string',enum:['consistent','issue','uncertain']},observation:{type:'string',maxLength:500},frameIds:{type:'array',minItems:1,maxItems:4,items:str}},['dimension','status','observation','frameIds'])}},['selectionId','evidenceId','checks']),(a,e)=>workflow.report(a,owner(e),e)),
+    tool('cgi_keyframes_bind','用户明确选择用已选关键帧生成视频后，确认准确版本及一致性状态，并创建使用该组 AI 图作为全参考的独立 Seedance 视频草案。当前渠道须明确启用本地图片和全参考；无法自动审查或有问题时仅用户已看图明确人工确认才传 manualReview=true。真实用户弹窗仍必需。本次不扣费、不发起生成，之后按新 projectId 走原视频审核及独立费用确认。',object({...selectionFields,manualReview:bool},['selectionId'] ),async(a,e)=>presentPlan(await workflow.bind(a,owner(e),e)),300000),
+    tool('cgi_keyframes_config','只读核对 Seedream 5.5 关键帧配置，固定 MetaOntic AI、1K 横竖版请求尺寸并核对视频渠道全参考及本地附件能力。若要用图片驱动视频，先检查 videoReferenceReady；不显示密钥、不联网、不计费。',object({}),()=>{
+      const image=service.config();let videoReferenceReady=false;
+      try{const v=videoConfigSource();videoReferenceReady=v.configured&&v.route.referenceImages===true&&v.route.inlineImages===true;}catch{}
+      return {...image,videoReferenceReady,videoReferenceNotice:videoReferenceReady?'已明确启用全参考与本地图片；实际模型权限仍需验证。':'关键帧可独立生成，但当前视频渠道未配置或未开启全参考与本地图片，不能用于视频绑定。'};
+    }),
+    tool('cgi_keyframes_plan','基于已保存且质量通过的4–15秒单段商品 CGI 分镜，按开场、高潮、主视觉自动选择独立关键帧，includeProof=true 可追加不重合的证据镜头。冻结原方案摘要、静态画面提示词和真实参考用途，返回图片方案 ID 与数量。只保存本地图片草案，不调用模型、不计费、不绑定视频。',object({projectId:str,includeProof:bool},['projectId']),(a,e)=>service.plan(a,owner(e))),
+    tool('cgi_keyframes_submit','仅用户明确选择实际生成关键帧并查看数量、规格及参考用途后调用。传 boardId、实际 frameIds（1–4张未提交帧），宿主一次集中付费确认，每张单独提交真实 Seedream 任务；仅在确认后才读取/发送已确认参考。提交结果不明停止后续请求，不自动重试，不生成视频。',object({boardId:str,frameIds:{type:'array',minItems:1,maxItems:4,uniqueItems:true,items:str}},['boardId','frameIds']),(a,e)=>service.submit(a,owner(e),e),360000),
+    tool('cgi_keyframes_status','查询本会话原图片任务及取得真实图片原件。每次指定一张 frameId；waitSeconds 最大90秒。成功后保存不可变原图及摘要；取件失败稍后查询原任务，不重提或新增生成费用。不声称原图已在对话显示。',object({...frameFields,waitSeconds:{type:'integer',minimum:0,maximum:90}},['boardId','frameId']),(a,e)=>service.status(a,owner(e),e),240000),
+    {...tool('cgi_keyframes_get','只读取已成功保存的真实关键帧原图并验证内容摘要，支持宿主通过真实图片附件输出，宿主能力不足仅返回已核实的本地文件。生成图不是用户实物照片、不自动绑定视频，不收费。只有实际结果含图片附件才称为图片已返回。',object(frameFields,['boardId','frameId']),(a,e)=>service.getImage(a,owner(e),e)),output:keyframeImageOutput},
+    tool('cgi_keyframes_boards','读取本会话真实关键帧方案及状态；action=list 或 read，不联网。正常只展示简明状态，用户明确要完整图像提示词时 read 并传 includePrompts=true。',object({action:{type:'string',enum:['list','read']},boardId:str,includePrompts:bool},['action']),(a,e)=>{
+      if(a.action==='list')return service.list(owner(e));
+      if(a.action==='read')return service.read(a.boardId,owner(e),a.includePrompts===true);
+      throw Error('关键帧读取动作无效');
+    }),
+  ];
+}

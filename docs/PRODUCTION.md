@@ -149,3 +149,50 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 - 编译器在实际生成段使用正确局部参考编号、精确作用范围、具体美术与相对时间的高潮前中后状态。默认 480p、画幅由用户决定、10–15秒单段时不增加请求。已冻结历史方案可读；新版重新编译时须补新契约。
 - 可选 `cgi_keyframe_preview mode=design`：离线 HTML 分镜时间线、文字构图、美术与高潮节拍；真实上传图存在时才显示，图片仅预演不自动绑定制作。不是生成关键帧、不是成片预测。不额外生成付费图片。旧默认 reference 模式保留。
 - 成片审查把本段三阶段、美术和末镜构图传给原视觉 Agent；高潮优先抽取前中后真实帧，仍受已有采样上限与视觉宿主能力约束。不自动修改/重拍或付费，不能声称完整运动/声音评价或保证成片达标。
+
+
+## AI 关键帧（P0.1 / P0.2）
+
+关键帧与原离线 `cgi_keyframe_preview` 相互独立。仅已编译、质量通过、保存并选择横竖画幅的 4–15 秒单段商品 CGI 分镜支持此功能。默认选开场、高潮结果、最终主视觉；用户可额外选证据镜头。同一镜头去重，不为凑数量增加费用。静态提示词从冻结原方案的主体、参考用途、构图、实际可见状态及美术编译，不把运动过程或多格布局当作一张图。
+
+| 工具 | 职责 |
+| --- | --- |
+| `cgi_keyframes_config` | 只读配置、固定 1K 规格与未实测价格 |
+| `cgi_keyframes_plan` | projectId + 可选 includeProof；冻结本地关键帧方案 |
+| `cgi_keyframes_submit` | boardId + 1–4 个 frameIds；宿主批次费用确认，逐张提交 |
+| `cgi_keyframes_status` | boardId + frameId + 可选 waitSeconds (0–90)；查询原任务和取件 |
+| `cgi_keyframes_get` | 校验已保存原件，返回宿主实际图片附件或本地文件 |
+| `cgi_keyframes_boards` | 本会话 list/read，默认不返回完整提示词 |
+
+### 已核对的图片接口
+
+沿用 [MetaOntic Media SDK 图片实现](https://github.com/wxsimon2022/dsh-metaontic-media/blob/master/packages/sdk/src/image/index.ts)、[模型注册表](https://github.com/wxsimon2022/dsh-metaontic-media/blob/master/packages/shared/src/constants/models.ts) 与 [产物取件实现](https://github.com/wxsimon2022/dsh-metaontic-media/blob/master/packages/sdk/src/image/artifact.ts) 的契约。默认且固定 MetaOntic AI `https://ai.bileego.com/v1/tasks`、`doubao-seedream-5-5-261028`；`POST /doubao` 提交 `model,prompt,size,n:1,response_format:"url",watermark:false`，存在参考时提供最多4张 data URL 的 `image`；`GET /{taskId}` 查询，再 `GET /{taskId}/artifacts` 读取单张图片产物的 `content_url`。1K 横版 1424x800、竖版 800x1424。接口适配不代表账户权限、报价、参考图支持及实际返回已经实测。
+
+MetaOntic 视频渠道使用相同配置密钥；如采用 Ark 视频渠道，设置独立环境变量 `METAONTIC_CGI_IMAGE_API_KEY`，不把 Ark 密钥发送给 MetaOntic。专用变量存在时优先使用。密钥不入项目文件、日志或对话，仅绑定不可逆摘要；账户变更不能继续未完成旧任务。初次无密钥时可做文字规划，配置后须重新规划。
+
+### 费用与可靠性
+
+一次宿主授权明确图片张数、1K、画幅、参考发送范围和每张独立计费；不估算未经核实的价格。授权前不读/发送参考，已授权后先解析全部选中参考（PNG/JPEG/WebP，单批参考总大小≤24 MiB），再逐张提交。持久化提交中状态后才发 POST；超时或任务 ID 不明则停止剩余批次，不自动重提。相同源分镜的相同关键帧跨草案不重复提交。已知任务可重复查询、取件，产物延迟保留原任务，取件失败不重新生图。下载固定公网 HTTPS、DNS 公网 IP 校验并固定连接、不带密钥、不重定向。保留实际原图字节、内容摘要、图像头部尺寸及规格差异；不自动缩放或伪造图像。
+
+方案与图片存于独立的 `~/.dsh/metaontic-cgi/keyframes/` 私密目录，归属当前会话，不进入真实用户素材登记。宿主附件保存后重读校验字节摘要才输出 image block；宿主无能力时仅返回校验过的本地原图，不声称聊天中已显示。格式检查不能代替完整像素解码/视觉质量审查。
+
+P0.1/P0.2 仅负责图片规划与生成，下一节描述新增的版本、一致性及全参考绑定能力。未实现增量视频生成。普通视频仍按原流程、480p 默认及用户画幅选择独立审批。没有真实付费 API 或真实 DSH 宿主验证，本轮只通过模拟接口和宿主单元测试。
+
+
+## 关键帧专业创作（P0.3–P0.5）
+在原单 Agent 中增加选择、重绘、一致性审查和全参考方案。普通快速创作保留原链路。专业模式在图片费用授权前先看 `cgi_keyframes_config.videoReferenceReady`：视频渠道必须明确开启 `referenceImages` 与 `inlineImages`；能力在原分镜保存时冻结，配置调整后须重新编译原分镜。不自动换渠道或静默降级。
+
+| 工具 | 行为 |
+| --- | --- |
+| `cgi_keyframes_revise` | 已明确成功/失败的单帧，基于明确重绘要求创建独立版本草案；默认复用已取回的成功上一版 AI 原图，可关闭。原参考优先，合计≤4张。另行 submit 费用确认。 |
+| `cgi_keyframes_select` | baseBoardId + 每个原镜头一个 boardId/frameId/assetId，选择原版或重绘版；同原分镜扩展证据版可组合，校验实际图片、摘要、角色、画幅，冻结选择 ID；无费用。 |
+| `cgi_keyframes_consistency` | action=sample：真实图像附件及当前模型证据；action=read：已有选择和报告，只读。 |
+| `cgi_keyframes_consistency_report` | 由看到实际证据的同一对话模型记录四维可见观察：商品外观、美术光色、静态状态衔接、计划构图。验证附件摘要及真实宿主投递凭据，报告不能鉴定实物或保证动态连续性。 |
+| `cgi_keyframes_bind` | 真实宿主确认所选版本，无视频费用；可见一致性通过或用户已看图明确人工确认。创建独立含全参考的 Seedance 草案，原项目保留。新 projectId 仍需原视频审核、费用确认。 |
+
+图片版本沿用独立 board 文件和不可变原图；同一父版本、相同重绘要求、相同配置幂等。重绘历史仅保留明确要求及原图身份，不向未获授权的模型上传。未知提交不可借重绘重复计费；原任务明确失败可创建新版本。图片实际画幅不符合原计划不能选择；同画幅但1K尺寸偏差提示并保留原件。选择与报告位于 `keyframes/selections/`，经内容摘要验证；模型检查需实际 DSH 图像输入及附件容量，可能发生当前对话模型图像 token 用量。无法审查、未通过或不确定可停留调整；只有明确人工确认和真实版本弹窗才允许继续。
+
+### Seedance 绑定请求与审批
+原分镜、真实参考、商品档案、规格、原项目审核状态均不改变。新视频项目的 `spec.keyframeBinding` 冻结选择 ID、原始分镜摘要、每张 AI 原图版本/元数据及批准记录；实际请求中的真实用户参考顺序保持，生成图靠后，角色全部 `reference_image`，以实际原图 data URL 发送。真实用户图片优先；全参考与原首尾帧不能混用，超过9张或图片总量超限不静默丢图。选择/绑定不向视频渠道传输字节，实际发送仅在新项目审核和本段费用确认后进行。读取确认的不可变原图并核对 SHA-256；缺失、变更、账号变化均阻止 POST。绑定项目禁止直接局部改稿，应修改原分镜再重做选择，避免旧参考覆盖新创意。完全相同绑定重复使用同一草案。
+
+服务端按实际参考顺序生成 @图片编号，按原分镜的角色及已编译时间映射添加动态连接指令；这不是首帧/末帧或指定时间强制控制，也不是视频拼接。所有图片均是 AI 设计素材，不进实物身份档案，不保证 Seedance 实现具体图像或时点。尚未实现跨段关键帧续拍或增量视频生成；真实 DSH 图像投递、实际视觉模型报告及真实渠道全参考效果、费用需要另行授权实机验证。
