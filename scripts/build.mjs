@@ -16,4 +16,4 @@ for(const scene of SCENES)for(const task of TASKS)for(const modelFamily of MODEL
 const digest=createHash('sha256').update(corePrompt()).digest('hex');
 const pkg=JSON.parse(await readFile(new URL('package.json',root),'utf8'));
 await writeFile(new URL('build-info.json',dest),JSON.stringify({version:pkg.version,coreSha256:digest,singleAgent:true},null,2)+'\n');
-console.log('Built MetaOntic Film '+pkg.version+'; all routing combinations checked.');
+console.log('Built MetaOntic CGI '+pkg.version+'; all routing combinations checked.');

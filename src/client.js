@@ -53,55 +53,55 @@ window.__ModuleLoader__.load({
         const hasStoredKey=!switched&&view.storedKey;
         const defaultModel=draft.provider==='metaontic'&&!draft.model;
         const badge=draft.clear?'待清除':draft.key?'待保存':switched?'需要新密钥':keyState;
-        const dot=draft.clear?'var(--mf-error)':switched||draft.key?'var(--mf-warning)':hasStoredKey?'var(--mf-success)':'var(--mf-muted)';
-        const labeled=(name,label,control,help,wide=false)=>h('div',{className:'mf-field'+(wide?' mf-field--wide':'')},
-          h('label',{htmlFor:uid+name,className:'mf-label'},label),control,
-          help?h('span',{id:uid+name+'-help',className:'mf-note'},help):null);
+        const dot=draft.clear?'var(--mcgi-error)':switched||draft.key?'var(--mcgi-warning)':hasStoredKey?'var(--mcgi-success)':'var(--mcgi-muted)';
+        const labeled=(name,label,control,help,wide=false)=>h('div',{className:'mcgi-field'+(wide?' mcgi-field--wide':'')},
+          h('label',{htmlFor:uid+name,className:'mcgi-label'},label),control,
+          help?h('span',{id:uid+name+'-help',className:'mcgi-note'},help):null);
         const feedback=!ready?{kind:'error',text:snapshot?.writable===false?'当前配置只读':'等待宿主配置就绪'}:status||
           (dirty?{kind:'pending',text:'有未保存的改动'}:{kind:'neutral',text:'已保存密钥不会回显'});
-        return h('form',{onSubmit:save,'aria-label':'视频服务配置','aria-busy':busy,className:'mf-studio'},
+        return h('form',{onSubmit:save,'aria-label':'视频服务配置','aria-busy':busy,className:'mcgi-studio'},
           h('style',null,settingsStyles),
-          h('div',{className:'mf-card'},
-            h('header',{className:'mf-header'},
-              h('span',{className:'mf-mark'},icon(icons.film,23)),
-              h('div',{className:'mf-provider'},
+          h('div',{className:'mcgi-card'},
+            h('header',{className:'mcgi-header'},
+              h('span',{className:'mcgi-mark'},icon(icons.film,23)),
+              h('div',{className:'mcgi-provider'},
                 h('strong',null,channel(draft.provider)),
                 h('small',null,defaultModel?'默认 Seedance 2.0 mini（可由环境覆盖）':draft.model||'尚未填写模型'))),
-            h('section',{className:'mf-body','aria-label':'API 密钥配置'},
-              h('div',{className:'mf-field'},
-                h('div',{className:'mf-label-row'},
-                  h('label',{htmlFor:uid+'key',className:'mf-label'},'API 密钥'),
-                  h('span',{className:'mf-state',style:{'--mf-dot':dot},'aria-live':'polite'},badge)),
-                h('div',{className:'mf-password'},icon(icons.key,19),
-                  h('input',{id:uid+'key',className:'mf-control',type:'password',autoComplete:'new-password',spellCheck:false,value:draft.key,
+            h('section',{className:'mcgi-body','aria-label':'API 密钥配置'},
+              h('div',{className:'mcgi-field'},
+                h('div',{className:'mcgi-label-row'},
+                  h('label',{htmlFor:uid+'key',className:'mcgi-label'},'API 密钥'),
+                  h('span',{className:'mcgi-state',style:{'--mcgi-dot':dot},'aria-live':'polite'},badge)),
+                h('div',{className:'mcgi-password'},icon(icons.key,19),
+                  h('input',{id:uid+'key',className:'mcgi-control',type:'password',autoComplete:'new-password',spellCheck:false,value:draft.key,
                     'aria-describedby':uid+'key-help',disabled:disabled||draft.clear,
                     placeholder:hasStoredKey?'留空保持原密钥':'请输入 API 密钥',onChange:e=>edit('key',e.target.value)})),
-                h('span',{id:uid+'key-help',className:'mf-note'},draft.key?'保存后将使用新密钥。':switched?'切换渠道需要该渠道的新密钥。':
+                h('span',{id:uid+'key-help',className:'mcgi-note'},draft.key?'保存后将使用新密钥。':switched?'切换渠道需要该渠道的新密钥。':
                   draft.clear?'保存后将清除密钥，且不再继承环境密钥。':
                   hasStoredKey?'如需更换，输入新密钥后保存。':view.credentialProvider?'密钥已清除，不继承环境密钥。':'未填写时，可使用 DSH 环境变量中的密钥。')),
-              hasStoredKey?h('div',{className:'mf-clear'},h('input',{id:uid+'clear',type:'checkbox',checked:draft.clear,disabled:disabled||!!draft.key,onChange:e=>edit('clear',e.target.checked)}),
+              hasStoredKey?h('div',{className:'mcgi-clear'},h('input',{id:uid+'clear',type:'checkbox',checked:draft.clear,disabled:disabled||!!draft.key,onChange:e=>edit('clear',e.target.checked)}),
                 h('label',{htmlFor:uid+'clear'},'清除已保存的密钥（不回退环境配置）')):null),
-            h('div',{className:'mf-advanced'},
-              h('button',{type:'button',className:'mf-toggle',onClick:()=>setAdvanced(x=>!x),'aria-expanded':advanced,'aria-controls':uid+'advanced'},
-                icon(icons.sliders,17),'高级设置',h('span',{className:'mf-toggle-note'},'渠道与模型'),icon(icons.chevron,16)),
-              h('section',{id:uid+'advanced','aria-label':'高级设置',hidden:!advanced,className:'mf-fields',style:advanced?undefined:{display:'none'}},
-                advanced?labeled('provider','服务渠道',h('select',{id:uid+'provider',className:'mf-control',value:draft.provider,disabled,onChange:e=>{setStatus(null);setDirty(true);setDraft(old=>editProvider(old,e.target.value));}},
+            h('div',{className:'mcgi-advanced'},
+              h('button',{type:'button',className:'mcgi-toggle',onClick:()=>setAdvanced(x=>!x),'aria-expanded':advanced,'aria-controls':uid+'advanced'},
+                icon(icons.sliders,17),'高级设置',h('span',{className:'mcgi-toggle-note'},'渠道与模型'),icon(icons.chevron,16)),
+              h('section',{id:uid+'advanced','aria-label':'高级设置',hidden:!advanced,className:'mcgi-fields',style:advanced?undefined:{display:'none'}},
+                advanced?labeled('provider','服务渠道',h('select',{id:uid+'provider',className:'mcgi-control',value:draft.provider,disabled,onChange:e=>{setStatus(null);setDirty(true);setDraft(old=>editProvider(old,e.target.value));}},
                   h('option',{value:'metaontic'},'MetaOntic AI（默认）'),h('option',{value:'ark'},'火山方舟直连'))):null,
-                advanced?labeled('family','模型系列',h('select',{id:uid+'family',className:'mf-control',value:draft.modelFamily,disabled,'aria-describedby':uid+'family-help',onChange:e=>edit('modelFamily',e.target.value)},
+                advanced?labeled('family','模型系列',h('select',{id:uid+'family',className:'mcgi-control',value:draft.modelFamily,disabled,'aria-describedby':uid+'family-help',onChange:e=>edit('modelFamily',e.target.value)},
                   h('option',{value:''},'自动识别'),h('option',{value:'seedance-2.0'},'Seedance 2.0'),h('option',{value:'seedance-2.5'},'Seedance 2.5')),'ep- 接入点需要明确系列。'):null,
-                advanced?labeled('model','模型 ID',h('input',{id:uid+'model',className:'mf-control',value:draft.model,disabled,'aria-describedby':uid+'model-help',placeholder:draft.provider==='metaontic'?DEFAULT_MODEL:'实际模型 ID 或 ep- 接入点',onChange:e=>edit('model',e.target.value)}),
+                advanced?labeled('model','模型 ID',h('input',{id:uid+'model',className:'mcgi-control',value:draft.model,disabled,'aria-describedby':uid+'model-help',placeholder:draft.provider==='metaontic'?DEFAULT_MODEL:'实际模型 ID 或 ep- 接入点',onChange:e=>edit('model',e.target.value)}),
                   draft.provider==='metaontic'?'留空使用环境配置或默认模型。':'必须填写实际可用的模型 ID 或接入点。',true):null,
                 ...['inlineImages','referenceImages'].map(field=>advanced?labeled(field,field==='inlineImages'?'本地图片附件':'图片全参考',
-                  h('select',{id:uid+field,className:'mf-control',value:draft[field],disabled,'aria-describedby':uid+field+'-help',onChange:e=>edit(field,e.target.value)},
+                  h('select',{id:uid+field,className:'mcgi-control',value:draft[field],disabled,'aria-describedby':uid+field+'-help',onChange:e=>edit(field,e.target.value)},
                     draft[field]==='inherit'?h('option',{value:'inherit'},'继承环境（默认关闭）'):null,
                     h('option',{value:'off'},'关闭'),h('option',{value:'on'},'已确认支持，启用')),
                   field==='inlineImages'?'仅在当前渠道确认支持图片 Base64 时开启；照片只在用户付费确认后发送。':'仅在当前模型及渠道确认支持全参考时开启；用于跨镜身份与场景保持。'):null))),
-            h('footer',{className:'mf-footer'},
-              h('span',{role:feedback.kind==='error'?'alert':'status',className:'mf-feedback'+(feedback.kind==='success'?' mf-success':'')},
+            h('footer',{className:'mcgi-footer'},
+              h('span',{role:feedback.kind==='error'?'alert':'status',className:'mcgi-feedback'+(feedback.kind==='success'?' mcgi-success':'')},
                 icon(feedback.kind==='error'?icons.warning:feedback.kind==='success'?icons.check:icons.lock,15),feedback.text),
-              h('div',{className:'mf-actions'},
-                dirty?h('button',{type:'button',className:'mf-button',disabled:busy,onClick:reset},'取消改动'):null,
-                h('button',{type:'submit',disabled:disabled||!dirty,className:'mf-button mf-primary'},busy?(draft.clear?'清除中…':'校验并保存中…'):'保存配置')))));
+              h('div',{className:'mcgi-actions'},
+                dirty?h('button',{type:'button',className:'mcgi-button',disabled:busy,onClick:reset},'取消改动'):null,
+                h('button',{type:'submit',disabled:disabled||!dirty,className:'mcgi-button mcgi-primary'},busy?(draft.clear?'清除中…':'校验并保存中…'):'保存配置')))));
       }
       ctx.effect(()=>ctx.slots.inject('plugins.bundle.config',()=>ctx.slots.register({name:'plugins.bundle.config',key:PLUGIN_PACKAGE},Page)),PLUGIN_ID+': configuration');
     }};

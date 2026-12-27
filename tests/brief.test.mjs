@@ -14,7 +14,7 @@ const key='mock-brief-key-not-real';
 const cfg=(overrides={})=>resolveConfig({apiKey:key,...overrides},{});
 const request=(overrides={})=>({scene:'commercial',subject:'民勤白兰瓜',goal:'产地与产品宣传',ratio:'16:9',...overrides});
 const treatment=(overrides={})=>({coreMessage:'真实产地与瓜果质感',hook:'日出时的瓜田',development:'自然生长与切开果肉',ending:'产品定格',visualStyle:'暖色自然光，真实摄影质感',soundDesign:'环境声与真实动作声',...overrides});
-const execution={agent:{session:{id:'brief-session',header:{agentPreset:'metaontic-film-director'}}}};
+const execution={agent:{session:{id:'brief-session',header:{agentPreset:'metaontic-cgi-director'}}}};
 const owner=sessionOwner(execution);
 const makeSpec=(r=request(),t=treatment(),config=cfg())=>{
   const b=recommendBrief(r,config.route);
@@ -94,27 +94,27 @@ test('简报与真实制作规格绑定，拒绝伪造推荐来源、已批准�
 });
 test('原生导演工具读简报不发 HTTP，不暴露密钥，普通会话不能使用；无密钥/无配置仍可设计',async()=>{
   const pick=(configSource)=>new Map(makeTools({}, {}, {configSource}).map(t=>[t.name,t]));
-  const tool=pick(()=>cfg()).get('film_director_brief');
+  const tool=pick(()=>cfg()).get('cgi_director_brief');
   const r=await tool.execute(request(),execution);
   assert.ok(r.canPrepare);assert.equal(r.capabilities.maxSeconds,15);
   assert.ok(!JSON.stringify(r).includes(key));assert.ok(!JSON.stringify(r).includes('binding'));
-  await assert.rejects(tool.execute(request(),{agent:{session:{header:{agentPreset:'ordinary'}}}}),/AI影视导演/);
-  const noKey=await pick(()=>resolveConfig({},{})).get('film_director_brief').execute(request(),execution);
+  await assert.rejects(tool.execute(request(),{agent:{session:{header:{agentPreset:'ordinary'}}}}),/CGI广告导演/);
+  const noKey=await pick(()=>resolveConfig({},{})).get('cgi_director_brief').execute(request(),execution);
   assert.equal(noKey.canPrepare,false);assert.equal(noKey.modelFamily,'seedance-2.0');
-  const invalid=await pick(()=>{throw Error(key)}).get('film_director_brief').execute(request(),execution);
+  const invalid=await pick(()=>{throw Error(key)}).get('cgi_director_brief').execute(request(),execution);
   assert.equal(invalid.canPrepare,false);assert.equal(invalid.modelFamily,'unknown');assert.ok(!JSON.stringify(invalid).includes(key));
-  await assert.rejects(pick(()=>cfg()).get('film_video_prepare').execute({...makeSpec(),creative:undefined},execution),/导演简报/);
+  await assert.rejects(pick(()=>cfg()).get('cgi_video_prepare').execute({...makeSpec(),creative:undefined},execution),/导演简报/);
 });
 test('画幅缺失时用真实宿主选择，选中竖屏/横屏才写入简报；显式画幅不再询问',async()=>{
   const missing=request({platform:'widescreen'});delete missing.ratio;
   let calls=0;let chosen='9:16 竖屏';
   const ctx={get(name){if(name==='userQuestions')return {ask:async payload=>{
     calls++;assert.equal(payload.questions.length,1);const q=payload.questions[0];
-    assert.equal(q.id,'film_ratio');assert.equal(q.multiSelect,false);assert.equal(q.header,'选择画幅');assert.equal(q.question,'请选择视频比例。');
+    assert.equal(q.id,'cgi_ratio');assert.equal(q.multiSelect,false);assert.equal(q.header,'选择画幅');assert.equal(q.question,'请选择视频比例。');
     assert.deepEqual(q.options.map(x=>x.label),['16:9 横屏','9:16 竖屏']);
     return {answers:[{id:q.id,selected:[chosen]}]};
   }}}};
-  const tool=makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='film_director_brief');
+  const tool=makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='cgi_director_brief');
   const vertical=await tool.execute(missing,execution);
   assert.equal(calls,1);assert.equal(vertical.request.ratio,'9:16');assert.equal(vertical.decision.ratio,'9:16');
   assert.equal(vertical.sources.ratio,'user_stated');assert.equal(vertical.ratioSelection.status,'selected');assert.equal(vertical.canPrepare,true);
@@ -128,20 +128,20 @@ test('画幅缺失时用真实宿主选择，选中竖屏/横屏才写入简报�
 });
 test('取消、无宿主或无效画幅选择均阻塞，不替用户选中宽高比',async()=>{
   const missing=request();delete missing.ratio;
-  const run=async(ctx,exec=execution)=>makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='film_director_brief').execute(missing,exec);
+  const run=async(ctx,exec=execution)=>makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='cgi_director_brief').execute(missing,exec);
   const host=(answer,policy)=>({get(name){
     if(name==='userQuestions')return {ask:async()=>answer};
     if(name==='approval')return {config:{policy}};
   }});
-  for(const ctx of [{},host(undefined),host({answers:[]}),host({answers:[{id:'film_ratio',selected:['未知选项']}]}),
-    host({answers:[{id:'film_ratio',selected:['16:9 横屏','9:16 竖屏']}]}),
-    host({answers:[{id:'film_ratio',custom:'帮我决定'}]}),host({answers:[{id:'film_ratio',selected:['16:9 横屏']}]},'never')]){
+  for(const ctx of [{},host(undefined),host({answers:[]}),host({answers:[{id:'cgi_ratio',selected:['未知选项']}]}),
+    host({answers:[{id:'cgi_ratio',selected:['16:9 横屏','9:16 竖屏']}]}),
+    host({answers:[{id:'cgi_ratio',custom:'帮我决定'}]}),host({answers:[{id:'cgi_ratio',selected:['16:9 横屏']}]},'never')]){
       const r=await run(ctx);assert.equal(r.decision.ratio,null);assert.equal(r.canPrepare,false);
       assert.ok(r.blockers.some(b=>b.code==='RATIO_CHOICE_REQUIRED'));
   }
-  const custom=await run(host({answers:[{id:'film_ratio',custom:'9:16',selected:[]}]}));
+  const custom=await run(host({answers:[{id:'cgi_ratio',custom:'9:16',selected:[]}]}));
   assert.equal(custom.request.ratio,'9:16');assert.equal(custom.canPrepare,true);
-  const aborted=await run(host({answers:[{id:'film_ratio',selected:['16:9 横屏']}]}),{...execution,signal:AbortSignal.abort()});
+  const aborted=await run(host({answers:[{id:'cgi_ratio',selected:['16:9 横屏']}]}),{...execution,signal:AbortSignal.abort()});
   assert.equal(aborted.ratioSelection.status,'cancelled');assert.equal(aborted.canPrepare,false);
 });
 test('完整新流程：简报默认值→方案持久化→一次规格与创意审核→独立费用授权→一次提交',async t=>{
@@ -176,10 +176,10 @@ test('完整新流程：简报默认值→方案持久化→一次规格与创�
 test('同一轮补充商品事实不重问画幅，跨目标、轮次和会话不沿用',async()=>{
   let calls=0,seq=5;
   const ctx={get:n=>n==='userQuestions'?{ask:async()=>{
-    calls++;return {answers:[{id:'film_ratio',selected:['16:9 横屏']}]};
+    calls++;return {answers:[{id:'cgi_ratio',selected:['16:9 横屏']}]};
   }}:null};
   const session={...execution.agent.session,readEvents:async()=>[{type:'turn/start',seq}]};
-  const tool=makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='film_director_brief');
+  const tool=makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='cgi_director_brief');
   const run=(args,s=session)=>tool.execute(args,{agent:{session:s}});
   const args=request();delete args.ratio;
   await run(args);

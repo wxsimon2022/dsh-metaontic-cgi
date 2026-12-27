@@ -26,7 +26,7 @@ function harness({vision=true,limit=16}={}){
     async saveImage({data,mediaType,name}){counters.saved++;const ref={attachmentId:'host:'+sha(data),mediaType,bytes:data.length,width:320,height:180,name};images.set(ref.attachmentId,{ref,data});return ref;},
     async readImage(ref){counters.read++;return images.get(ref.attachmentId);}};
   const llm={async resolveModelInfo(){return {inputModalities:enabled?['text','image']:['text']};}};
-  const exec={callId:'visual-sample-call',agent:{session:{id:'visual-session',header:{agentPreset:'metaontic-film-director'},requestHeader:()=>({config:{provider:'test-provider',model:'test-vision'}}),readEvents:async()=>events}}};
+  const exec={callId:'visual-sample-call',agent:{session:{id:'visual-session',header:{agentPreset:'metaontic-cgi-director'},requestHeader:()=>({config:{provider:'test-provider',model:'test-vision'}}),readEvents:async()=>events}}};
   const host=createVisualHost(()=>attachments,()=>llm);
   const deliver=(result,callId=exec.callId,content=visualEvidenceOutput.render({},result))=>events.push({type:'tool/result',data:{message:{role:'tool',source:{kind:'tool',callId},toolCallId:callId,content}}});
   return {exec,host,events,counters,deliver,images,attachments,llm,setVision:v=>enabled=v};
@@ -68,7 +68,7 @@ test('真实 FFmpeg 解码合成测试视频并提供实际 PTS，不假写请�
   assert.ok(frames.every(f=>f.data[0]===255&&f.data[1]===216&&f.data.length>100));
   assert.notEqual(sha(frames[0].data),sha(frames[3].data));
   assert.equal(await videoFingerprint(path,(await stat(path)).size),sha(await readFile(path)));
-  await assert.rejects(extractVideoFrames(path,[0,1000],{env:{METAONTIC_FILM_FFMPEG_PATH:join(root,'missing-ffmpeg')}}),/未安装 FFmpeg/);
+  await assert.rejects(extractVideoFrames(path,[0,1000],{env:{METAONTIC_CGI_FFMPEG_PATH:join(root,'missing-ffmpeg')}}),/未安装 FFmpeg/);
 });
 test('原成片真实图片输出、发送凭据和七维报告：必须先有独立已投递工具结果，再记录审查',async t=>{
   const h=await fixture(t),service=createVisualReviewService({store:h.store,host:h.host,extract:fakeDecode(h)});
@@ -127,7 +127,7 @@ test('精确身份结论只接受实际可比的已绑定参考；单张或无�
 });
 test('通过 DSH 工具入口的实际图片结果渲染与已记录报告，不自动调用视频渠道',async t=>{
   const h=await fixture(t),tools=makeTools({}, {},{store:h.store,configSource:()=>cfg,visualHost:h.host,visualSampler:{extract:fakeDecode(h)},clientFactory:()=>{throw Error('不应调用视频渠道');}});
-  const evidenceTool=tools.find(t=>t.name==='film_video_visual_evidence'),reportTool=tools.find(t=>t.name==='film_video_visual_report');
+  const evidenceTool=tools.find(t=>t.name==='cgi_video_visual_evidence'),reportTool=tools.find(t=>t.name==='cgi_video_visual_report');
   const evidence=await evidenceTool.execute(h.input,h.exec);
   assert.equal(evidence.status,'evidence_ready');const content=evidenceTool.output.render({},evidence);h.deliver(evidence,h.exec.callId,content);
   const report=await reportTool.execute({...h.input,action:undefined,evidenceId:evidence.evidenceId,checks:observations(evidence)},h.exec).catch(()=>null);

@@ -1,15 +1,15 @@
 {
-  "name": "dsh-metaontic-film",
+  "name": "dsh-metaontic-cgi",
   "version": "0.1.16",
-  "description": "面向 DSH 的单 Agent CGI 商业广告导演：商业美术、动态特效、专业分镜与 Seedance 视频创作。",
+  "description": "MetaOntic CGI：面向 DSH 的 CGI 广告导演，商业美术、动态特效、专业分镜与 Seedance 品牌短片创作。",
   "license": "UNLICENSED",
   "type": "module",
   "main": "./dist/index.js",
   "exports": {
     ".": "./dist/index.js",
-    "./presets/film-director": "./dist/presets/film-director.js",
-    "./presets/film-director/locale/*.json": "./locale/presets/film-director/*.json",
-    "./presets/film-director/icon": "./presets/icons/film-director.svg",
+    "./presets/cgi-director": "./dist/presets/cgi-director.js",
+    "./presets/cgi-director/locale/*.json": "./locale/presets/cgi-director/*.json",
+    "./presets/cgi-director/icon": "./presets/icons/cgi-director.svg",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./package.json": "./package.json",
@@ -65,8 +65,8 @@
     "dsh",
     "deepseek-harness",
     "dsh-plugin",
-    "dsh-metaontic-film",
-    "metaontic-film",
+    "dsh-metaontic-cgi",
+    "metaontic-cgi",
     "seedance",
     "seedance-2",
     "ai-video",
@@ -84,6 +84,11 @@
     "专业镜头语言",
     "分镜",
     "广告视频",
-    "宣传片"
+    "宣传片",
+    "cgi",
+    "cgi-advertising",
+    "tvc",
+    "motion-graphics",
+    "CGI广告"
   ]
 }
