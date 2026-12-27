@@ -10,7 +10,7 @@ export const settingsStyles = `
     --mf-success:#26946d;
     --mf-warning:#bc812e;
     --mf-error:#d45c57;
-    width:100%;max-width:720px;min-width:0;
+    width:100%;min-width:0;
     padding:4px 0 12px;
     color:inherit;font-size:13px;line-height:1.5;
     overflow-wrap:anywhere;

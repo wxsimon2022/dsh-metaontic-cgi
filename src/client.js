@@ -52,7 +52,7 @@ window.__ModuleLoader__.load({
         const disabled=!ready||busy;
         const hasStoredKey=!switched&&view.storedKey;
         const defaultModel=draft.provider==='metaontic'&&!draft.model;
-        const badge=draft.clear?'待清除':switched?'需要新密钥':draft.key?'待保存':keyState;
+        const badge=draft.clear?'待清除':draft.key?'待保存':switched?'需要新密钥':keyState;
         const dot=draft.clear?'var(--mf-error)':switched||draft.key?'var(--mf-warning)':hasStoredKey?'var(--mf-success)':'var(--mf-muted)';
         const labeled=(name,label,control,help,wide=false)=>h('div',{className:'mf-field'+(wide?' mf-field--wide':'')},
           h('label',{htmlFor:uid+name,className:'mf-label'},label),control,
@@ -76,9 +76,9 @@ window.__ModuleLoader__.load({
                   h('input',{id:uid+'key',className:'mf-control',type:'password',autoComplete:'new-password',spellCheck:false,value:draft.key,
                     'aria-describedby':uid+'key-help',disabled:disabled||draft.clear,
                     placeholder:hasStoredKey?'留空保持原密钥':'请输入 API 密钥',onChange:e=>edit('key',e.target.value)})),
-                h('span',{id:uid+'key-help',className:'mf-note'},switched?'切换渠道需要该渠道的新密钥。':
+                h('span',{id:uid+'key-help',className:'mf-note'},draft.key?'保存后将使用新密钥。':switched?'切换渠道需要该渠道的新密钥。':
                   draft.clear?'保存后将清除密钥，且不再继承环境密钥。':
-                  hasStoredKey?'如需更换，输入新密钥后保存。':view.credentialProvider?'密钥已清除，不继承环境密钥。':'也可通过 DSH 进程环境变量配置。')),
+                  hasStoredKey?'如需更换，输入新密钥后保存。':view.credentialProvider?'密钥已清除，不继承环境密钥。':'未填写时，可使用 DSH 环境变量中的密钥。')),
               hasStoredKey?h('div',{className:'mf-clear'},h('input',{id:uid+'clear',type:'checkbox',checked:draft.clear,disabled:disabled||!!draft.key,onChange:e=>edit('clear',e.target.checked)}),
                 h('label',{htmlFor:uid+'clear'},'清除已保存的密钥（不回退环境配置）')):null),
             h('div',{className:'mf-advanced'},
