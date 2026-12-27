@@ -1,7 +1,7 @@
 export const exampleStory=(overrides={})=>{
   const camera={size:'extreme_wide',angle:'high',movement:'aerial',path:'航拍从绿洲边缘缓慢向前',composition:'地平线置于上三分线',focus:'清晰表现农田空间层次'};
   return {title:'风里有甜',
-    creative:{request:{scene:'agriculture',subject:'民勤白兰瓜',goal:'展示真实产地与果肉',generateAudio:false,...overrides},
+    creative:{request:{scene:'agriculture',subject:'民勤白兰瓜',goal:'展示真实产地与果肉',ratio:'16:9',generateAudio:false,...overrides},
       treatment:{coreMessage:'绿洲里的白兰瓜',hook:'大漠中的绿洲',development:'从产地到白兰瓜',ending:'产品英雄镜头',visualStyle:'自然暖光、真实摄影',soundDesign:'无原生音频'}},
     storyboard:{
       editorial:{intent:'commercial',visualMotif:'沙丘弧线与圆润瓜果轮廓相互呼应',emotionArc:'从辽阔到亲切再到清甜',rhythm:'balanced',focusSubjectIds:['melon']},

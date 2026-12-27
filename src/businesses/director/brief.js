@@ -17,6 +17,7 @@ const list=(v,max,label)=>{
   return v.map(x=>requiredText(x,500,label));
 };
 const PLATFORMS=['short_feed','widescreen','unspecified'];
+export const VIDEO_RATIOS=['16:9','9:16'];
 const REQUEST_FIELDS=['scene','subject','goal','audience','style','platform','durationSeconds','ratio','resolution','generateAudio','facts','constraints','dialogue','unresolved'];
 const TREATMENT_FIELDS=['coreMessage','hook','development','ending','visualStyle','soundDesign'];
 
@@ -57,27 +58,28 @@ export function recommendBrief(input,route=null){
   const request=normalizeRequest(input);
   const defaults={
     durationSeconds:route?Math.max(route.minSeconds,Math.min(15,route.maxSeconds)):15,
-    ratio:request.platform==='short_feed'?'9:16':'16:9',
+    ratio:null, // a creative composition decision reserved for the user
     resolution:'480p',
     generateAudio:request.dialogue.length>0||request.scene==='dialogue'||route?.allowAudio===true,
   };
   if(route){
-    if(!route.ratios.includes(defaults.ratio))defaults.ratio=route.ratios[0];
     if(!route.resolutions.includes(defaults.resolution))defaults.resolution=route.resolutions[0];
   }
   const decision={},sources={};
   for(const key of Object.keys(defaults)){
     const specified=own(request,key);
     decision[key]=specified?request[key]:defaults[key];
-    sources[key]=specified?'user_stated':'director_proposed';
+    sources[key]=specified?'user_stated':key==='ratio'?'user_choice_required':'director_proposed';
   }
   const blockers=request.unresolved.map(message=>({code:'NEEDS_CLARIFICATION',message}));
   const block=(code,message,options)=>blockers.push({code,message,...(options?{options}:{})});
   const warnings=[];
+  const ratioOptions=route?route.ratios.filter(r=>VIDEO_RATIOS.includes(r)):[...VIDEO_RATIOS];
+  if(decision.ratio===null)block('RATIO_CHOICE_REQUIRED','请先由用户选择视频画幅，不能按发布用途自动决定。',ratioOptions);
+  else if(!ratioOptions.includes(decision.ratio))block('UNSUPPORTED_RATIO','当前制作层不支持所选画幅，请由用户确认替代画幅。',ratioOptions);
   // Unsupported explicit settings stay visible. No automatic substitution.
   let windows=null;
   if(route){
-    if(!route.ratios.includes(decision.ratio))block('UNSUPPORTED_RATIO','当前渠道配置不支持所选画幅，请确认替代画幅。',route.ratios);
     if(!route.resolutions.includes(decision.resolution))block('UNSUPPORTED_RESOLUTION','当前渠道配置不支持所选清晰度，请确认替代清晰度。',route.resolutions);
     if(decision.generateAudio&&!route.allowAudio)block('AUDIO_UNSUPPORTED','当前渠道配置未启用原生音频；请确认无声方案或重新配置支持音频的渠道。');
     try{
@@ -98,7 +100,7 @@ export function recommendBrief(input,route=null){
   if(speechBudget!==null&&speechBudget>decision.durationSeconds)warnings.push('原始台词粗略预算约 '+speechBudget+' 秒（不含表演停顿；非实际语速测量），超过目标片长。先集中确认延长或经用户同意修改原文，不能默默删词。');
   if(request.dialogue.length&&!decision.generateAudio)block('DIALOGUE_AUDIO_CONFLICT','有用户原始台词却选择无原生音频；需明确是否取消台词、启用原生音频，或仅交付后期方案（插件当前不会自动配音/字幕）。');
   if(!route&&(!Number.isSafeInteger(decision.durationSeconds)||decision.durationSeconds<4||decision.durationSeconds>300))block('UNSUPPORTED_DURATION','片长超出当前制作层4–300秒范围。');
-  return {request,decision,sources,modelFamily:route?.family??'unknown',model:route?.model??null,
+  return {request,decision,sources,ratioOptions,modelFamily:route?.family??'unknown',model:route?.model??null,
     plannedRequestCount:windows?.requestCount??null,windows:windows?.windows??null,speechBudgetSeconds:speechBudget,blockers,warnings,
     notice:'推荐值不是用户授权；实际制作时必须集中展示并通过方案审核，之后仍独立确认费用。'};
 }

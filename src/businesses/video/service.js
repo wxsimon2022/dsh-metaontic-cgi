@@ -74,6 +74,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     if(!['preview','prepare'].includes(input.action))throw Error('局部改稿动作无效');
     const p=await get(input.projectId,owner);const cfg=verifyProject(p);
     const source=reviseShotSource(p.spec,input.shotId,input.changes);
+    if(!source.creative.request.ratio)throw Error('原方案未记录用户选择的画幅；请先确认原画幅 '+p.spec.ratio+' 或选择新画幅，再重新编译完整方案并审核');
     const compiled=compileDirectorSource(source,cfg.route);
     // A changed global default must not silently alter every segment in a local edit.
     if(compiled.spec.resolution!==p.spec.resolution)throw Error('当前默认清晰度已变化，局部改稿不能同时修改全片规格；请明确保留原清晰度或选择新清晰度，再重新编译完整方案并审核');
