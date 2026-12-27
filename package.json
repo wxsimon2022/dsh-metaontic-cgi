@@ -1,6 +1,6 @@
 {
   "name": "dsh-metaontic-film",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "description": "面向 DSH 的单 Agent CGI 商业广告导演：商业美术、动态特效、专业分镜与 Seedance 视频创作。",
   "license": "UNLICENSED",
   "type": "module",
