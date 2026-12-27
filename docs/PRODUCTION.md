@@ -134,3 +134,8 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 - cgi_director_brief 返回 visualDirection（approach、commercialDesignRequired、推荐来源）；只有用户明确选择视觉方式才填写 request.visualApproach。商品宣传大片默认 CGI，不因商品名中的明确产地自动变成地域纪实；确实要推广地域则保留地域证据并可采用 hybrid_tvc。显式真实摄影/纪实优先。
 - cgi_director_rules 传 visualApproach=brief.visualDirection.approach；按需加载 commercial-visual、cgi-effects。commercialDesignRequired=true 时 storyboard.visualDesign 必填：approach、artDirection、escalation、climaxShotId、heroShotId、heroHoldMs、typography、effects（每镜至多一主效果，绑定实际 shotId、technique、element、motion、startState、endState、guard）。错误由导演质量门禁拒绝保存。具体文字仅预留后期安全区，不自动合成或产生文字。
 - 所有 CGI 元素仅是同一个 Seedance 请求中的画面目标；不引入新 API、渲染器、视频参考上传、付费图片或额外生成。商品档案和真实参考不因视觉特效放宽；严格商品复原仍需真实参考。已保存旧方案保持冻结，改变整体动效契约需完整重编。
+
+## 对话内视频交付
+- cgi_video_download 仅在真实已成功、已取件且固定项目文件校验通过时，返回指定生成段的交付记录。DSH 工具的 presentationMeta 提供持久化结果，由 uiConversation 的独立会话节点渲染 HTML video（播放、暂停、进度、全屏、下载），不随工具过程折叠，不依赖 Agent 写 Markdown 链接。旧会话没有交付元数据时，在原会话再次调用下载工具即可复用文件，绝不重新生成。
+- 使用 DSH 已认证 connection.fetch 注册仅限项目/会话/生成段的 GET/HEAD 视频路由，按固定输出路径检查原任务状态、归属、大小、文件类型，支持单范围 Range、206/416；不接收任意路径，不返回渠道签名 URL。旧宿主尝试原生 /api/file（宿主默认大小限制），小文件播放失败时尝试同源有界 Blob，离开界面释放对象 URL，不上传视频。宿主缺少会话节点、文件已移动或编码不支持时保留本地文件，告知用户并提供下载/重试；不自动重拍。
+- 依据 [DSH 工具契约](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/core/tools/src/contracts.ts)、[会话媒体路由](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/api/session-controller/src/media-references.ts) 与宿主聊天节点扩展；仍需真实 DSH Mac/Windows 验证播放器渲染、历史恢复、编码兼容与媒体路由。
