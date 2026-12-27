@@ -1,6 +1,7 @@
 import {validatePlan} from '../../core/plan-validator.js';
 import {digest} from '../../providers/seedance/config.js';
 import {validAttachmentId} from './material-reference.js';
+import {validateBinding,effectiveKeyframePrompt,checkGeneratedImage} from '../keyframe/binding.js';
 import {normalizeCreative} from '../director/brief.js';
 const text=v=>typeof v==='string'&&v.trim().length>0;
 const validId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,80}$/.test(v);
@@ -59,7 +60,7 @@ export function normalizeReferenceLocator(ref,route,lookup){
   return {attachmentId:ref.attachmentId};
 }
 export const publicReferenceLocator=ref=>ref.attachmentId?{attachmentId:ref.attachmentId,materialType:'session_image'}:{host:new URL(ref.url).hostname};
-export function buildBody(spec,segmentId,route,{validateOnly=false,images=new Map()}={}){
+export function buildBody(spec,segmentId,route,{validateOnly=false,images=new Map(),generatedImages=new Map()}={}){
   const segment=spec.plan.segments.find(s=>s.id===segmentId);
   if(!segment)throw Error('没有找到该生成段');
   const duration=(segment.endMs-segment.startMs)/1000;
@@ -69,22 +70,33 @@ export function buildBody(spec,segmentId,route,{validateOnly=false,images=new Ma
     if(!ref)throw Error('未登记参考素材');
     return ref;
   });
+  const binding=validateBinding(spec,route),prompt=effectiveKeyframePrompt(spec,segment,route);
   const roles=refs.map(x=>x.role);
   const generic=roles.includes('reference_image');
   if(generic&&(!route.referenceImages||roles.some(x=>x!=='reference_image')))throw Error('全参考模式必须显式启用且不能与首尾帧混用');
   if(!generic&&roles.length>0&&!(roles.length===1&&roles[0]==='first_frame')&&!(roles.length===2&&roles[0]==='first_frame'&&roles[1]==='last_frame'))throw Error('首尾帧顺序或组合无效');
-  for(const [,kind,n] of segment.prompt.matchAll(/(?:@\s*)?(图片|视频|音频)\s*(\d+)/g)){
-    if(kind!=='图片'||Number(n)<1||Number(n)>refs.length)throw Error('提示词引用了不存在的素材：'+kind+n);
+  for(const [,kind,n] of prompt.matchAll(/(?:@\s*)?(图片|视频|音频)\s*(\d+)/g)){
+    if(kind!=='图片'||Number(n)<1||Number(n)>refs.length+(binding?.frames.length??0))throw Error('提示词引用了不存在的素材：'+kind+n);
   }
-  const content=[{type:'text',text:segment.prompt}];
+  const content=[{type:'text',text:prompt}];
+  let inlineBytes=0;
   for(const r of refs){
     if(r.attachmentId){
       if(route.inlineImages!==true)throw Error('当前渠道未启用本地附件传输');
       if(validateOnly)continue;
       const image=images.get(r.attachmentId);
       if(!image||!['image/png','image/jpeg','image/webp'].includes(image.mediaType)||!Buffer.isBuffer(image.data))throw Error('真实附件尚未通过宿主读取，未提交');
+      inlineBytes+=image.data.length;
       content.push({type:'image_url',image_url:{url:'data:'+image.mediaType+';base64,'+image.data.toString('base64')},role:r.role});
     }else content.push({type:'image_url',image_url:{url:r.url},role:r.role});
+  }
+  if(binding&&!validateOnly){
+    for(const frame of binding.frames){
+      const image=generatedImages.get(frame.assetId);checkGeneratedImage(image,frame);
+      inlineBytes+=image.data.length;
+      if(inlineBytes>24*1024*1024)throw Error('用户本地参考和生成关键帧合计超过24 MiB，未提交');
+      content.push({type:'image_url',image_url:{url:'data:'+image.mediaType+';base64,'+image.data.toString('base64')},role:'reference_image'});
+    }
   }
   return {model:route.model,content,
     duration,ratio:spec.ratio,resolution:spec.resolution,generate_audio:spec.generateAudio};

@@ -127,7 +127,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       },['totalDurationMs','modelFamily','shots','segments','references']),
       execute(args,exec){guard(exec,ctx);return validatePlan(args);},
     },
-    ...createKeyframeTools(ctx,config,guard,{...dependencies,materials,keyframeHost}),
+    ...createKeyframeTools(ctx,config,guard,{...dependencies,materials,keyframeHost,visualHost}),
     ...createVideoTools(ctx,config,guard,{...dependencies,materials,visualHost,researchLookup:(owner,id,subject)=>research.lookup(owner,id,subject)}),
   ];
 }

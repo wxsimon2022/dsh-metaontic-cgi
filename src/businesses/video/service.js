@@ -2,6 +2,7 @@ import {setTimeout as sleep} from 'node:timers/promises';
 import {hash,assertConfig,publicConfig,digest} from '../../providers/seedance/config.js';
 import {createSeedanceClient} from '../../providers/seedance/client.js';
 import {buildBody,normalizeSpec,productionDigest,publicReferenceLocator} from './spec.js';
+import {readBoundKeyframeImages,effectiveKeyframePrompt} from '../keyframe/binding.js';
 import {downloadVideo} from './download.js';
 import {reviewQuestion,costQuestion,reconcileQuestion} from './confirmation.js';
 import {compileDirectorSource,publicStoryboard,storyboardPreview,reviseShotsSource} from '../director/storyboard.js';
@@ -24,12 +25,12 @@ function projectStatus(p){
 export function viewProject(p,{includePlan=false}={}){
   return {projectId:p.id,title:p.spec.title,status:projectStatus(p),model:p.route.model,modelFamily:p.route.family,
     totalDurationMs:p.spec.plan.totalDurationMs,ratio:p.spec.ratio,resolution:p.spec.resolution,generateAudio:p.spec.generateAudio,
-    reviewDigest:p.review?.digest??null,updatedAt:p.updatedAt,...(p.take?{take:p.take}:{}),
+    reviewDigest:p.review?.digest??null,...(p.spec.keyframeBinding?{keyframeBinding:p.spec.keyframeBinding}:{}),updatedAt:p.updatedAt,...(p.take?{take:p.take}:{}),
     segments:p.spec.plan.segments.map(s=>{
       const j=p.jobs[s.id];
       return {segmentId:s.id,startMs:s.startMs,endMs:s.endMs,state:j.state==='submitting'?'submission_unknown':j.state,
         taskId:j.taskId??null,resultAvailable:!!j.videoUrl,localPath:j.localPath??null,bytes:j.bytes??null,
-        error:j.error??null,queryError:j.queryError??null,...(j.technicalReview?{technicalReview:j.technicalReview}:{}),...(j.visualReview?{visualReviewRecorded:{status:j.visualReview.status,frameCount:j.visualReview.frameCount,issueCount:j.visualReview.issues?.length??0,evidenceId:j.visualReview.evidenceId,notice:'已记录抽样视觉审查；使用 cgi_video_visual_evidence action=read 验证当前文件并查看'}}:{}),...(includePlan?{prompt:s.prompt,referenceIds:s.referenceIds}:{})};
+        error:j.error??null,queryError:j.queryError??null,...(j.technicalReview?{technicalReview:j.technicalReview}:{}),...(j.visualReview?{visualReviewRecorded:{status:j.visualReview.status,frameCount:j.visualReview.frameCount,issueCount:j.visualReview.issues?.length??0,evidenceId:j.visualReview.evidenceId,notice:'已记录抽样视觉审查；使用 cgi_video_visual_evidence action=read 验证当前文件并查看'}}:{}),...(includePlan?{prompt:effectiveKeyframePrompt(p.spec,s,p.route),referenceIds:s.referenceIds}:{})};
     }),
     ...(includePlan?{shots:p.spec.plan.shots,references:p.spec.plan.references.map(r=>({id:r.id,kind:r.kind,role:r.role,...publicReferenceLocator(r)})),digest:p.digest,...(p.spec.creative?{creative:p.spec.creative}:{}),...(p.spec.storyboard?{storyboard:publicStoryboard(p.spec.storyboard),compilerVersion:p.spec.compilerVersion}:{}),...(p.spec.quality?{quality:p.spec.quality}:{})}:{}),
     costEstimate:null,costNotice:'暂不能可靠估价，按真实渠道实际用量计费；每段单独取得制作授权。',
@@ -82,6 +83,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     if(!input||Object.keys(input).some(k=>!['action','projectId','edits','previewDigest'].includes(k)))throw Error('联合改稿参数无效');
     if(!['preview','prepare'].includes(input.action))throw Error('局部改稿动作无效');
     const p=await get(input.projectId,owner);const cfg=verifyProject(p);
+    if(p.spec.keyframeBinding)throw Error('已绑定关键帧的方案不可直接改稿；请修改原分镜，再重新规划和审核关键帧，原版本保留');
     const source=reviseShotsSource(p.spec,input.edits);
     if(!source.creative.request.ratio)throw Error('原方案未记录用户选择的画幅；请先确认原画幅 '+p.spec.ratio+' 或选择新画幅，再重新编译完整方案并审核');
     const compiled=compileDirectorSource(source,cfg.route,lookupFor(owner,p.spec.researchEvidence??[],await materialLookup(source.storyboard.references,exec)));
@@ -149,7 +151,8 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       verifyProject(p);
       if(exec?.signal?.aborted)return {...viewProject(p),reason:'已取消，未发送请求'};
       const images=attachmentIds.length?await materials?.resolve(attachmentIds,exec):new Map();
-      const body=buildBody(p.spec,segmentId,p.route,{images:images??new Map()});
+      const generatedImages=await readBoundKeyframeImages(p.spec,p.route,store.root);
+      const body=buildBody(p.spec,segmentId,p.route,{images:images??new Map(),generatedImages});
       verifyProject(p);
       if(exec?.signal?.aborted)return {...viewProject(p),reason:'已取消，未发送请求'};
       j.state='submitting';j.intentAt=now();j.requestDigest=digest(body);

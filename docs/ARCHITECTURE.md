@@ -64,4 +64,8 @@ tests/                      路由、校验与模拟宿主生命周期
 
 
 ### 可选 AI 关键帧子链路（同一 Agent）
-`businesses/keyframe/planner.js` 在保存后的已通过质量规则的原分镜上编译静态画面及图片引用用途，计算独立摘要；`service.js` 独立存储方案、费用确认、账号绑定、批次提交、幂等防重复、异步状态和取件；`providers/seedream` 仅负责已核对的 MetaOntic 图片接口及安全取件；`image-file.js` 保留内容寻址原图；`platform/keyframe-tools.js` 适配当前 DSH Agent 的问答与真实图片附件。规则 `keyframe-design.md` 按需加载，无新 Agent。图片任务、真实用户参考和视频项目相互隔离，不自动将图片写回分镜或 Seedance 请求。原免费参考构图板和普通视频流程保持独立。
+`businesses/keyframe/planner.js` 在保存后的已通过质量规则的原分镜上编译静态画面及图片引用用途，计算独立摘要；`service.js` 独立存储方案、费用确认、账号绑定、批次提交、幂等防重复、异步状态和取件；`providers/seedream` 仅负责已核对的 MetaOntic 图片接口及安全取件；`image-file.js` 保留内容寻址原图；`platform/keyframe-tools.js` 适配当前 DSH Agent 的问答与真实图片附件。规则 `keyframe-design.md` 按需加载，无新 Agent。图片任务、真实用户参考和视频项目相互隔离，不将图片写回原分镜；经版本冻结及真实用户确认可创建独立视频参考方案。原免费参考构图板和普通视频流程保持独立。
+
+
+### 关键帧版本驱动视频
+`businesses/keyframe/service.js` 创建单帧版本草案，沿用异步任务、费用授权及原图存储。`workflow.js` 冻结同源每镜唯一资产选择，使用同一 DSH 视觉模型实际接收图像的宿主凭据与四维报告；无可靠视觉证据仅保留人工确认路径。确认后复制原 spec 并添加独立的 keyframeBinding 合同、构造新内容摘要及未审核视频草案。`binding.js` 校验源摘要、参考能力、资产和图像尺寸，从原图存储读出不可变内容，编译实际生成图参考编号及连接指令；`video/spec.js` 在原真实参考之后发送生成图，`video/service.js` 仍执行原审批后取图与实际提交。没有新增视觉 Agent 或模型供应商，不自动调用付费生成。

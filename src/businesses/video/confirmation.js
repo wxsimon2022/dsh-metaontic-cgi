@@ -22,6 +22,7 @@ export function reviewQuestion(project){
   if(products.some(p=>!p.referenceBound||!p.sourceDeclared))lines.push('未绑定实物的商品为 AI 示意。');
   else if(products.some(p=>p.referenceScopes?.includes('product_interior')&&!p.referenceScopes.some(s=>s==='product_exterior'||s==='product_full')))lines.push('部分整品外观没有实物参考。');
   if(fidelity?.locations?.some(l=>l.basis==='creative_design'))lines.push('部分场景为创意示意。');
+  if(spec.keyframeBinding)lines.push('已选择 '+spec.keyframeBinding.frames.length+' 张 AI 设计图作全参考（非实物照片）。');
   lines.push('确认上方方案？本次不扣费。');
   return {id:'cgi_review',header:'确认方案',question:lines.join('\n'),approveLabel:'确认方案',rejectLabel:'修改方案'};
 }
@@ -34,6 +35,7 @@ export function costQuestion(project,body,index,attachmentCount){
     specs(body.duration,body.ratio,body.resolution,body.generate_audio),
     channel+' · '+model,
   ];
+  if(project.spec.keyframeBinding)lines.push('发送 '+project.spec.keyframeBinding.frames.length+' 张已确认 AI 关键帧至'+channel+'。');
   if(attachmentCount)lines.push('本段将发送 '+attachmentCount+' 张用户图片至'+channel+'。');
   lines.push('暂无可靠报价，按渠道实际用量收费。');
   return {id:'cgi_cost',header:'确认付费',question:lines.join('\n'),approveLabel:'付费生成',rejectLabel:'暂不生成'};
