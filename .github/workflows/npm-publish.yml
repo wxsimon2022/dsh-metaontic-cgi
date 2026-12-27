@@ -30,7 +30,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
-          cache: npm
+          package-manager-cache: false
       - name: Validate tag, lockfile and registry version
         run: |
           node scripts/npm-release.mjs validate "$GITHUB_REF_NAME"
@@ -58,6 +58,9 @@ jobs:
   publish:
     if: github.repository == 'wxsimon2022/dsh-metaontic-cgi' && github.ref_type == 'tag' && github.event.created == true && github.event.deleted == false
     needs: verify
+    permissions:
+      contents: read
+      id-token: write # OIDC, publish job only
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Configure this environment to permit only protected release tags.
@@ -70,31 +73,54 @@ jobs:
       - name: Set up npm registry
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: '22'
+          node-version: '24'
           registry-url: 'https://registry.npmjs.org/'
           package-manager-cache: false
+      - name: Verify npm CLI supports trusted publishing
+        run: node scripts/npm-release.mjs runtime "$(npm --version)"
+      - name: Select explicit publishing authentication
+        id: auth
+        env:
+          AUTH_REQUEST: ${{ vars.NPM_PUBLISH_AUTH }}
+        run: |
+          mode=$(node scripts/npm-release.mjs auth "$AUTH_REQUEST")
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
       - name: Download tested package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: npm-release
           path: ${{ runner.temp }}/npm-release/
       - name: Verify artifact integrity and registry version again
+        env:
+          PUBLISH_AUTH: ${{ steps.auth.outputs.mode }}
         run: |
           cd "$RUNNER_TEMP/npm-release"
           sha256sum --check SHA256SUMS
           cd "$GITHUB_WORKSPACE"
           node scripts/npm-release.mjs pack "$GITHUB_REF_NAME" "$RUNNER_TEMP/npm-release/pack.json"
-          node scripts/npm-release.mjs registry "$GITHUB_REF_NAME"
-      - name: Publish tested tarball
+          node scripts/npm-release.mjs registry-auth "$GITHUB_REF_NAME" "$PUBLISH_AUTH"
+      - name: Publish using npm Trusted Publishing
+        if: steps.auth.outputs.mode == 'oidc'
+        # No npm secret is provided or used for the normal path.
+        env:
+          NODE_AUTH_TOKEN: ''
+        run: |
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "::error::GitHub OIDC is unavailable. Check publish job id-token permission."
+            exit 1
+          fi
+          npm publish "$RUNNER_TEMP/npm-release/dsh-metaontic-cgi-${GITHUB_REF_NAME#v}.tgz" --ignore-scripts --access public --tag latest --registry https://registry.npmjs.org/
+      - name: Bootstrap a never-published package using npm token
+        if: steps.auth.outputs.mode == 'bootstrap'
         # Only this step receives the package-scoped token. No build or
         # lifecycle scripts run in this credential-bearing step.
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::error::Configure NPM_TOKEN in GitHub Actions secrets before publishing."
+            echo "::error::First publication only: configure NPM_TOKEN for explicit bootstrap mode."
             exit 1
           fi
-          npm publish "$RUNNER_TEMP/npm-release/dsh-metaontic-cgi-${GITHUB_REF_NAME#v}.tgz" --ignore-scripts --access public --tag latest --registry https://registry.npmjs.org/
+          env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL npm publish "$RUNNER_TEMP/npm-release/dsh-metaontic-cgi-${GITHUB_REF_NAME#v}.tgz" --ignore-scripts --access public --tag latest --registry https://registry.npmjs.org/
       - name: Confirm public version and package integrity
         run: node scripts/npm-release.mjs verify "$GITHUB_REF_NAME" "$RUNNER_TEMP/npm-release/pack.json"

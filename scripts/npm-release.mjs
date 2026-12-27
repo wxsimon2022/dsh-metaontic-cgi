@@ -48,6 +48,27 @@ export async function checkRegistry(release,{fetchImpl=fetch}={}){
   if(!response.ok)throw Error('npm registry 查询失败（HTTP '+response.status+'），停止发布');
   return validateRegistryMetadata(release,await response.json());
 }
+// Long-term auth defaults to OIDC. Bootstrap is explicit and permitted only
+// when the public registry has no package yet. No credential fallback.
+export function publishAuthMode(value=''){
+  if(value===''||value==='oidc')return 'oidc';
+  if(value==='bootstrap')return 'bootstrap';
+  throw Error('NPM_PUBLISH_AUTH 只允许 oidc（默认）或 bootstrap（仅首次发包）');
+}
+export function validatePublishRuntime(nodeVersion,npmVersion){
+  const clean=String(nodeVersion).replace(/^v/,'');
+  if(compare(clean,'22.14.0')<0||compare(npmVersion,'11.5.1')<0)throw Error('可信发布要求 Node >=22.14.0 与 npm >=11.5.1');
+  return true;
+}
+export function validateAuthRegistry(mode,registryResult){
+  mode=publishAuthMode(mode);
+  const first=registryResult?.firstPublishCandidate===true;
+  const existing=Number.isSafeInteger(registryResult?.publishedVersions)&&registryResult.publishedVersions>=1;
+  if(!first&&!existing)throw Error('无法确认 npm 包是否已存在，停止发布');
+  if(mode==='bootstrap'&&!first)throw Error('该 npm 包已存在，bootstrap 禁止；请配置 Trusted Publisher 后使用默认 OIDC');
+  if(mode==='oidc'&&first)throw Error('npm 尚无公开包，不能配置 Trusted Publisher；先进行一次明确授权的首次发布，再配置 OIDC');
+  return mode;
+}
 const requiredPaths=['package.json','dist/index.js','dist/client.js','dist/settings/schema.js','dist/prompts/system-prompt.md','dist/presets/cgi-director.js','cordis.patch.yml','icon.svg','presets/icons/cgi-director.svg','locale/zh.json','README.md','plugin-detail.md','docs/RELEASE.md','THIRD_PARTY_NOTICES.md'];
 const allowedRoot=/^(?:package\.json|README\.md|THIRD_PARTY_NOTICES\.md|plugin-detail\.md|icon\.svg|cordis\.patch\.yml|dist\/[^\r\n]+|docs\/[^\r\n]+|locale\/[^\r\n]+|presets\/icons\/[^\r\n]+)$/;
 const unsafePath=/(?:^|\/)(?:node_modules|\.git|\.github|\.env(?:\..*)?|\.npmrc|credentials(?:\..*)?|secrets?(?:\..*)?|tasks?|outputs?)(?:\/|$)|\.(?:pem|key|p12|pfx|log|tgz)$/i;
@@ -70,11 +91,14 @@ export async function verifyPublished(release,expectedIntegrity,{fetchImpl=fetch
 }
 async function readJson(path){return JSON.parse(await readFile(path,'utf8'));}
 async function main([command,tag,manifest]){
+  if(command==='auth'){console.log(publishAuthMode(tag));return;}
+  if(command==='runtime'){validatePublishRuntime(process.version,tag);console.log('Node/npm 可信发布版本检查通过');return;}
   const pkg=await readJson(new URL('../package.json',import.meta.url));
   if(command==='next'){console.log(nextVersion(pkg.version));return;}
   const lock=await readJson(new URL('../package-lock.json',import.meta.url)),release=validateRelease(tag,pkg,lock);
   if(command==='validate')console.log('标签与包版本匹配：'+tag);
   else if(command==='registry'){await checkRegistry(release);console.log('npm 版本检查通过：'+release.version);}
+  else if(command==='registry-auth'){const mode=publishAuthMode(manifest);validateAuthRegistry(mode,await checkRegistry(release));console.log('发布认证模式与 registry 状态匹配：'+mode);}
   else if(command==='pack'){const checked=validatePack(release,await readJson(manifest));console.log('打包文件检查通过：'+checked.files+' files');}
   else if(command==='verify'){
     const checked=validatePack(release,await readJson(manifest));
@@ -83,6 +107,6 @@ async function main([command,tag,manifest]){
       if(attempt<4)await new Promise(r=>setTimeout(r,3000));
     }
     throw Error('公布的 npm 版本暂未查到；可能已经发布，请先核对 npm，不要重复推标签');
-  }else throw Error('未知命令，支持 next / validate / registry / pack / verify');
+  }else throw Error('未知命令，支持 next / validate / registry / registry-auth / auth / runtime / pack / verify');
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))main(process.argv.slice(2)).catch(e=>{console.error(e.message);process.exitCode=1;});

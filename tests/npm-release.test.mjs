@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {nextVersion,validateRelease,validateRegistryMetadata,checkRegistry,validatePack,verifyPublished} from '../scripts/npm-release.mjs';
+import {nextVersion,validateRelease,validateRegistryMetadata,checkRegistry,validatePack,verifyPublished,publishAuthMode,validatePublishRuntime,validateAuthRegistry} from '../scripts/npm-release.mjs';
 const pkg=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
 const lock=JSON.parse(await readFile(new URL('../package-lock.json',import.meta.url),'utf8'));
 const release=validateRelease('v'+pkg.version,pkg,lock);
@@ -39,4 +39,20 @@ test('检查实际打包清单与发布后的完整性',async()=>{
  assert.equal(await verifyPublished(release,item.integrity,{fetchImpl:async()=>response}),true);
  assert.equal(await verifyPublished(release,item.integrity,{fetchImpl:async()=>({status:404})}),false);
  await assert.rejects(verifyPublished(release,'sha512-BBBB',{fetchImpl:async()=>response}),/不一致/);
+});
+
+test('默认无Token的 OIDC，bootstrap 必须显式开启且仅允许首次发包',()=>{
+ assert.equal(publishAuthMode(),'oidc');assert.equal(publishAuthMode('oidc'),'oidc');
+ assert.equal(publishAuthMode('bootstrap'),'bootstrap');assert.throws(()=>publishAuthMode('token'));
+ assert.equal(validateAuthRegistry('oidc',{publishedVersions:1}),'oidc');
+ assert.equal(validateAuthRegistry('bootstrap',{firstPublishCandidate:true}),'bootstrap');
+ assert.throws(()=>validateAuthRegistry('bootstrap',{publishedVersions:1}),/已存在/);
+ assert.throws(()=>validateAuthRegistry('oidc',{firstPublishCandidate:true}),/首次发布/);
+ assert.throws(()=>validateAuthRegistry('oidc',{}),/无法确认/);
+});
+test('OIDC 只在当前 Node/npm 支持版本下运行',()=>{
+ assert.equal(validatePublishRuntime('v24.24.0','11.21.3'),true);
+ assert.equal(validatePublishRuntime('22.14.0','11.5.1'),true);
+ assert.throws(()=>validatePublishRuntime('22.12.0','11.5.1'),/可信发布要求/);
+ assert.throws(()=>validatePublishRuntime('24.0.0','10.9.0'),/可信发布要求/);
 });
