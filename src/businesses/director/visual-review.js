@@ -16,7 +16,7 @@ const guidance={
   action:'明确主动作、前后状态和合理物理过程，减少同一镜头的复杂同时动作。',
   continuity:'核对相邻主体、位置、光色及入镜/出镜状态；联合修改相关镜头或重排。',
   artifacts:'降低不必要的复杂动作和视觉特效；核对参考与物理限制，不能凭一次偶发失真认定模型必然失败。',
-  story:'重新判断核心表达、商品出现时点、可见证据及最后主视觉；存在结构问题则完整重新规划。',
+  story:'对照用户原始传播意图重新判断核心表达、商品出现时点、可见证据及最后主视觉；商品介绍不能只呈现切开/轮转动作或无关风景；存在结构问题则完整重新规划。',
 };
 const statuses=['issue','uncertain','no_issue_seen'];
 const allowed=(value,fields)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).every(k=>fields.includes(k));

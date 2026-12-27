@@ -8,7 +8,7 @@ export const cleanEvidenceText=text=>String(text??'').replace(/\s+/gu,' ').trim(
 const appearance=new Set(['exterior','interior','material']);
 
 export function assessProductKnowledge(story,brief,researchEvidence,add){
-  const relevant=['commercial','product','food','agriculture'].includes(brief.request.scene)||story.editorial?.intent==='commercial'||brief.request.productFidelity==='reference_required';
+  const relevant=['commercial','product','food','agriculture'].includes(brief.request.scene)||['commercial','informational'].includes(story.editorial?.intent)||brief.request.productFidelity==='reference_required';
   if(!relevant)return null;
   const visible=new Set(story.shots.flatMap(s=>s.subjectIds));
   const products=story.visualBible.subjects.filter(s=>s.kind==='product'&&visible.has(s.id));
