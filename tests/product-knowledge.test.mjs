@@ -81,6 +81,17 @@ test('具体商品不准用通用常识伪装事实；名称不证明外观；�
   assert.ok(compile(src).issues.some(i=>i.code==='PRODUCT_SPECIFIC_GUESS'));
   p.knowledge.facts=[{aspect:'exterior',basis:'user',statement:'未知外观',evidence:src.creative.request.subject}];
   assert.ok(compile(src).issues.some(i=>i.code==='PRODUCT_USER_FACT_UNSUPPORTED'));
+  const repeated=structuredClone(src);
+  const name=repeated.creative.request.subject;
+  repeated.creative.request.facts=[name];
+  repeated.storyboard.visualBible.subjects[0].knowledge.facts=[
+    {aspect:'identity',basis:'user',statement:'商品名称',evidence:name},
+    {aspect:'origin',basis:'user',statement:'名称中的地名即产地',evidence:name}
+  ];
+  const errors=compile(repeated).issues.filter(i=>i.code==='PRODUCT_USER_FACT_UNSUPPORTED');
+  assert.equal(errors.length,1);
+  assert.match(errors[0].message,/facts\[1\].*origin/);
+  assert.match(errors[0].recommendation,/identity.*unknowns/);
   p.knowledge={identityKind:'specific',status:'illustrative',facts:[],unknowns:['整品照片未知']};
   assert.ok(compile(src).issues.some(i=>i.code==='PRODUCT_ILLUSTRATION_NOT_CONFIRMED'));
   src.creative.request.productFidelity='creative_allowed';assert.equal(compile(src).readyForReview,true);
