@@ -4,6 +4,7 @@ import {createVideoService} from '../businesses/video/service.js';
 import {planDurations} from '../businesses/video/planning.js';
 import {directorPrepareSchema,shotRevisionSchema,shotsRevisionSchema} from '../businesses/director/storyboard-schema.js';
 import {FEEDBACK_GUIDANCE} from '../businesses/director/result-feedback.js';
+import {presentPlan,splitPromptVisibility,promptVisibilitySchema} from './plan-presentation.js';
 
 const str={type:'string'},int={type:'integer'},bool={type:'boolean'};
 const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
@@ -42,9 +43,14 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
     download:dependencies.download,
     pause:dependencies.pause,
   });
+  const explicitlyInspectable=new Set(['film_video_revise_shot','film_video_revise_shots','film_video_projects']);
   const tool=(name,description,parameters,handler,timeoutMs=90000)=>({
-    name,description,parameters,timeoutMs,
-    async execute(args,exec){guard(exec,ctx);return handler(args??{},exec);}
+    name,description,parameters:explicitlyInspectable.has(name)?promptVisibilitySchema(parameters):parameters,timeoutMs,
+    async execute(args,exec){
+      guard(exec,ctx);
+      const {source,includePrompts}=explicitlyInspectable.has(name)?splitPromptVisibility(args):{source:args??{},includePrompts:false};
+      return presentPlan(await handler(source,exec),includePrompts);
+    }
   });
   const owner=sessionOwner;
   return [
@@ -54,17 +60,17 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
       if(!a.creative||!a.storyboard)throw Error('新方案需要导演简报及专业分镜，请先调用 film_director_compile');
       return service.prepare(a,owner(e));
     }),
-    tool('film_video_revise_shot','仅局部修改当前会话既有专业分镜中的一个镜头，不改时长、人物身份、真实素材或原始台词。先 action=preview 返回编译预览与受影响生成段，再 action=prepare 加相同 previewDigest 保存新草案。旧任务不变，不自动复用片段、不重拍、不提交或收费。',shotRevisionSchema,(a,e)=>service.reviseShot(a,owner(e))),
-    tool('film_video_revise_shots','一次联合修改当前会话已有方案的1–12个指定镜头，可同步调整相邻状态与转场。使用 edits（shotId、changes），先 preview 返回新质量报告与受影响段，再以相同 edits 和 previewDigest prepare 新草案。不改变时长、身份、素材、原话，不创建中间草案，不提交或收费。',shotsRevisionSchema,(a,e)=>service.reviseShots(a,owner(e))),
+    tool('film_video_revise_shot','仅局部修改当前会话既有专业分镜中的一个镜头，不改时长、人物身份、真实素材或原始台词。先 action=preview 返回编译预览与受影响生成段，再 action=prepare 加相同 previewDigest 保存新草案。旧任务不变，不自动复用片段、不重拍、不提交或收费。默认省略完整执行提示词，仅用户主动要求查看时传 includePrompts=true。',shotRevisionSchema,(a,e)=>service.reviseShot(a,owner(e))),
+    tool('film_video_revise_shots','一次联合修改当前会话已有方案的1–12个指定镜头，可同步调整相邻状态与转场。使用 edits（shotId、changes），先 preview 返回新质量报告与受影响段，再以相同 edits 和 previewDigest prepare 新草案。不改变时长、身份、素材、原话，不创建中间草案，不提交或收费。默认省略完整执行提示词，仅用户主动要求查看时传 includePrompts=true。',shotsRevisionSchema,(a,e)=>service.reviseShots(a,owner(e))),
     tool('film_video_result_feedback','只读将用户明确描述的已成功生成段反馈按本段时间映射到计划镜头。仅传用户确实提供的观察；没有时间则使用整段区间，不能虚构观察。本工具不读取视频或音频、不自动审片、不保存、不提交。',object({...idFields,
       observations:{type:'array',minItems:1,maxItems:20,items:object({startMs:int,endMs:int,category:{type:'string',enum:Object.keys(FEEDBACK_GUIDANCE)},description:str},['startMs','endMs','category','description'])}},['projectId','segmentId','observations']),(a,e)=>service.resultFeedback(a,owner(e))),
     tool('film_video_retake','仅在用户明确要求保持原方案再拍一次时，为当前会话已确认终态的单段项目创建或取回独立下一版草案。原镜头、规格、提示词全部保留；不复制旧审批、结果或费用授权，不提交、不计费。修改内容应使用改稿或重新编译，而不是同方案重拍。',object({projectId:str},['projectId']),(a,e)=>service.retake(a,owner(e))),
-    tool('film_video_review','展示完整保存方案后通过宿主弹窗审核。只有真实用户答复允许后才标记已审核，不接受 approved 参数，不会生成。',object({projectId:str},['projectId']),(a,e)=>service.review(a.projectId,owner(e),e),300000),
+    tool('film_video_review','展示完整面向用户的保存方案（规格、镜头、台词、素材用途）后通过宿主弹窗审核，无需重复展示完整执行提示词。只有真实用户答复允许后才标记已审核，不接受 approved 参数，不会生成。',object({projectId:str},['projectId']),(a,e)=>service.review(a.projectId,owner(e),e),300000),
     tool('film_video_submit','仅使用已审核项目ID和生成段ID，宿主弹窗取得本段付费授权后提交真实 Seedance 任务。立即返回任务记录，不自动重试。',object(idFields,['projectId','segmentId']),(a,e)=>service.submit(a.projectId,a.segmentId,owner(e),e),360000),
     tool('film_video_status','查询原任务状态；waitSeconds=0单次查询，最大180秒等待。超时保留任务；不会重复提交或新增生成费用。',object({...idFields,waitSeconds:{type:'integer',minimum:0,maximum:180}},['projectId','segmentId']),(a,e)=>service.status(a.projectId,a.segmentId,owner(e),e,{waitSeconds:a.waitSeconds??0}),300000),
     tool('film_video_download','仅下载原任务真实成功的 MP4 到固定项目目录，自动读取本地容器元数据核对时长、画幅、分辨率、音轨；无法读取或不符时保留原文件并标记，不评估实际画面、不自动重拍。已取件复用本地文件。多段不会自动合并。',object(idFields,['projectId','segmentId']),(a,e)=>service.downloadResult(a.projectId,a.segmentId,owner(e),e),240000),
     tool('film_video_inspect','只读重新核对已取件的当前会话 MP4 元数据与冻结规格，不访问网络、不解码或审美评价、不修改或生成文件。返回 match/mismatch/inconclusive 及具体项目。',object(idFields,['projectId','segmentId']),(a,e)=>service.inspectResult(a.projectId,a.segmentId,owner(e))),
-    tool('film_video_projects','读取当前会话真实项目（list 或 read），不调用供应商、不计费。',object({action:{type:'string',enum:['list','read']},projectId:str},['action']),(a,e)=>a.action==='list'?service.list(owner(e)):a.action==='read'?service.read(a.projectId,owner(e)):(()=>{throw Error('不支持该动作')})()),
+    tool('film_video_projects','读取当前会话真实项目（list 或 read），默认不返回完整执行提示词；仅用户明确要求查看时 read 并传 includePrompts=true。仅查看，不调用供应商、不计费。',object({action:{type:'string',enum:['list','read']},projectId:str},['action']),(a,e)=>a.action==='list'?service.list(owner(e)):a.action==='read'?service.read(a.projectId,owner(e)):(()=>{throw Error('不支持该动作')})()),
     tool('film_video_reconcile','仅为提交结果不明且无任务ID的生成段关联用户在渠道后台核实的原任务ID。先查询并真实确认，不重新提交。',object({...idFields,taskId:str},['projectId','segmentId','taskId']),(a,e)=>service.bindExisting(a.projectId,a.segmentId,a.taskId,owner(e),e),360000)
   ];
 }

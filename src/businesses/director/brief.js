@@ -131,8 +131,8 @@ export function normalizeCreative(input,route,spec){
   return {request:brief.request,treatment:normalizeTreatment(input.treatment),decision:brief.decision,sources:brief.sources};
 }
 
-// Display a bounded, non-secret review summary. Full shot list, prompts, original
-// dialogue and source materials are still presented by the agent before review.
+// Display a bounded, non-secret review summary. The agent presents shot design,
+// original dialogue and reference uses before review; raw prompts are opt-in.
 export function creativeReviewSummary(creative){
   if(!creative)return '';
   const {request,decision,sources,treatment}=creative;
