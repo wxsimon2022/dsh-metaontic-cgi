@@ -122,10 +122,24 @@ test('已成功段用户反馈映射计划镜头，不读媒体、不改记录�
 test('旧版已保存方案按原冻结摘要保留，可读取而不被新门禁重新编译',async t=>{
   const tmp=await mkdtemp(join(tmpdir(),'film-legacy-quality-'));t.after(()=>rm(tmp,{recursive:true,force:true}));
   const store=createStore(tmp),compiled=compile(lambStory());
-  const spec=structuredClone(compiled.spec);delete spec.quality;delete spec.storyboard.editorial;spec.storyboard.shots.forEach(s=>delete s.beat);spec.compilerVersion='seedance-storyboard-v1';
+  const spec=structuredClone(compiled.spec);spec.resolution='720p';spec.creative.decision.resolution='720p';delete spec.quality;delete spec.storyboard.editorial;spec.storyboard.shots.forEach(s=>delete s.beat);spec.compilerVersion='seedance-storyboard-v1';
   const fingerprint=productionDigest(spec,cfg.route),id=hash(owner+':'+fingerprint);
   await store.write({schemaVersion:1,id,owner,binding:cfg.binding,route:cfg.route,digest:fingerprint,spec,review:{digest:fingerprint},jobs:{seg1:{state:'draft',taskId:null}},createdAt:'2026-01-01',updatedAt:'2026-01-01'});
   const service=createVideoService({store,configSource:()=>cfg,ask:async()=>({approved:false})});
-  const result=await service.read(id,owner);assert.equal(result.compilerVersion,'seedance-storyboard-v1');assert.equal(result.status,'reviewed');assert.equal(result.quality,undefined);
+  const result=await service.read(id,owner);assert.equal(result.compilerVersion,'seedance-storyboard-v1');assert.equal(result.status,'reviewed');assert.equal(result.resolution,'720p');assert.equal(result.quality,undefined);
   const denied=await service.submit(id,'seg1',owner,exec);assert.match(denied.reason,/未获得本段费用授权/);
+});
+
+test('历史默认720p项目依旧可读/提交原规格；局部改稿不得静默降为480p',async t=>{
+  const tmp=await mkdtemp(join(tmpdir(),'film-legacy-resolution-'));t.after(()=>rm(tmp,{recursive:true,force:true}));
+  const store=createStore(tmp),old=compile(lambStory()).spec;
+  const spec=structuredClone(old);spec.resolution='720p';spec.creative.decision.resolution='720p';
+  assert.equal(spec.creative.sources.resolution,'director_proposed');
+  const fingerprint=productionDigest(spec,cfg.route),id=hash(owner+':'+fingerprint);
+  await store.write({schemaVersion:1,id,owner,binding:cfg.binding,route:cfg.route,digest:fingerprint,spec,review:{digest:fingerprint},jobs:{seg1:{state:'draft',taskId:null}},createdAt:'2026-01-01',updatedAt:'2026-01-01'});
+  const submitted=[];
+  const service=createVideoService({store,configSource:()=>cfg,ask:async()=>({approved:true}),clientFactory:()=>({submit:async body=>{submitted.push(body);return {taskId:'synthetic-old-task'};}})});
+  assert.equal((await service.read(id,owner)).resolution,'720p');
+  await assert.rejects(service.reviseShot({action:'preview',projectId:id,shotId:'s2',changes:{action:'厨师小心将羊排放在砧板上'}},owner),/默认清晰度已变化/);
+  await service.submit(id,'seg1',owner,exec);assert.equal(submitted.length,1);assert.equal(submitted[0].resolution,'720p');
 });

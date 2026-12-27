@@ -28,19 +28,19 @@ const makeSpec=(r=request(),t=treatment(),config=cfg())=>{
   };
 };
 
-test('一句创意即可推荐单次约15秒、720p，按发布用途自动画幅，明确推荐非用户授权',()=>{
+test('一句创意即可推荐单次约15秒、480p，按发布用途自动画幅，明确推荐非用户授权',()=>{
   const b=recommendBrief(request(),cfg().route);
-  assert.deepEqual(b.decision,{durationSeconds:15,ratio:'16:9',resolution:'720p',generateAudio:true});
+  assert.deepEqual(b.decision,{durationSeconds:15,ratio:'16:9',resolution:'480p',generateAudio:true});
   assert.equal(b.plannedRequestCount,1);assert.equal(b.blockers.length,0);
   assert.ok(Object.values(b.sources).every(x=>x==='director_proposed'));
   assert.equal(recommendBrief(request({platform:'short_feed'}),cfg().route).decision.ratio,'9:16');
   assert.equal(recommendBrief(request(),cfg({maxSeconds:10}).route).decision.durationSeconds,10);
 });
 test('用户明确规格优先，不被推断默认覆盖，保留事实、禁项及原话',()=>{
-  const original=request({durationSeconds:12,ratio:'16:9',resolution:'480p',generateAudio:false,platform:'short_feed',
+  const original=request({durationSeconds:12,ratio:'16:9',resolution:'720p',generateAudio:false,platform:'short_feed',
     facts:['用户明确产地是民勤'],constraints:['不能虚构认证'],style:'真实摄影',audience:'本地消费者'});
   const b=recommendBrief(original,cfg().route);
-  assert.deepEqual(b.decision,{durationSeconds:12,ratio:'16:9',resolution:'480p',generateAudio:false});
+  assert.deepEqual(b.decision,{durationSeconds:12,ratio:'16:9',resolution:'720p',generateAudio:false});
   assert.ok(Object.values(b.sources).every(x=>x==='user_stated'));assert.equal(b.request.facts[0],original.facts[0]);
   assert.deepEqual(b.request.constraints,original.constraints);
 });
@@ -57,7 +57,7 @@ test('长片依实际能力拆段；配置未知只返回草案推荐，不虚�
   const a=recommendBrief(request({durationSeconds:30}),cfg().route);
   assert.equal(a.plannedRequestCount,2);assert.match(a.warnings.join(''),/不支持自动合成/);
   const b=recommendBrief(request(),null);
-  assert.equal(b.modelFamily,'unknown');assert.equal(b.plannedRequestCount,null);assert.match(b.warnings.join(''),/草案/);
+  assert.equal(b.modelFamily,'unknown');assert.equal(b.decision.resolution,'480p');assert.equal(b.plannedRequestCount,null);assert.match(b.warnings.join(''),/草案/);
 });
 test('原始台词粗略时长提示和静音冲突，保留说话人及顺序',()=>{
   const dialogue=[{speaker:'甲',line:'这款瓜来自民勤。'},{speaker:'乙',line:'我们一起去看看吧！'}];
