@@ -19,7 +19,7 @@
 - cordis.patch.yml 声明插件实例、唯一导演预设及宿主原生工具。浏览器入口使用 DSH ModuleLoader；运行时不依赖开发机 node_modules。
 - schema 依赖及客户端用 esbuild 打包；Markdown 提示词资源、locale、图标随包交付。不得把路径写死到开发机。
 - 不得包括 .git、.env、npm token、私钥、用户配置、任务记录、真实生成结果、测试数据、临时日志、node_modules 或旧的 dist 成品。源码仓库也不提交 dist/tgz。
-- 成品包含 package.json、dist、cordis.patch.yml、locale、presets/icons、icon.svg、README、docs、第三方声明。
+- 成品包含 package.json、dist、cordis.patch.yml、locale、presets/icons、icon.svg、README、plugin-detail.md、docs、第三方声明。
 - npm 标准文件名 dsh-metaontic-film-<version>.tgz；若另行提供 DSH 本地安装包，使用同一经过验收的 tgz。
 
 ## 3. 构建与验收

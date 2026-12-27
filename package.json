@@ -1,6 +1,6 @@
 {
   "name": "dsh-metaontic-film",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "面向 DeepSeek Harness（DSH）的 Seedance AI 影视导演插件：单 Agent 专业镜头语言、剧本分镜、文生视频、图生视频与审核式视频制作。",
   "license": "UNLICENSED",
   "type": "module",
@@ -22,6 +22,7 @@
     "presets/icons",
     "icon.svg",
     "README.md",
+    "plugin-detail.md",
     "docs",
     "THIRD_PARTY_NOTICES.md"
   ],

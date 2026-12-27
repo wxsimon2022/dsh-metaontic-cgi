@@ -1,1 +1,7 @@
-{"meta":{"title":"MetaOntic Film","description":"面向 Seedance 的单 Agent 专业视频创作插件"}}
+{
+  "meta": {
+    "title": "MetaOntic Film",
+    "description": "面向 Seedance 的单 Agent 专业视频创作插件",
+    "detail": "plugin-detail.md"
+  }
+}
