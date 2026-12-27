@@ -172,3 +172,45 @@ test('局部改稿只修改指定镜头与受影响生成段；新旧项目独�
   assert.throws(()=>reviseShotSource(initial.spec,'s2',{camera:{movement:'orbit'}}),/路径/);
   assert.throws(()=>reviseShotSource(initial.spec,'s2',{camera:{movement:'track'}}),/没有改变/);
 });
+test('正常对话默认省略完整执行提示词；主动查看不改变冻结摘要或实际请求',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'film-prompt-visibility-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const questions=[],posts=[];
+  const ctx={get(name){
+    if(name==='userQuestions')return {ask:async({questions:q})=>{questions.push(q[0]);return {answers:[{id:q[0].id,selected:[q[0].options[0].label]}]};}};
+  }};
+  const tools=new Map(makeTools(ctx,{}, {store:createStore(dir),configSource:()=>cfg(),clientFactory:()=>({
+    async submit(body){posts.push(body);return {taskId:'mock-visibility-task'};},
+    async query(id){return {id,state:'succeeded',videoUrl:'https://cdn.example.test/clip.mp4'};}
+  })}).map(tool=>[tool.name,tool]));
+  const invoke=(name,input)=>tools.get(name).execute(input,exec);
+  const s=exampleStory(),preview=invoke('film_director_compile',s);
+  const hidden=result=>{
+    assert.ok(result.segments.every(segment=>!Object.hasOwn(segment,'prompt')));
+    assert.equal(result.compiledPromptsAvailable,true);
+  };
+  hidden(preview);assert.equal(preview.storyboard.shots.length,3);assert.ok(preview.quality.readyForReview);
+  const explicit=invoke('film_director_compile',{...s,includePrompts:true});
+  assert.equal(explicit.previewDigest,preview.previewDigest);
+  assert.equal(explicit.segments[0].prompt,compile(s).spec.plan.segments[0].prompt);
+  assert.throws(()=>invoke('film_director_compile',{...s,includePrompts:'true'}),/布尔值/);
+  const saved=await invoke('film_video_prepare',{...s,previewDigest:preview.previewDigest});
+  hidden(saved);assert.equal(saved.digest,preview.previewDigest);
+  const id=saved.projectId;
+  hidden(await invoke('film_video_projects',{action:'read',projectId:id}));
+  const read=await invoke('film_video_projects',{action:'read',projectId:id,includePrompts:true});
+  assert.equal(read.segments[0].prompt,explicit.segments[0].prompt);
+  const change={action:'preview',projectId:id,shotId:'s2',changes:{action:'瓜叶被轻风吹向一侧，露出果皮纹理'}};
+  const revised=await invoke('film_video_revise_shot',change);hidden(revised);
+  const revisedText=await invoke('film_video_revise_shot',{...change,includePrompts:true});assert.equal(revisedText.previewDigest,revised.previewDigest);
+  assert.equal(typeof revisedText.segments[0].prompt,'string');
+  const batch={action:'preview',projectId:id,edits:[{shotId:change.shotId,changes:change.changes},{shotId:'s3',changes:{action:'完整白兰瓜和切开果肉并排呈现'}}]};
+  hidden(await invoke('film_video_revise_shots',batch));
+  hidden(await invoke('film_video_review',{projectId:id}));
+  assert.doesNotMatch(questions[0].question,/编译提示词|执行提示词/);
+  assert.match(questions[0].question,/镜头设计/);assert.equal(posts.length,0);
+  await invoke('film_video_submit',{projectId:id,segmentId:'seg1'});
+  assert.equal(posts.length,1);assert.equal(posts[0].content[0].text,explicit.segments[0].prompt);
+  assert.equal(posts[0].ratio,'16:9');assert.equal(posts[0].resolution,'480p');
+  await invoke('film_video_status',{projectId:id,segmentId:'seg1'});
+  hidden(await invoke('film_video_retake',{projectId:id}));
+});

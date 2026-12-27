@@ -122,7 +122,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       const p=await get(id,owner);verifyProject(p);
       if(p.review?.digest===p.digest)return viewProject(p,{includePlan:true});
       const summary=p.spec.plan.segments.map(s=>s.id+' '+(s.startMs/1000)+'–'+(s.endMs/1000)+'秒').join('；');
-      const question='审核本次保存的视频方案：'+p.spec.title+(p.take?'（独立重拍第 '+p.take.number+' 版，沿用原方案，原任务保留）':'')+'；'+p.spec.plan.totalDurationMs/1000+'秒，'+p.spec.ratio+'，'+p.spec.resolution+'，'+p.route.model+'；'+summary+creativeReviewSummary(p.spec.creative)+(p.spec.storyboard?'；'+p.spec.storyboard.shots.length+' 个专业镜头，'+p.spec.plan.segments.length+' 个生成段；请核对已展示的视觉档案、镜头衔接及编译提示词':'')+(p.spec.quality?'；创意设计规则通过，'+p.spec.quality.issues.length+' 项编辑建议（非实际成片审核）':'')+'。请核对刚展示的完整剧本、参考素材与执行提示词。本次审核不提交任务、不扣费；制作费用另确认。';
+      const question='审核本次保存的视频方案：'+p.spec.title+(p.take?'（独立重拍第 '+p.take.number+' 版，沿用原方案，原任务保留）':'')+'；'+p.spec.plan.totalDurationMs/1000+'秒，'+p.spec.ratio+'，'+p.spec.resolution+'，'+p.route.model+'；'+summary+creativeReviewSummary(p.spec.creative)+(p.spec.storyboard?'；'+p.spec.storyboard.shots.length+' 个专业镜头，'+p.spec.plan.segments.length+' 个生成段；请核对已展示的画面风格、镜头设计与衔接':'')+(p.spec.quality?'；创意设计规则通过，'+p.spec.quality.issues.length+' 项编辑建议（非实际成片审核）':'')+'。请核对刚展示的创作方案、原始台词（如有）与参考素材用途。本次审核不提交任务、不扣费；制作费用另确认。';
       const result=await ask(exec,{id:'film_review',header:'视频方案审核',question,approveLabel:'方案通过',rejectLabel:'需要修改'});
       if(!result?.approved||exec?.signal?.aborted)return {...viewProject(p),feedback:result?.feedback??null,reason:'未获得方案审核通过'};
       verifyProject(p);p.review={digest:p.digest,at:now()};await save(p);
