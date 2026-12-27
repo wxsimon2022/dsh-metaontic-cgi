@@ -2,6 +2,7 @@ import {resolveConfig} from '../providers/seedance/config.js';
 import {createStore,sessionOwner} from '../businesses/video/store.js';
 import {createVideoService} from '../businesses/video/service.js';
 import {planDurations} from '../businesses/video/planning.js';
+import {creativeSchema} from '../businesses/director/schema.js';
 
 const str={type:'string'},int={type:'integer'},bool={type:'boolean'};
 const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
@@ -53,7 +54,7 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
   return [
     tool('film_video_config','只读查看本插件当前 Seedance 渠道、模型和制作能力。绝不返回密钥或发送请求。',object({},[]),()=>service.config()),
     tool('film_video_plan','只读计算目标时长的合法生成段，尽量减少请求数并优先匹配用户给定的切点；不生成、不计费。',object({durationSeconds:{type:'integer',minimum:4,maximum:300},preferredCutsSeconds:{type:'array',items:{type:'integer'}}},['durationSeconds']),(a)=>planDurations(a.durationSeconds,{...configSource().route,preferredCutsSeconds:a.preferredCutsSeconds??[]})),
-    tool('film_video_prepare','保存当前会话的完整制作计划。用户必须明确时长、画幅、分辨率及原生音频；镜头与生成段分开。不会生成或扣费。',object({title:str,ratio:{type:'string',enum:['16:9','9:16']},resolution:{type:'string',enum:['480p','720p']},generateAudio:bool,plan},['title','ratio','resolution','generateAudio','plan']),(a,e)=>service.prepare(a,owner(e))),
+    tool('film_video_prepare','保存当前会话的完整制作计划。新创作必须携带 creative（导演简报原始 request 和六项 treatment），规格与简报一致。推荐的规格在方案审核集中确认；此前仅草案。镜头与生成段分开，不生成不扣费。',object({title:str,ratio:{type:'string',enum:['16:9','9:16']},resolution:{type:'string',enum:['480p','720p']},generateAudio:bool,plan,creative:creativeSchema},['title','ratio','resolution','generateAudio','plan','creative']),(a,e)=>{if(!a.creative)throw Error('新方案需要导演简报及创意方案，请先调用 film_director_brief');return service.prepare(a,owner(e));}),
     tool('film_video_review','展示完整保存方案后通过宿主弹窗审核。只有真实用户答复允许后才标记已审核，不接受 approved 参数，不会生成。',object({projectId:str},['projectId']),(a,e)=>service.review(a.projectId,owner(e),e),300000),
     tool('film_video_submit','仅使用已审核项目ID和生成段ID，宿主弹窗取得本段付费授权后提交真实 Seedance 任务。立即返回任务记录，不自动重试。',object(idFields,['projectId','segmentId']),(a,e)=>service.submit(a.projectId,a.segmentId,owner(e),e),360000),
     tool('film_video_status','查询原任务状态；waitSeconds=0单次查询，最大180秒等待。超时保留任务；不会重复提交或新增生成费用。',object({...idFields,waitSeconds:{type:'integer',minimum:0,maximum:180}},['projectId','segmentId']),(a,e)=>service.status(a.projectId,a.segmentId,owner(e),e,{waitSeconds:a.waitSeconds??0}),300000),

@@ -162,7 +162,9 @@ test('DSH 工具入口模拟问答服务取得两个确认，未授权时不能�
   const ctx={get(name){if(name==='approval')return {config:{policy:'ask'}};if(name==='userQuestions')return {ask:async({questions})=>{const q=questions[0];labels.push(q.id);return {answers:[{id:q.id,selected:[q.options[0].label]}]};}};}};
   const ts=createVideoTools(ctx,{},()=>{}, {store,configSource:cfg,clientFactory:()=>({submit:async()=>{posts++;return{taskId:'real-test'};}})});
   const map=new Map(ts.map(x=>[x.name,x]));
-  const v=await map.get('film_video_prepare').execute(spec(),exec);
+  const input=spec();
+  input.creative={request:{scene:'agriculture',subject:'民勤白兰瓜',goal:'产地展示',generateAudio:false},treatment:{coreMessage:'真实瓜田',hook:'航拍',development:'瓜果特写',ending:'产品定格',visualStyle:'自然光',soundDesign:'无原生音频'}};
+  const v=await map.get('film_video_prepare').execute(input,exec);
   await assert.rejects(map.get('film_video_submit').execute({projectId:v.projectId,segmentId:'seg1',approved:true},exec),/审核/);
   assert.equal(posts,0);
   await map.get('film_video_review').execute({projectId:v.projectId},exec);

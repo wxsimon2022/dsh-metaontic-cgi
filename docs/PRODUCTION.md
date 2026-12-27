@@ -1,4 +1,4 @@
-# P1 制作逻辑
+# 制作逻辑（P1 + P2）
 
 ## 生产配置
 配置优先使用 DSH 插件设置页写入的宿主 config，其次读取 DSH 进程环境。默认界面只要求 API 密钥，高级设置支持渠道、模型 ID、系列。设置页使用宿主配置表单的修订号进行原子保存，拒绝只读和冲突；切换渠道必须输入新密钥。保存后每次制作工具读取 volatile 配置的当前值。UI 尚未实机验证，不声称宿主加密存储。
@@ -17,6 +17,14 @@ UI 未保存密钥时仍支持兼容的环境变量和直接宿主配置；显�
 
 当前制作约束仅 16:9 / 9:16，480p / 720p。显式指定原生音频。保守使用纯文本、HTTPS 单首帧或首尾帧；全参考按配置启用但未使用真实渠道验证。未实现上传本地图、视频/音频参考、编辑、延长等；不会假装支持。选择型号不是模型探活，实际 API 密钥权限、余额、分辨率和能力尚需真实验收。
 
+## P2 创作需求到制作方案
+- film_director_brief 为只读、无网络/计费工具，输入同一个 Agent 从对话提取的主体、目标、题材、真实用户事实/硬约束、逐字台词和未决冲突。只传用户已经明确的制作规格；不把推断写成用户决策。
+- 默认推荐单段约15秒（受当前配置上限约束）、720p、按信息流用途9:16否则16:9；原生音频根据内容与配置能力推荐。明确用户选择优先，不支持的规格集中返回 blockers，不静默替换。无法读取合法渠道配置仍允许设计草案，不能提交制作。
+- 返回 request、decision、sources（user_stated / director_proposed）、模型/能力、分段建议和警告。sources 表示 Agent 提取或工具推荐的来源，不是从聊天独立证实的授权。canPrepare 仅说明配置与简报允许保存草案，不代表渠道已探活或用户已审核。
+- film_video_prepare 新方案必需 creative:{request,treatment}，六项 treatment 为核心表达、开场、发展、结尾、视觉风格及声音设计。实际规格按当前 route 重新推荐并校验一致性；source 与 decision 由服务端计算。未决冲突不保存，台词按原文及顺序检查（说话人文本须明确出现在相应台词前；不等同于真实音色/口型审核）。台词时长仅作粗略提示。
+- 方案摘要包含导演核心表达及推荐规格，Agent 先展示完整方案及提示词，再通过 film_video_review 一次确认内容和规格；film_video_submit 仍单独取得本段费用授权。新简报及创意归入生产 digest，改稿不会沿用旧审核。P1 已保存项目继续支持查询、审核和提交，新制作须按 P2 契约。
+- 当前仅生成独立片段，长片无法保证合成；只写剧本/分镜/提示词时不触发视频生成。
+
 ## HTTP 合同
 MetaOntic AI: POST https://ai.bileego.com/doubao/api/v3/contents/generations/tasks；
 GET 同路径加 /{task_id}。火山直连采用官方 ark.cn-beijing.volces.com/api/v3/contents/generations/tasks。
@@ -32,6 +40,7 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 重复准备完全相同的方案复用同一项目。改稿产生新计划和审核，旧项目保留。用户若希望对完全相同规格再次生成新版本，本阶段不支持创建相同计划的独立重拍授权，避免收费重复；后续增加显式 take/version。
 
 ## 工具
+- film_director_brief：只读需求简报、规格推荐及冲突检查
 - film_director_rules / film_director_validate：本地导演知识、时间轴校验
 - film_video_config / film_video_plan：读取配置、计算合法生成段
 - film_video_prepare / film_video_review：保存与真实方案审核
