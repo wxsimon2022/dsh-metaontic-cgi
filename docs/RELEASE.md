@@ -35,14 +35,14 @@ npm pack
 
 ## 4. 版本规范
 - 项目采用三段版本号 major.minor.patch，遵循项目约定：patch 到 100 进位 minor，minor 到 10 进位 major；如 0.1.99 → 0.2.0，0.9.99 → 1.0.0。版本不得倒退或覆盖。
-- 当前开发版 0.1.0；此次增量代码未发版。仅在明确发版时同步更新 package.json、package-lock.json、变更记录、Git tag；版本发布前须核对 npm 现存版本。
+- 主分支变更记录记载 0.1.0 已发布；本次增量代码尚未发布，不修改现有版本号。仅在明确发版时同步更新 package.json、package-lock.json、变更记录、Git tag；版本发布前须核对 npm 现存版本。
 - 不使用 @latest 安装开发测试版本；使用固定版本或同一次构建的 tgz。
 - 同一版本只发布一次；npm 不允许覆盖既有版本。错误应发新版本并说明，不强推历史标签。
 
 ## 5. npm 正式发布（必须单独授权）
-当前 package.json 保持 private: true，避免误发布。实际 npm 发布前：
-1. 确认用户授权、包名归属、公开范围、版本号、项目对外许可和发布账户；确认真实宿主验收以及已知限制。未获授权不得执行 publish，也不得自动改 private。
+保留主分支现有公开包元数据（license: UNLICENSED），普通开发、PR 和构建不触发发布。实际 npm 发布前：
+1. 确认用户授权、包名归属、公开范围、版本号、项目对外许可和发布账户；确认真实宿主验收以及已知限制。未获授权不得执行 publish，也不得自动更改发布状态或许可。
 2. 核验 npm 包名及当前远端版本、登录账户；使用 npm 安全登录/受保护的 CI 凭据，不能把 token 写入 Git、命令文档或聊天。
-3. 仅在批准的发布提交中取消 private，并更新版本与锁文件；再次执行构建、自动测试、pack 和实际安装验证。
+3. 仅在批准的发布提交中按需调整发布状态，并更新版本与锁文件；再次执行构建、自动测试、pack 和实际安装验证。
 4. 使用同一个已验收 tgz 执行 `npm publish ./dsh-metaontic-film-<version>.tgz --access public --registry https://registry.npmjs.org/`。预发行版应显式使用 prerelease tag，不污染正式 dist-tag。
 5. 发布后核对 npm 版本与包完整性；安装固定 npm 版本验证后再打相同版本 Git tag。未经明确授权不生成 GitHub Release、不部署、不自动发布。
