@@ -32,6 +32,10 @@ test('15秒三镜头自动编译一个请求，完整相机/光色/身份档案�
   assert.doesNotMatch(p,/@图片/);
   const body=buildBody(a.spec,'seg1',cfg().route);
   assert.equal(body.content[0].text,p);assert.equal(body.duration,15);assert.equal(body.generate_audio,false);
+  assert.equal(a.spec.resolution,'480p');assert.equal(storyboardPreview(a).resolution,'480p');assert.equal(body.resolution,'480p');
+  const high=compile(exampleStory({resolution:'720p'}));
+  assert.equal(buildBody(high.spec,'seg1',cfg().route).resolution,'720p');
+  assert.equal(high.spec.creative.sources.resolution,'user_stated');
 });
 test('镜头时间、未知角色或场景、缺少摄影设计均拦截',()=>{
   for(const [mutate,pattern] of [

@@ -75,6 +75,8 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     const p=await get(input.projectId,owner);const cfg=verifyProject(p);
     const source=reviseShotSource(p.spec,input.shotId,input.changes);
     const compiled=compileDirectorSource(source,cfg.route);
+    // A changed global default must not silently alter every segment in a local edit.
+    if(compiled.spec.resolution!==p.spec.resolution)throw Error('当前默认清晰度已变化，局部改稿不能同时修改全片规格；请明确保留原清晰度或选择新清晰度，再重新编译完整方案并审核');
     if(input.action==='preview'){
       const affected=p.spec.storyboard.groups.filter(g=>g.shotIds.includes(input.shotId)).map(g=>g.id);
       return {...storyboardPreview(compiled),originalProjectId:p.id,affectedSegmentIds:affected,
