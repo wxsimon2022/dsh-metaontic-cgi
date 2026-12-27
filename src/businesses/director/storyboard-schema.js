@@ -1,0 +1,46 @@
+import {creativeSchema} from './schema.js';
+
+export const SHOT_SIZES=Object.freeze({extreme_wide:'大远景',wide:'远景',full:'全景',medium:'中景',medium_close:'中近景',close:'近景',extreme_close:'特写',macro:'微距'});
+export const ANGLES=Object.freeze({eye_level:'平视',low:'低机位',high:'高机位',overhead:'顶视',ground:'贴地',over_shoulder:'过肩',pov:'主观视角'});
+export const MOVEMENTS=Object.freeze({static:'固定机位',push_in:'推近',pull_out:'拉远',pan:'横摇',tilt:'纵摇',track:'平移',orbit:'环绕',crane:'升降',handheld:'手持',follow:'跟拍',aerial:'航拍'});
+export const TRANSITIONS=Object.freeze({start:'开场',cut:'切镜',match_cut:'匹配剪辑',continuous:'连续运动'});
+const str={type:'string'},int={type:'integer'};
+const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
+const arr=(items,maxItems)=>({type:'array',items,maxItems});
+const enumOf=values=>({type:'string',enum:values});
+export const cameraSchema=object({
+  size:enumOf(Object.keys(SHOT_SIZES)),angle:enumOf(Object.keys(ANGLES)),movement:enumOf(Object.keys(MOVEMENTS)),
+  path:str,composition:str,focus:str,lens:str,
+},['size','angle','movement','path','composition','focus']);
+const style=object({mood:str,palette:str,lighting:str,texture:str},['mood','palette','lighting','texture']);
+const subject=object({
+  id:str,kind:enumOf(['character','product','object','animal']),name:str,appearance:str,lockedDetails:str,
+  basis:enumOf(['user_description','creative_design','reference']),referenceIds:arr(str,9),voice:str,
+},['id','kind','name','appearance','lockedDetails','basis']);
+const location=object({id:str,name:str,description:str,lockedDetails:str},['id','name','description','lockedDetails']);
+const dialogue=object({speakerId:str,line:str,delivery:str},['speakerId','line']);
+export const directorShotSchema=object({
+  id:str,startMs:int,endMs:int,purpose:str,subjectIds:arr(str,12),locationId:str,action:str,camera:cameraSchema,
+  transitionIn:enumOf(Object.keys(TRANSITIONS)),transitionDetail:str,entryState:str,exitState:str,
+  light:str,sound:str,dialogue:arr(dialogue,30),
+},['id','startMs','endMs','purpose','subjectIds','locationId','action','camera','transitionIn','entryState','exitState']);
+const reference=object({id:str,kind:enumOf(['image']),role:enumOf(['first_frame','last_frame','reference_image']),url:str},['id','kind','role','url']);
+const group=object({id:str,shotIds:arr(str,120),referenceIds:arr(str,9),reason:str},['id','shotIds','referenceIds']);
+export const storyboardSchema=object({
+  visualBible:object({style,subjects:arr(subject,12),locations:arr(location,12)},['style','subjects','locations']),
+  shots:arr(directorShotSchema,120),references:arr(reference,9),groups:arr(group,75),
+},['visualBible','shots','references']);
+export const directorSourceSchema=object({title:str,creative:creativeSchema,storyboard:storyboardSchema},['title','creative','storyboard']);
+export const directorPrepareSchema=object({title:str,creative:creativeSchema,storyboard:storyboardSchema,previewDigest:str},['title','creative','storyboard','previewDigest']);
+
+// A localized design revision cannot change chronology, identity, asset binding,
+// or original dialogue. Larger editorial changes require a full source replan.
+export const shotPatchSchema=object({
+  purpose:str,action:str,camera:object({
+    size:enumOf(Object.keys(SHOT_SIZES)),angle:enumOf(Object.keys(ANGLES)),movement:enumOf(Object.keys(MOVEMENTS)),
+    path:str,composition:str,focus:str,lens:str,
+  },[]),light:str,sound:str,entryState:str,exitState:str,transitionDetail:str,
+},[]);
+export const shotRevisionSchema=object({
+  action:enumOf(['preview','prepare']),projectId:str,shotId:str,changes:shotPatchSchema,previewDigest:str,
+},['action','projectId','shotId','changes']);

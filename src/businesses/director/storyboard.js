@@ -1,0 +1,294 @@
+import {SHOT_SIZES,ANGLES,MOVEMENTS,TRANSITIONS} from './storyboard-schema.js';
+import {recommendBrief,normalizeTreatment} from './brief.js';
+import {normalizeSpec,productionDigest,validateHttps} from '../video/spec.js';
+import {digest} from '../../providers/seedance/config.js';
+
+export const COMPILER_VERSION='seedance-storyboard-v1';
+const invalid=(label)=>{throw Error(label+'格式无效');};
+const own=(o,k)=>Object.hasOwn(o,k);
+const object=(v,keys,label)=>{
+  if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!keys.includes(k)))invalid(label);
+};
+const text=(v,max,label)=>{
+  if(typeof v!=='string'||!v.trim()||v.length>max)invalid(label);
+  // Reference ordinals are assigned only by the compiler, never typed in fields.
+  if(/(?:@\s*)?(?:图片|视频|音频)\s*\d+/u.test(v))throw Error(label+'不得手写素材编号，请使用结构化素材 ID');
+  return v;
+};
+const opt=(v,max,label)=>v===undefined?undefined:text(v,max,label);
+const id=(v,label)=>{
+  if(typeof v!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(v))invalid(label);
+  return v;
+};
+const arr=(v,max,label,min=0)=>{
+  if(!Array.isArray(v)||v.length>max||v.length<min)invalid(label);
+  return v;
+};
+const uniq=(xs,label)=>{
+  if(new Set(xs).size!==xs.length)throw Error(label+'存在重复 ID 或名称');
+  return xs;
+};
+const ids=(v,max,label)=>uniq(arr(v,max,label).map(x=>id(x,label)),label);
+const choice=(v,values,label)=>{
+  if(!values.includes(v))invalid(label);return v;
+};
+const boundedInt=(v,label)=>{
+  if(!Number.isSafeInteger(v)||v<0||v>300000)invalid(label);return v;
+};
+const fixedText=(o,keys,max,label)=>{
+  object(o,keys,label);return Object.fromEntries(keys.map(k=>[k,text(o[k],max,label+' '+k)]));
+};
+const orderedEqual=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
+const mapBy=xs=>new Map(xs.map(x=>[x.id,x]));
+const resolve=(map,k,label)=>{
+  const value=map.get(k);if(!value)throw Error(label+'引用不存在的 ID：'+k);return value;
+};
+const subset=(values,valid,label)=>{
+  for(const v of values)resolve(valid,v,label);
+};
+function normalizedReference(r){
+  object(r,['id','kind','role','url'],'参考素材');
+  return {id:id(r.id,'参考素材'),kind:choice(r.kind,['image'],'参考类型'),
+    role:choice(r.role,['first_frame','last_frame','reference_image'],'参考用途'),url:validateHttps(r.url)};
+}
+function normalizeBible(value,refs){
+  object(value,['style','subjects','locations'],'视觉一致性档案');
+  const style=fixedText(value.style,['mood','palette','lighting','texture'],220,'统一视觉风格');
+  const subjects=arr(value.subjects,12,'角色/产品档案').map(s=>{
+    object(s,['id','kind','name','appearance','lockedDetails','basis','referenceIds','voice'],'主体档案');
+    const subject={id:id(s.id,'主体'),kind:choice(s.kind,['character','product','object','animal'],'主体类型'),
+      name:text(s.name,80,'主体名称'),appearance:text(s.appearance,400,'主体外观'),lockedDetails:text(s.lockedDetails,400,'主体锁定细节'),
+      basis:choice(s.basis,['user_description','creative_design','reference'],'主体依据'),
+      referenceIds:ids(s.referenceIds??[],9,'主体参考素材')};
+    const voice=opt(s.voice,180,'人物声音');
+    if(voice!==undefined){if(subject.kind!=='character')throw Error('仅人物档案可以设置人物声音');subject.voice=voice;}
+    subset(subject.referenceIds,refs,'主体档案');
+    if((subject.basis==='reference')!==Boolean(subject.referenceIds.length))throw Error('主体依据与身份参考不一致：'+subject.id);
+    if(subject.referenceIds.some(r=>refs.get(r).role!=='reference_image'))throw Error('身份参考必须为已登记的图片全参考；首尾帧仅用于生成段边界');
+    return subject;
+  });
+  uniq(subjects.map(s=>s.id),'主体档案');uniq(subjects.map(s=>s.name),'主体档案');
+  const locations=arr(value.locations,12,'场景档案',1).map(l=>{
+    object(l,['id','name','description','lockedDetails'],'场景档案');
+    return {id:id(l.id,'场景'),name:text(l.name,80,'场景名称'),description:text(l.description,400,'场景描述'),lockedDetails:text(l.lockedDetails,300,'场景锁定细节')};
+  });
+  uniq(locations.map(x=>x.id),'场景档案');
+  return {style,subjects,locations};
+}
+function normalizeCamera(value){
+  object(value,['size','angle','movement','path','composition','focus','lens'],'摄影设计');
+  return {size:choice(value.size,Object.keys(SHOT_SIZES),'景别'),angle:choice(value.angle,Object.keys(ANGLES),'机位'),
+    movement:choice(value.movement,Object.keys(MOVEMENTS),'主运镜'),path:text(value.path,300,'摄影机运动路径'),
+    composition:text(value.composition,250,'画面构图'),focus:text(value.focus,250,'焦点设计'),...(value.lens!==undefined?{lens:text(value.lens,160,'镜头与景深倾向')}:{})};
+}
+function normalizeShots(input,bible,totalMs,audio){
+  const subjects=mapBy(bible.subjects),locations=mapBy(bible.locations);
+  const shots=arr(input,120,'镜头',1).map(s=>{
+    object(s,['id','startMs','endMs','purpose','subjectIds','locationId','action','camera','transitionIn','transitionDetail','entryState','exitState','light','sound','dialogue'],'镜头');
+    const subjectIds=ids(s.subjectIds,12,'镜头主体');subset(subjectIds,subjects,'镜头主体');
+    const locationId=id(s.locationId,'镜头场景');resolve(locations,locationId,'镜头场景');
+    const shot={id:id(s.id,'镜头'),startMs:boundedInt(s.startMs,'镜头起点'),endMs:boundedInt(s.endMs,'镜头终点'),
+      purpose:text(s.purpose,250,'镜头叙事目的'),subjectIds,locationId,action:text(s.action,500,'镜头动作'),
+      camera:normalizeCamera(s.camera),transitionIn:choice(s.transitionIn,Object.keys(TRANSITIONS),'镜头衔接'),
+      entryState:text(s.entryState,220,'入镜状态'),exitState:text(s.exitState,220,'出镜状态'),
+      dialogue:arr(s.dialogue??[],30,'镜头台词').map(d=>{
+        object(d,['speakerId','line','delivery'],'镜头台词');
+        const speakerId=id(d.speakerId,'说话人'),speaker=resolve(subjects,speakerId,'说话人');
+        if(speaker.kind!=='character'||!subjectIds.includes(speakerId))throw Error('说话人必须是当前镜头已登记人物');
+        const delivery=opt(d.delivery,100,'台词表演');
+        // Do not alter punctuation or wording.
+        return {speakerId,line:text(d.line,1000,'镜头台词'),...(delivery?{delivery}:{})};
+      })};
+    for(const [k,label] of [['transitionDetail','衔接说明'],['light','局部灯光'],['sound','场景声音']]){
+      const v=opt(s[k],220,label);if(v!==undefined)shot[k]=v;
+    }
+    if(shot.endMs<=shot.startMs)throw Error('镜头时长无效：'+shot.id);
+    if(!audio&&(shot.dialogue.length||shot.sound))throw Error('无原生音频方案不得编入台词或声音字段');
+    if(shot.transitionIn==='match_cut'&&!shot.transitionDetail)throw Error('匹配剪辑需要明确连接动作或画面依据');
+    return shot;
+  });
+  uniq(shots.map(s=>s.id),'镜头');
+  let end=0;
+  for(const [i,s] of shots.entries()){
+    if(s.startMs!==end)throw Error('镜头时间轴存在空隙、重叠或乱序：'+s.id);
+    if(i===0&&s.transitionIn!=='start'||i>0&&s.transitionIn==='start')throw Error('仅第一个镜头可以标记开场');
+    if(s.transitionIn==='continuous'){
+      const prev=shots[i-1];
+      if(prev.locationId!==s.locationId||prev.exitState!==s.entryState)throw Error('连续镜头的场景与首尾状态必须一致：'+s.id);
+    }
+    end=s.endMs;
+  }
+  if(end!==totalMs)throw Error('镜头总时长与导演简报不一致');
+  return shots;
+}
+
+// Minimize request count using existing shot boundaries; never cut a continuous
+// shot sequence or manufacture a transition. Entire groups must use integer seconds.
+function autoGroups(shots,route){
+  const n=shots.length,best=Array(n+1).fill(null);best[n]=[];
+  for(let i=n-1;i>=0;i--){
+    if(i>0&&shots[i].transitionIn==='continuous')continue;
+    for(let j=n-1;j>=i;j--){
+      if(j+1<n&&shots[j+1].transitionIn==='continuous')continue;
+      const ms=shots[j].endMs-shots[i].startMs;
+      if(ms%1000||ms/1000<route.minSeconds||ms/1000>route.maxSeconds||!best[j+1])continue;
+      const candidate=[shots.slice(i,j+1).map(x=>x.id),...best[j+1]];
+      if(!best[i]||candidate.length<best[i].length)best[i]=candidate;
+    }
+  }
+  if(!best[0])throw Error('无法在真实镜头切点内满足渠道单段时长；请修订分镜或明确调整片长，不自动切断连续镜头');
+  return best[0].map((shotIds,i)=>({id:'seg'+(i+1),shotIds,referenceIds:[],...(best[0].length>1?{reason:'自动按合法镜头切点分段'}:{})}));
+}
+
+function normalizeGroups(input,shots,refs,route){
+  if(input===undefined){
+    if(refs.size)throw Error('有真实参考素材时必须明确生成段和素材绑定');
+    return autoGroups(shots,route);
+  }
+  const groups=arr(input,75,'生成段分组',1).map(g=>{
+    object(g,['id','shotIds','referenceIds','reason'],'生成段');
+    const group={id:id(g.id,'生成段'),shotIds:ids(g.shotIds,120,'生成段镜头'),referenceIds:ids(g.referenceIds,9,'生成段素材')};
+    if(!group.shotIds.length)throw Error('生成段不得为空');
+    subset(group.referenceIds,refs,'生成段素材');
+    const reason=opt(g.reason,160,'分段原因');if(reason!==undefined)group.reason=reason;
+    return group;
+  });
+  uniq(groups.map(g=>g.id),'生成段');
+  if(!orderedEqual(groups.flatMap(g=>g.shotIds),shots.map(s=>s.id)))throw Error('每个镜头必须按原始顺序且仅归入一个生成段');
+  const byShot=mapBy(shots);
+  for(const [i,g] of groups.entries()){
+    const first=byShot.get(g.shotIds[0]),last=byShot.get(g.shotIds.at(-1));
+    const duration=(last.endMs-first.startMs)/1000;
+    if(!Number.isInteger(duration)||duration<route.minSeconds||duration>route.maxSeconds)throw Error('生成段不符合渠道单次时长约束：'+g.id);
+    if(i>0&&first.transitionIn==='continuous')throw Error('不支持将连续镜头跨生成段续拍：'+g.id);
+    if(groups.length>1&&!g.reason)throw Error('显式多段分组需说明各段的分组原因');
+  }
+  const used=new Set(groups.flatMap(g=>g.referenceIds));
+  if([...refs.keys()].some(k=>!used.has(k)))throw Error('已登记参考素材未绑定实际生成段');
+  return groups;
+}
+
+function verifyDialogue(request,shots,bible){
+  if(!request.dialogue.length)return;
+  const subjects=mapBy(bible.subjects);
+  const actual=shots.flatMap(s=>s.dialogue.map(d=>({speaker:subjects.get(d.speakerId).name,line:d.line})));
+  if(actual.length!==request.dialogue.length||actual.some((d,i)=>d.speaker!==request.dialogue[i].speaker||d.line!==request.dialogue[i].line)){
+    throw Error('用户原始台词、说话人及顺序必须与分镜逐条完全一致');
+  }
+}
+function verifyIdentity(bible,shots,groups){
+  const byShot=mapBy(shots),bySubject=mapBy(bible.subjects);
+  for(const g of groups){
+    const used=new Set(g.shotIds.flatMap(k=>byShot.get(k).subjectIds));
+    for(const k of used){
+      const s=bySubject.get(k);
+      if(s.referenceIds.some(ref=>!g.referenceIds.includes(ref)))throw Error('生成段缺少主体身份参考：'+g.id+' / '+k);
+    }
+  }
+}
+function normalizeStoryboard(input,brief,route){
+  object(input,['visualBible','shots','references','groups'],'专业分镜');
+  const references=arr(input.references,9,'参考素材').map(normalizedReference);uniq(references.map(r=>r.id),'参考素材');
+  const refs=mapBy(references),bible=normalizeBible(input.visualBible,refs);
+  const shots=normalizeShots(input.shots,bible,brief.decision.durationSeconds*1000,brief.decision.generateAudio);
+  const groups=normalizeGroups(input.groups,shots,refs,route);
+  verifyDialogue(brief.request,shots,bible);verifyIdentity(bible,shots,groups);
+  return {visualBible:bible,shots,references,groups};
+}
+
+const sec=ms=>String(ms/1000);
+function compileSegment(group,storyboard,brief,treatment){
+  const byShot=mapBy(storyboard.shots),bySubject=mapBy(storyboard.visualBible.subjects),byLocation=mapBy(storyboard.visualBible.locations),byRef=mapBy(storyboard.references);
+  const shots=group.shotIds.map(k=>byShot.get(k)),base=shots[0].startMs;
+  const usedSubjects=[...new Set(shots.flatMap(s=>s.subjectIds))].map(k=>bySubject.get(k));
+  const usedLocations=[...new Set(shots.map(s=>s.locationId))].map(k=>byLocation.get(k));
+  const style=storyboard.visualBible.style;
+  const length=shots.at(-1).endMs-base;
+  const modelGuidance=brief.modelFamily==='seedance-2.5'&&length>15000?'较长单段内保持事件因果、角色和镜头时序一致。':'明确每次镜头切换，动作集中且连贯。';
+  const lines=['按以下镜头时序拍摄本段，统一画面质感。每个镜头只执行指定主运镜和可见动作。'+modelGuidance,
+    '视觉风格：'+[style.mood,style.palette,style.lighting,style.texture].join('；')+'。'];
+  // Only actual references in the current request receive local ordinals.
+  for(const [i,k] of group.referenceIds.entries()){
+    const ref=byRef.get(k),label='@图片'+(i+1);
+    if(ref.role==='first_frame')lines.push(label+' 作为本段真实首帧，保持可见主体与空间。');
+    else if(ref.role==='last_frame')lines.push(label+' 作为本段真实尾帧，到达对应结束状态。');
+    else{
+      const names=usedSubjects.filter(s=>s.referenceIds.includes(k)).map(s=>s.name);
+      lines.push(label+(names.length?' 作为 '+names.join('、')+' 的身份与外观参考。':' 作为本段视觉参考，按已确认的场景与风格使用。'));
+    }
+  }
+  for(const s of usedSubjects)lines.push('主体「'+s.name+'」：'+s.appearance+'；保持 '+s.lockedDetails+'。'+(brief.decision.generateAudio&&s.voice&&shots.some(shot=>shot.dialogue.some(d=>d.speakerId===s.id))?'说话声音倾向：'+s.voice+'。':''));
+  for(const l of usedLocations)lines.push('场景「'+l.name+'」：'+l.description+'；保持 '+l.lockedDetails+'。');
+  // User-stated constraints are kept in the source and applied in every segment.
+  if(brief.request.constraints.length)lines.push('用户硬约束：'+brief.request.constraints.join('；')+'。');
+  if(brief.request.facts.length)lines.push('用户已提供事实：'+brief.request.facts.join('；')+'；不擅自增补未确认事实。');
+  for(const [i,s] of shots.entries()){
+    const c=s.camera,transition=i===0?'本段开场（独立生成）':TRANSITIONS[s.transitionIn]+(s.transitionDetail?'：'+s.transitionDetail:'');
+    const names=s.subjectIds.map(k=>bySubject.get(k).name);
+    lines.push(sec(s.startMs-base)+'–'+sec(s.endMs-base)+'秒｜'+transition+'｜场景「'+byLocation.get(s.locationId).name+'」'+(names.length?'｜主体「'+names.join('、')+'」':'｜环境镜头')+
+      '。镜头意图：'+s.purpose+'。入镜：'+s.entryState+'。动作：'+s.action+'。摄影：'+SHOT_SIZES[c.size]+'、'+ANGLES[c.angle]+'、'+MOVEMENTS[c.movement]+'（'+c.path+'）；构图：'+c.composition+'；焦点：'+c.focus+'。'+(c.lens?'镜头与景深倾向：'+c.lens+'。':'')+(s.light?'光线：'+s.light+'。':'')+'结束：'+s.exitState+'。');
+    if(brief.decision.generateAudio){
+      if(s.sound)lines.push('现场声音：'+s.sound+'。');
+      for(const d of s.dialogue)lines.push('说话人「'+bySubject.get(d.speakerId).name+'」'+(d.delivery?'（'+d.delivery+'）':'')+'：“'+d.line+'”');
+    }
+  }
+  if(brief.decision.generateAudio)lines.push('声音整体设计：'+treatment.soundDesign+'。保持声画关系，不新增未指定台词。');
+  // Actual ratio, resolution, audio and duration live in request parameters,
+  // not as claims in prompt text. All timestamps above are segment-relative.
+  const prompt=lines.join('\n');
+  if(prompt.length>16000)throw Error('编译后提示词过长，请精简重复描述或合理分段：'+group.id);
+  return {id:group.id,startMs:base,endMs:shots.at(-1).endMs,prompt,referenceIds:group.referenceIds};
+}
+
+// Used identically by preview and by prepare. No network, no task mutation.
+export function compileDirectorSource(input,route){
+  object(input,['title','creative','storyboard'],'导演制作方案');
+  if(!route||!['seedance-2.0','seedance-2.5'].includes(route.family))throw Error('当前渠道模型配置未知，只能设计草案');
+  object(input.creative,['request','treatment'],'导演简报');
+  const brief=recommendBrief(input.creative.request,route);
+  if(brief.blockers.length)throw Error('导演简报尚有需要确认的内容：'+brief.blockers.map(x=>x.code).join('、'));
+  const treatment=normalizeTreatment(input.creative.treatment);
+  const story=normalizeStoryboard(input.storyboard,brief,route);
+  const plan={
+    totalDurationMs:brief.decision.durationSeconds*1000,modelFamily:route.family,
+    shots:story.shots.map(({id,startMs,endMs,purpose})=>({id,startMs,endMs,purpose})),
+    segments:story.groups.map(g=>compileSegment(g,story,brief,treatment)),references:story.references
+  };
+  const spec=normalizeSpec({title:input.title,ratio:brief.decision.ratio,resolution:brief.decision.resolution,
+    generateAudio:brief.decision.generateAudio,creative:{request:brief.request,treatment},plan},route);
+  spec.storyboard=story;spec.compilerVersion=COMPILER_VERSION;
+  const warnings=[...brief.warnings];
+  if(story.groups.length>1&&!warnings.some(x=>x.includes('独立片段')))warnings.push('当前方案明确选择 '+story.groups.length+' 个独立生成段，尚不支持自动合成或连续续拍。');
+  if(story.references.length===0)warnings.push('未绑定真实图片，视觉一致性依靠文本档案，不承诺角色或商品外观完全一致。');
+  return {spec,digest:productionDigest(spec,route),warnings};
+}
+export function publicStoryboard(storyboard){
+  return {...storyboard,references:storyboard.references.map(r=>({id:r.id,kind:r.kind,role:r.role,host:new URL(r.url).hostname}))};
+}
+export function storyboardPreview(result){
+  const {spec,digest,warnings}=result;
+  return {title:spec.title,modelFamily:spec.plan.modelFamily,ratio:spec.ratio,resolution:spec.resolution,generateAudio:spec.generateAudio,
+    totalDurationMs:spec.plan.totalDurationMs,creative:spec.creative,storyboard:publicStoryboard(spec.storyboard),
+    segments:spec.plan.segments,requestCount:spec.plan.segments.length,compilerVersion:spec.compilerVersion,previewDigest:digest,warnings,
+    notice:'已完成结构与素材绑定校验，不代表实际成片质量；未调用渠道、未扣费、未保存方案。'};
+}
+
+export function reviseShotSource(spec,shotId,changes){
+  if(!spec.storyboard||!spec.creative||!spec.compilerVersion)throw Error('原项目没有专业分镜源数据，请重新设计完整方案');
+  id(shotId,'待修改镜头');
+  object(changes,['purpose','action','camera','light','sound','entryState','exitState','transitionDetail'],'局部修改');
+  if(!Object.keys(changes).length)throw Error('没有需要修改的镜头字段');
+  const storyboard=structuredClone(spec.storyboard);
+  const shot=storyboard.shots.find(s=>s.id===shotId);
+  if(!shot)throw Error('原项目找不到待修改镜头');
+  const {camera,...rest}=changes;
+  if(own(changes,'camera')){
+    object(camera,['size','angle','movement','path','composition','focus','lens'],'局部摄影修改');
+    if(!Object.keys(camera).length)throw Error('没有需要修改的摄影字段');
+    if(own(camera,'movement')&&camera.movement!==shot.camera.movement&&!own(camera,'path'))throw Error('改变主运镜时必须同时明确新的摄影机路径');
+  }
+  const next={...shot,...rest,...(camera?{camera:{...shot.camera,...camera}}:{})};
+  if(digest(shot)===digest(next))throw Error('镜头内容没有改变，不创建重复方案');
+  storyboard.shots=storyboard.shots.map(s=>s.id===shotId?next:s);
+  return {title:spec.title,creative:{request:spec.creative.request,treatment:spec.creative.treatment},storyboard};
+}

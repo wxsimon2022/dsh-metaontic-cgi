@@ -3,6 +3,8 @@ import {hash,assertConfig,publicConfig,digest} from '../../providers/seedance/co
 import {createSeedanceClient} from '../../providers/seedance/client.js';
 import {buildBody,normalizeSpec,productionDigest} from './spec.js';
 import {downloadVideo} from './download.js';
+import {creativeReviewSummary} from '../director/brief.js';
+import {compileDirectorSource,publicStoryboard,storyboardPreview,reviseShotSource} from '../director/storyboard.js';
 const active=new Set(['queued','running']);
 const terminal=new Set(['succeeded','failed','cancelled','expired']);
 const now=()=>new Date().toISOString();
@@ -25,7 +27,7 @@ export function viewProject(p,{includePlan=false}={}){
         taskId:j.taskId??null,resultAvailable:!!j.videoUrl,localPath:j.localPath??null,bytes:j.bytes??null,
         error:j.error??null,queryError:j.queryError??null,...(includePlan?{prompt:s.prompt,referenceIds:s.referenceIds}:{})};
     }),
-    ...(includePlan?{shots:p.spec.plan.shots,references:p.spec.plan.references.map(r=>({id:r.id,kind:r.kind,role:r.role,host:new URL(r.url).hostname})),digest:p.digest}:{}),
+    ...(includePlan?{shots:p.spec.plan.shots,references:p.spec.plan.references.map(r=>({id:r.id,kind:r.kind,role:r.role,host:new URL(r.url).hostname})),digest:p.digest,...(p.spec.creative?{creative:p.spec.creative}:{}),...(p.spec.storyboard?{storyboard:publicStoryboard(p.spec.storyboard),compilerVersion:p.spec.compilerVersion}:{})}:{}),
     costEstimate:null,costNotice:'暂不能可靠估价，按真实渠道实际用量计费；每段单独取得制作授权。',
     // Succeeded segments are not equivalent to a merged long video.
     deliveryNotice:p.spec.plan.segments.length>1?'独立片段生成；尚未自动合成或续拍。':'单段成功后可下载本地 MP4。'};
@@ -41,8 +43,20 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
   }
   async function prepare(input,owner){
     const cfg=getConfig();assertConfig(cfg);
-    const spec=normalizeSpec(input,cfg.route);
-    const fingerprint=productionDigest(spec,cfg.route);
+    let spec,fingerprint;
+    if(input&&Object.hasOwn(input,'storyboard')){
+      // Recompile from exactly the source previewed by the director. The
+      // caller cannot inject a segment prompt, approval or changed parameters.
+      if(typeof input.previewDigest!=='string'||!/^[a-f0-9]{64}$/.test(input.previewDigest))throw Error('需先预览编译专业分镜并传入 previewDigest');
+      const {previewDigest,...source}=input;
+      const compiled=compileDirectorSource(source,cfg.route);
+      if(compiled.digest!==previewDigest)throw Error('分镜、规格、参考或渠道已变化，请重新编译预览后审核');
+      spec=compiled.spec;fingerprint=compiled.digest;
+    }else{
+      // Internal compatibility for P0–P2 spec fixtures and saved projects.
+      // The public DSH prepare tool only accepts the new storyboard contract.
+      spec=normalizeSpec(input,cfg.route);fingerprint=productionDigest(spec,cfg.route);
+    }
     // Same exact plan in same session always maps to one project. No silent duplicate takes.
     const id=hash(owner+':'+fingerprint);
     return store.lock(id,async()=>{
@@ -53,12 +67,26 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       await save(p);return viewProject(p,{includePlan:true});
     });
   }
+  async function reviseShot(input,owner){
+    if(!input||Object.keys(input).some(k=>!['action','projectId','shotId','changes','previewDigest'].includes(k)))throw Error('局部改稿参数无效');
+    if(!['preview','prepare'].includes(input.action))throw Error('局部改稿动作无效');
+    const p=await get(input.projectId,owner);const cfg=verifyProject(p);
+    const source=reviseShotSource(p.spec,input.shotId,input.changes);
+    const compiled=compileDirectorSource(source,cfg.route);
+    if(input.action==='preview'){
+      const affected=p.spec.storyboard.groups.filter(g=>g.shotIds.includes(input.shotId)).map(g=>g.id);
+      return {...storyboardPreview(compiled),originalProjectId:p.id,affectedSegmentIds:affected,
+        revisionNotice:'只修改指定镜头的设计；原项目与视频保留，尚未迁移其他已生成片段或自动重拍。'};
+    }
+    if(input.previewDigest!==compiled.digest)throw Error('局部改稿已变化，必须先预览后保存');
+    return prepare({...source,previewDigest:compiled.digest},owner);
+  }
   async function review(id,owner,exec){
     return store.lock(id,async()=>{
       const p=await get(id,owner);verifyProject(p);
       if(p.review?.digest===p.digest)return viewProject(p,{includePlan:true});
       const summary=p.spec.plan.segments.map(s=>s.id+' '+(s.startMs/1000)+'–'+(s.endMs/1000)+'秒').join('；');
-      const question='审核本次保存的视频方案：'+p.spec.title+'；'+p.spec.plan.totalDurationMs/1000+'秒，'+p.spec.ratio+'，'+p.spec.resolution+'，'+p.route.model+'；'+summary+'。请核对刚展示的完整剧本、参考素材与执行提示词。本次审核不提交任务、不扣费；制作费用另确认。';
+      const question='审核本次保存的视频方案：'+p.spec.title+'；'+p.spec.plan.totalDurationMs/1000+'秒，'+p.spec.ratio+'，'+p.spec.resolution+'，'+p.route.model+'；'+summary+creativeReviewSummary(p.spec.creative)+(p.spec.storyboard?'；'+p.spec.storyboard.shots.length+' 个专业镜头，'+p.spec.plan.segments.length+' 个生成段；请核对已展示的视觉档案、镜头衔接及编译提示词':'')+'。请核对刚展示的完整剧本、参考素材与执行提示词。本次审核不提交任务、不扣费；制作费用另确认。';
       const result=await ask(exec,{id:'film_review',header:'视频方案审核',question,approveLabel:'方案通过',rejectLabel:'需要修改'});
       if(!result?.approved||exec?.signal?.aborted)return {...viewProject(p),feedback:result?.feedback??null,reason:'未获得方案审核通过'};
       verifyProject(p);p.review={digest:p.digest,at:now()};await save(p);
@@ -156,7 +184,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       return viewProject(p);
     });
   }
-  return {config:()=>publicConfig(getConfig()),prepare,review,submit,status,downloadResult,bindExisting,
+  return {config:()=>publicConfig(getConfig()),prepare,reviseShot,review,submit,status,downloadResult,bindExisting,
     read:async(id,owner)=>viewProject(await get(id,owner),{includePlan:true}),
     list:async owner=>(await store.list(owner)).map(x=>viewProject(x))};
 }
