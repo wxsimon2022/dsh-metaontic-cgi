@@ -22,6 +22,7 @@
     "presets/icons",
     "icon.svg",
     "README.md",
+    "plugin-detail.md",
     "docs",
     "THIRD_PARTY_NOTICES.md"
   ],
