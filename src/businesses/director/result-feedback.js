@@ -1,7 +1,7 @@
 // Map supplied observations onto planned shot windows. Does not read or inspect
 // video bytes, prove timing/model behavior, mutate the project, or request a rerun.
 export const FEEDBACK_GUIDANCE=Object.freeze({
-  hook:'核对开场注意力与主体出现时点，优先调整开场职能和可见动作。',
+  hook:'核对开场注意力与主体出现时点；大片缺少地域/品牌叙事时重做创意概念与镜头证据，而非只换运镜。',
   pacing:'核对每镜信息量与时长，压缩重复镜头或重新编排全片节奏。',
   subject_motion:'对照主体运动、实际可见变化及入镜/出镜状态，设计明确动作阶段。',
   transition:'核对相邻镜头的连接依据和状态因果，必要时重编受影响镜头。',
