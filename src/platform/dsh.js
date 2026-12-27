@@ -57,7 +57,15 @@ export function mount(ctx,config={},dependencies={}) {
       name:'plugin:metaontic-film',order:5200,
       text:context=>isDirector(context,ctx)?corePrompt():'',
     })));
-    for(const tool of makeTools(ctx,config,dependencies)) add(ctx.tools.register(tool));
+    for(const tool of makeTools(ctx,config,dependencies)) {
+      add(ctx.tools.register({
+        output:{
+          schema:{type:'object'},
+          render(_args,value){return [{type:'text',text:JSON.stringify(value)}];},
+        },
+        ...tool,
+      }));
+    }
     return dispose;
   } catch(error){dispose();throw error;}
 }
