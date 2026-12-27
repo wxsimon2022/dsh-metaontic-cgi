@@ -12,41 +12,12 @@ import {createStore} from '../src/businesses/video/store.js';
 import {createVideoService} from '../src/businesses/video/service.js';
 import {makeTools} from '../src/platform/dsh.js';
 import {exampleStory} from './fixtures/storyboard.mjs';
+import {cgiStory} from './fixtures/cgi-story.mjs';
 
 const cfg=()=>resolveConfig({apiKey:'mock-cgi-test'},{}), route=()=>cfg().route;
 const user={scene:'agriculture',subject:'天水花牛苹果',origin:'天水',goal:'生成一个10S的天水花牛苹果的宣传大片',durationSeconds:10,ratio:'16:9',generateAudio:false};
 const compile=s=>compileDirectorSource(s,route());
 const errors=r=>r.spec.quality.issues.filter(x=>x.severity==='error').map(x=>x.code);
-// Synthetic planning example: product facts are test-provided descriptions,
-// not a verified cultivar, real reference media or promise of generated quality.
-function cgiStory({subject='天水花牛苹果',scene='agriculture',origin='天水',goal=user.goal}={}){
- const apple=subject==='天水花牛苹果',p=apple?'苹果':'保温杯';
- const shape=apple?'测试用户描述：深红色、高桩、有可见棱线的苹果；未知切面，不展示切面':'测试用户描述：深蓝圆柱金属保温杯，银色杯口及完整杯盖；未知内部，不拆解';
- const s=exampleStory({...user,subject,scene,goal,...(origin?{origin}:{}),facts:[shape]});
- if(!origin)delete s.creative.request.origin;
- s.title='轮廓之光';
- s.creative.treatment={coreMessage:p+'的形状与质感由光影与几何构图呈现',hook:'产品从虚拟暗场悬浮至中心',development:'可见材质的微距揭示与几何形状匹配',ending:'产品与虚拟几何背景收束',visualStyle:'深红或深蓝主色，金属/果皮真实反光，虚拟摄影棚',soundDesign:'无原生音频'};
- s.storyboard.visualBible={
-  style:{mood:'精致高能 CGI 商业视觉',palette:apple?'深红、暖白、金色':'深蓝、冷白、银灰',lighting:'柔和主光和方向清晰的轮廓光',texture:'自然真实微纹理与干净虚拟背景'},
-  subjects:[{id:'product',kind:'product',name:subject,appearance:shape,lockedDetails:'只保留用户描述的轮廓、材质与色泽，不造包装或认证',basis:'user_description',knowledge:{identityKind:apple?'specific':'generic',status:'grounded',facts:[{aspect:'exterior',statement:shape,basis:'user',evidence:shape}],unknowns:['确切内部和未展示细节']},productFidelity:{form:'保持已描述轮廓，未知细节不锁定',surface:'自然微纹理，不涂抹材质',material:'反射与主体实际材质一致',interior:'不展示未知内部及切面',continuity:'同一主体颜色轮廓保持，背景可变',avoid:'不变品种、不变材质、不添加品牌'}}],
-  locations:[{id:'studio',name:'虚拟商业摄影棚',description:'纯创意 CGI 几何空间，背景沿主体形状展开',lockedDetails:'不冒充产地或实拍环境',contextKind:'neutral',basis:'creative_design'}]};
- const camera=(size,movement,path,focus)=>({size,angle:'eye_level',movement,path,composition:'主体中央，背景运动在边缘，保留视觉呼吸空间',focus});
- const shot=(id,startMs,endMs,roles,action,entryState,exitState,c,transitionDetail,hold=false)=>({
-  id,startMs,endMs,purpose:roles.join('、')+' 的具体产品视觉',subjectIds:['product'],locationId:'studio',action,camera:c,transitionIn:startMs?'match_cut':'start',...(startMs?{transitionDetail}:{}),entryState,exitState,
-  beat:{roles,subjectMotion:hold?'still':'environment',visibleChange:action,viewerEffect:'观众看到'+exitState,emotion:'由好奇至辨识',physicalGuard:'保持商品所描述轮廓和真实材质，特效只在虚拟背景或主体外部发生',...(hold?{holdReason:'让观众看清最终主视觉'}:{})}});
- s.storyboard.shots=[
-  shot('s1',0,2000,['hook'],'虚拟光环从边缘滑入，完整主体悬浮显露并停在中轴','暗红或深蓝空间中仅见主体边缘','完整商品轮廓显露',camera('medium_close','push_in','沿中轴向主体靠近','完整主体')),
-  shot('s2',2000,5000,['development','evidence'],'横向光束扫过表面，微距呈现实际用户描述的外观轮廓和光学质感','轮廓边缘进入微距','表面纹理与轮廓细节可见',camera('macro','track','沿主体表面横向移动','材料纹理'),'从前镜轮廓边缘匹配到该边缘微距'),
-  shot('s3',5000,8000,['climax','development'],'背景的三层薄几何光环沿主体轮廓从远处展开并聚合向中心，保持商品本身不变','背景几何环远离主体','几何动势集中至主体轮廓',camera('medium_close','pull_out','由局部退至完整主体与背景','几何环与主体'),'从前镜表面棱线的形状匹配背景环形轮廓'),
-  shot('s4',8000,10000,['payoff'],'完整商品位于中央稳定停留，背景元素退至边缘','几何环在主体边缘','主体无遮挡稳定主视觉',camera('full','static','固定机位收束','完整商品'),'背景几何环退让，保持同一中央商品轮廓',true)];
- s.storyboard.editorial={intent:'commercial',visualMotif:'主体轮廓沿光影转化为背景几何结构',emotionArc:'好奇、质感感知、视觉峰值、稳定收束',rhythm:'energetic',focusSubjectIds:['product']};
- s.storyboard.campaign={type:'brand_film',concept:'轮廓与虚拟光影产生呼应，凸显原商品',differentiation:'从商品特定轮廓提炼几何动势而非通用水花',shift:{fromShotId:'s1',toShotId:'s3',visualChange:'完整主体到表面细节再到背景轮廓几何聚合'},evidence:[{shotId:'s2',kind:'observable_feature',observation:shape}],heroShotId:'s4'};
- s.storyboard.visualDesign={approach:'cgi_tvc',artDirection:'以主体轮廓为几何母题，深色虚拟摄影棚有纵深，清晰轮廓光及自然真实材质反光',escalation:'虚拟光环渐进揭示主体，微距提供材质证据，三层背景几何环汇聚形成高潮，结尾留出主体周围干净区域',climaxShotId:'s3',heroShotId:'s4',heroHoldMs:1200,typography:'post_production',effects:[
- {shotId:'s1',technique:'suspension',element:'完整产品与虚拟外部光环',motion:'光环从画面边缘滑入，完整产品进入中央后减速',startState:'轮廓在暗场外缘',endState:'完整产品位于中轴',guard:'商品整体悬浮是创意意象，不改变实际轮廓或重力功能宣称'},
- {shotId:'s2',technique:'material_reveal',element:'产品表面光束',motion:'柔光沿表面移动揭示原有微纹理',startState:'表面局部暗',endState:'真实可见纹理清晰',guard:'不捏造内部或材料性质'},
- {shotId:'s3',technique:'geometric_motion',element:'三层背景几何光环',motion:'光环由外向内聚合，背景势能聚至中心但不碰撞主体',startState:'外部几何环分散',endState:'几何环与主体轮廓呼应',guard:'不遮挡、不复制、不改变产品，光环仅为虚拟背景'}]};
- return s;
-}
 
 test('明确商品宣传大片及广告默认 CGI，产地名不强制地域实拍；尊重独立地域、介绍和实拍意图',()=>{
  const b=recommendBrief(user,route());assert.equal(b.creativeDirection.type,'brand_film');assert.equal(b.visualDirection.approach,'cgi_tvc');assert.equal(b.visualDirection.commercialDesignRequired,true);
@@ -64,20 +35,20 @@ test('明确商品宣传大片及广告默认 CGI，产地名不强制地域实�
 });
 test('按真实视觉决策加载模块，传给 DSH 工具的 schema 支持 CGI 而不增加 Agent',()=>{
  const rules=loadRules({scene:'agriculture',task:'storyboard',modelFamily:'seedance-2.0',campaignType:'brand_film',visualApproach:'cgi_tvc'});
- assert.ok(rules.modules.includes('knowledge/commercial-visual.md'));assert.ok(rules.modules.includes('knowledge/cgi-effects.md'));
+ assert.ok(rules.modules.includes('knowledge/commercial-visual.md'));assert.ok(rules.modules.includes('knowledge/cgi-effects.md'));assert.ok(rules.modules.includes('knowledge/product-cgi-idea.md'));
  assert.ok(!loadRules({scene:'agriculture',task:'storyboard',campaignType:'product_intro',visualApproach:'natural'}).modules.includes('knowledge/cgi-effects.md'));
  assert.throws(()=>loadRules({visualApproach:'../../secret'}));
  const tools=makeTools({},{}),r=tools.find(x=>x.name==='cgi_director_rules'),b=tools.find(x=>x.name==='cgi_director_brief'),c=tools.find(x=>x.name==='cgi_director_compile');
  assert.ok(r.parameters.properties.visualApproach.enum.includes('cgi_tvc'));
  assert.ok(b.parameters.properties.visualApproach.enum.includes('cgi_tvc'));
- assert.ok(c.parameters.properties.storyboard.properties.visualDesign.properties.effects);
+ assert.ok(c.parameters.properties.storyboard.properties.visualDesign.properties.effects);assert.ok(c.parameters.properties.storyboard.properties.visualDesign.properties.productIdea);
 });
 test('CGI 苹果和非农产品保温杯：四镜一个10秒480p请求；逐镜效果、高潮、留停、真实材质和文字策略实际编译',()=>{
  for(const s of [cgiStory(),cgiStory({scene:'product',subject:'保温杯',origin:null,goal:'10秒保温杯品牌广告大片'})]){
   const r=compile(s),body=buildBody(r.spec,'seg1',route()),prompt=body.content[0].text;
   assert.deepEqual(errors(r),[],JSON.stringify(r.spec.quality.issues));assert.equal(r.spec.quality.visualDirection.approach,'cgi_tvc');
   assert.equal(r.spec.plan.segments.length,1);assert.equal(body.duration,10);assert.equal(body.resolution,'480p');assert.equal(body.ratio,'16:9');
-  for(const re of [/CGI 商业广告/,/本镜商业主效果：完整产品与虚拟外部光环/,/本镜商业主效果：三层背景几何光环/,/本镜为视觉高潮/,/留停 1.2 秒/,/后期文字安全区/,/实物外观约束/,/不展示未知内部/])assert.match(prompt,re);
+  for(const re of [/CGI 商业广告/,/本镜商业主效果：完整产品与虚拟外部光环/,/本镜商业主效果：完整(?:高桩苹果的空间弧线运动|金属保温杯的悬浮扶正)/,/本镜为视觉高潮/,/留停 1.2 秒/,/后期文字安全区/,/实物外观约束/,/不展示未知内部/])assert.match(prompt,re);
   assert.equal(body.content.length,1);assert.equal(body.generate_audio,false);
  }
 });
@@ -102,15 +73,17 @@ test('视觉效果实际进入冻结摘要，不能仅换效果文字复用旧�
 test('局部改稿不能使 CGI 动效与镜头动作/节拍脱节，完整重新编译仍可修改，纯镜头摄影调整保留',()=>{
  const src=cgiStory(),r=compile(src);
  assert.throws(()=>reviseShotSource(r.spec,'s3',{action:'另一种运动'}),/完整重编/);
- const changed=reviseShotSource(r.spec,'s3',{camera:{focus:'聚合光环和无遮挡主体轮廓'}});
+ const changed=reviseShotSource(r.spec,'s3',{camera:{focus:'悬浮落位和无遮挡主体轮廓'}});
  assert.deepEqual(errors(compile(changed)),[]);
 });
 test('饮料的流体动效与包装身份保持：不同商品可用不同效果，不强制所有商品水花或拆解',()=>{
  const s=cgiStory({scene:'food',subject:'无品牌饮料罐',origin:null,goal:'生成10秒饮料的CGI广告大片'});
  const p=s.storyboard.visualBible.subjects[0],fact='测试用户描述：绿色铝罐，银色拉环，罐内是淡黄色果汁，无品牌';
- s.creative.request.facts=[fact];p.appearance=fact;p.lockedDetails='保持同一绿色铝罐与拉环，无品牌标记';p.knowledge.facts=[{aspect:'exterior',statement:fact,basis:'user',evidence:fact}];p.productFidelity.interior='罐内淡黄果汁按用户描述示意，不拆解罐体';
- const shot=s.storyboard.shots[2];shot.action='外部淡黄液体形成环状弧线，最终在产品周边收束，不遮挡罐身';shot.beat.visibleChange=shot.action;shot.exitState='液体弧线围绕完整罐身，不遮挡';
+ s.creative.request.facts=[fact];p.appearance=fact;p.lockedDetails='保持同一绿色铝罐与拉环，无品牌标记';p.knowledge.facts=[{aspect:'exterior',statement:fact,basis:'user',evidence:fact},{aspect:'interior',statement:'罐内淡黄色果汁',basis:'user',evidence:fact}];p.productFidelity.interior='罐内淡黄果汁按用户描述示意，不拆解罐体';
+ const shot=s.storyboard.shots[2];shot.action='外部淡黄液体形成环状弧线，最终在产品周边收束，不遮挡罐身';shot.beat.visibleChange=shot.action;shot.beat.subjectMotion='environment';shot.exitState='液体弧线围绕完整罐身，不遮挡';
+ Object.assign(s.storyboard.visualDesign.productIdea,{feature:{aspect:'interior',basis:'known_feature',statement:'罐内淡黄色果汁'},proofShotId:'s3',climaxType:'sensory_reveal',mechanism:'已知淡黄色果汁在完整绿色罐周边形成流体视觉事件',climaxResult:'淡黄真实液体质感在完整罐身周边显露',heroResult:'完整绿色罐和银色拉环清晰、无装饰遮挡'});
  const e=s.storyboard.visualDesign.effects[2];Object.assign(e,{technique:'fluid',element:'外部淡黄果汁弧线',motion:'液体从背景形成环状弧线，减速停留在罐身周边',startState:'液体弧线位于背景',endState:'液体弧线围绕罐身外部',guard:'罐身与拉环保持完整，液体创意不代表罐内物理状态'});
+ shot.beat.roles.push('evidence');s.storyboard.campaign.evidence.push({shotId:'s3',kind:'observable_feature',observation:'已知淡黄液体的可见颜色与质感'});
  s.storyboard.campaign.evidence[0].observation=fact;
  const r=compile(s),prompt=buildBody(r.spec,'seg1',route()).content[0].text;
  assert.deepEqual(errors(r),[]);assert.match(prompt,/本镜商业主效果：外部淡黄果汁弧线/);assert.match(prompt,/保持同一绿色铝罐与拉环/);
@@ -150,4 +123,82 @@ test('误放 CGI 设计仍需通过商业质量门禁',()=>{
  const s=cgiStory();s.storyboard.visualBible.visualDesign=s.storyboard.visualDesign;delete s.storyboard.visualDesign;
  s.storyboard.visualBible.visualDesign.effects[2].technique='material_reveal';
  assert.ok(errors(compile(s)).includes('CGI_CLIMAX_TOO_PASSIVE'));
+});
+
+test('商品创意契约：旧光环+静态纹理方案不得直接通过，不能把猜测/装饰当卖点',async t=>{
+ const missing=cgiStory();delete missing.storyboard.visualDesign.productIdea;
+ const legacy=compile(missing);assert.ok(errors(legacy).includes('CGI_PRODUCT_IDEA_MISSING'));
+ const dir=await mkdtemp(join(tmpdir(),'cgi-idea-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const service=createVideoService({store:createStore(dir),configSource:()=>cfg(),clientFactory:()=>{throw Error('不应调用渠道');}});
+ await assert.rejects(service.prepare({...missing,previewDigest:legacy.digest},'owner'),/CGI_PRODUCT_IDEA_MISSING/);
+ const decorative=cgiStory(),v=decorative.storyboard.visualDesign,shot=decorative.storyboard.shots[2];
+ shot.action='完整苹果静置，金色光环在背后形成巨大圆环';shot.beat.subjectMotion='environment';shot.beat.visibleChange=shot.action;shot.exitState='背景圆环发光，苹果位置不变';
+ Object.assign(v.effects[2],{technique:'geometric_motion',element:'仅背景的金色光环',motion:'环形光轨逐步拼成圆环',startState:'背景分散光轨',endState:'背景完整发光圆环'});
+ Object.assign(v.productIdea,{climaxType:'context_metaphor',mechanism:'光环聚合产生金色高级视觉',climaxResult:'背景形成完整金色光环'});
+ assert.ok(errors(compile(decorative)).includes('CGI_IDEA_DECORATIVE_CLIMAX'));
+ v.productIdea.climaxType='product_motion';
+ assert.ok(errors(compile(decorative)).includes('CGI_IDEA_EFFECT_ONLY'));
+ shot.beat.subjectMotion='subject'; // still not a valid pure CGI product event
+ assert.ok(errors(compile(decorative)).includes('CGI_IDEA_EFFECT_ONLY'));
+ v.productIdea.climaxType='context_metaphor';decorative.creative.request.style='明确希望有几何光环的抽象广告';
+ assert.ok(!errors(compile(decorative)).includes('CGI_IDEA_DECORATIVE_CLIMAX'));
+ decorative.creative.request.constraints=['不要光环'];
+ assert.ok(errors(compile(decorative)).includes('CGI_IDEA_DECORATIVE_CLIMAX'));
+ const invented=cgiStory();invented.storyboard.visualDesign.productIdea.feature.statement='未知苹果切面是金色果肉';
+ invented.storyboard.visualDesign.productIdea.feature.aspect='interior';invented.storyboard.visualDesign.productIdea.climaxType='interior_reveal';
+ assert.ok(errors(compile(invented)).includes('CGI_IDEA_UNGROUNDED'));
+ assert.ok(errors(compile(invented)).includes('CGI_IDEA_REVEAL_UNSUPPORTED'));
+ const broken=cgiStory();broken.storyboard.visualDesign.productIdea.proofShotId='s1';
+ assert.ok(errors(compile(broken)).includes('CGI_IDEA_PROOF_CHAIN'));
+ assert.ok(errors(compile(broken)).includes('CGI_IDEA_CAMPAIGN_LINK'));
+ const generic=cgiStory();generic.storyboard.visualDesign.productIdea.mechanism='高级感';
+ assert.ok(errors(compile(generic)).includes('CGI_IDEA_GENERIC'));
+ const falseIllustrative=cgiStory();falseIllustrative.storyboard.visualDesign.productIdea.feature.basis='illustrative';
+ assert.ok(errors(compile(falseIllustrative)).includes('CGI_IDEA_ILLUSTRATION_SCOPE'));
+ const good=cgiStory(),a=compile(good);assert.deepEqual(errors(a),[]);
+ good.storyboard.visualDesign.productIdea.heroResult='真实苹果无遮挡并保留干净上方空间的完整轮廓';
+ const b=compile(good);assert.notEqual(a.digest,b.digest);assert.match(b.spec.plan.segments[0].prompt,/最终产品记忆画面：真实苹果无遮挡/);
+ assert.throws(()=>reviseShotSource(a.spec,'s2',{action:'更换产品证据'}),/完整重编/);
+ assert.equal((await service.list('owner')).length,0);
+});
+
+test('模拟已确认外观与切面的民勤蜜瓜：15秒完整创意、一段480P、真实果肉证据与剖切高潮，不复用光环模板',()=>{
+ // Test fixture only: not verified facts about a particular Minqin cultivar.
+ const s=cgiStory({scene:'food',subject:'民勤蜜瓜',origin:'民勤',goal:'15秒民勤蜜瓜宣传大片'});
+ s.creative.request.durationSeconds=15;
+ const p=s.storyboard.visualBible.subjects[0],outer='测试用户提供：椭圆瓜体，浅黄底色，细而自然的网纹',inner='测试用户提供：切面橙黄色细腻果肉，中央有籽腔';
+ Object.assign(p,{appearance:outer,lockedDetails:'保持用户提供的整果轮廓与自然细网纹；切面严格保持已知果肉和籽腔',knowledge:{identityKind:'specific',status:'grounded',facts:[{aspect:'exterior',statement:outer,basis:'user',evidence:outer},{aspect:'interior',statement:inner,basis:'user',evidence:inner}],unknowns:['糖度、真实口味']},
+ productFidelity:{form:'椭圆整果',surface:'自然细网纹，不夸张成编织或浮雕',material:'天然水果表面及果肉质感，不得呈现金属塑料',interior:'橙黄色果肉及中央籽腔，仅按测试用户事实',continuity:'切开前后维持整果外观比例，切面不会复原成完整水果',avoid:'不编造糖度、产地地貌、汁水数量或其他品种'}});
+ s.creative.request.facts=[outer,inner];
+ s.title='凝聚阳光的甜（创意意象）';
+ s.creative.treatment={coreMessage:'通过自然网纹与真实果肉切面展示该蜜瓜',hook:'暖色光中完整瓜体进入空间',development:'天然网纹后精确剖切显露已知果肉与籽腔',ending:'一整一切的主视觉（不同瓜体，不复原）',visualStyle:'暖白自然色、高对比真实果肉质感',soundDesign:'无原生音频'};
+ s.storyboard.visualBible.style={mood:'明净鲜食商业视觉',palette:'暖白、蜜瓜浅黄与橙色',lighting:'侧后柔光与清晰反光',texture:'真实植物皮面与湿润切面'};
+ s.storyboard.editorial.visualMotif='完整椭圆到剖切空间层次';
+ s.storyboard.campaign={type:'brand_film',concept:'从天然网纹转化为真实果肉切面的层次揭示',differentiation:'以实际整果与切面证据形成主视觉，而非光环装饰',shift:{fromShotId:'s1',toShotId:'s3',visualChange:'完整瓜体到真实剖开果肉和籽腔'},evidence:[{shotId:'s2',kind:'observable_feature',observation:outer},{shotId:'s3',kind:'observable_feature',observation:inner}],heroShotId:'s4'};
+ const [a,b,c,h]=s.storyboard.shots;
+ const update=(shot,startMs,endMs,entryState,action,exitState)=>{Object.assign(shot,{startMs,endMs,entryState,action,exitState});Object.assign(shot.beat,{visibleChange:action,viewerEffect:exitState});};
+ update(a,0,3000,'完整蜜瓜于暖白背景侧方','完整蜜瓜沿弧线进入亮处，保持自然椭圆轮廓并减速悬停','同一完整椭圆瓜清楚可辨');a.beat.subjectMotion='subject';
+ update(b,3000,6000,'整果自然网纹进入微距','柔光越过自然果皮，展示细而不规则的真实网纹','浅黄底色与细网纹真实可辨');b.transitionDetail='同一完整瓜体表面匹配';
+ update(c,6000,12000,'一枚完整蜜瓜悬浮于真实切割平面','完整瓜体沿切面平整分离为两半，显露橙黄色果肉与中央籽腔，切面向镜头展开后减速','两半蜜瓜保持真实内部与切面清楚可见');c.beat.roles.push('evidence');c.beat.subjectMotion='subject';c.transitionDetail='由完整果皮转至同一果实的剖切面';
+ update(h,12000,15000,'切开的蜜瓜位于中央','单独一个未切样品与两半切面以稳定构图并列，背景干净','完整和切面蜜瓜均清晰可辨');h.transitionDetail='同一切面状态保留，另一个同类型完整瓜体入构图';h.beat.physicalGuard='切开的瓜不复原，独立未切样品和已切瓜同品类';
+ const d=s.storyboard.visualDesign;Object.assign(d,{artDirection:'暖白虚拟摄影棚，真实自然表面、柔光和有层次的果肉色泽',escalation:'完整瓜体空间移动、自然果皮证据、剖切揭示、完整与切面定格',heroHoldMs:1600,
+  effects:[{shotId:'s1',technique:'suspension',element:'完整椭圆蜜瓜',motion:'完整果实沿弧线进入光区后悬停',startState:'瓜体位于侧方',endState:'完整瓜体中央悬停',guard:'保持自然真实椭圆及网纹'},
+  {shotId:'s2',technique:'material_reveal',element:'真实浅黄网纹表面',motion:'柔光沿果皮移动并显露自然细网纹',startState:'局部表面较暗',endState:'真实细网纹清晰',guard:'不把纹理做成人工编织浮雕'},
+  {shotId:'s3',technique:'controlled_disassembly',element:'真实蜜瓜两半与切面',motion:'按明确切面分离，露出已知果肉和籽腔，减速展开',startState:'完整果体于切割平面',endState:'两半切面可见',guard:'只展示已知果肉色泽和籽腔，保持果皮，不夸张汁液'}],
+  productIdea:{subjectId:'product',feature:{aspect:'interior',basis:'known_feature',statement:inner},proofShotId:'s3',mechanism:'由天然椭圆瓜体分离揭示其确认果肉和籽腔，真实切面是视觉高潮',climaxType:'interior_reveal',climaxResult:'两半瓜在空中显露橙黄色果肉和真实中央籽腔',heroResult:'一整一切蜜瓜干净构图，真实外皮和断面同时可辨'}});
+ const r=compile(s),body=buildBody(r.spec,'seg1',route()),prompt=body.content[0].text;
+ assert.deepEqual(errors(r),[],JSON.stringify(r.spec.quality.issues));assert.equal(body.duration,15);assert.equal(body.resolution,'480p');assert.equal(r.spec.plan.segments.length,1);
+ assert.match(prompt,/商品证据焦点.*橙黄色细腻果肉/);assert.match(prompt,/高潮实际可见目标：两半瓜/);assert.match(prompt,/不把纹理做成人工编织浮雕/);assert.doesNotMatch(prompt,/金色光环|保温杯/);
+});
+
+test('产品创意编译只在所属段落执行高潮/收束，画幅由用户选择且不新增请求',()=>{
+ const s=cgiStory();s.creative.request.ratio='9:16';s.creative.request.durationSeconds=20;
+ const shots=s.storyboard.shots;
+ for(const shot of shots){shot.startMs*=2;shot.endMs*=2;}
+ // Explicit independent segment boundaries for demonstration; same source and product.
+ s.storyboard.groups=[{id:'seg1',shotIds:['s1','s2'],referenceIds:[],reason:'独立表面证据段'},{id:'seg2',shotIds:['s3','s4'],referenceIds:[],reason:'独立商品动作及收束段'}];
+ const r=compile(s);assert.deepEqual(errors(r),[]);assert.equal(r.spec.ratio,'9:16');assert.equal(r.spec.resolution,'480p');
+ const [first,second]=r.spec.plan.segments;assert.equal(r.spec.plan.segments.length,2);
+ assert.match(first.prompt,/商品证据焦点/);assert.doesNotMatch(first.prompt,/产品创意机制：|高潮实际可见目标：|最终产品记忆画面：/);
+ assert.match(second.prompt,/产品创意机制：/);assert.match(second.prompt,/最终产品记忆画面：/);assert.doesNotMatch(second.prompt,/商品证据焦点/);
 });
