@@ -1,12 +1,12 @@
 export const exampleStory=(overrides={})=>{
   const camera={size:'extreme_wide',angle:'high',movement:'aerial',path:'航拍从绿洲边缘缓慢向前',composition:'地平线置于上三分线',focus:'清晰表现农田空间层次'};
   return {title:'风里有甜',
-    creative:{request:{scene:'agriculture',subject:'民勤白兰瓜',goal:'展示真实产地与果肉',ratio:'16:9',generateAudio:false,...overrides},
+    creative:{request:{scene:'agriculture',subject:'民勤白兰瓜',goal:'展示真实产地与果肉',productFidelity:'creative_allowed',ratio:'16:9',generateAudio:false,...overrides},
       treatment:{coreMessage:'绿洲里的白兰瓜',hook:'大漠中的绿洲',development:'从产地到白兰瓜',ending:'产品英雄镜头',visualStyle:'自然暖光、真实摄影',soundDesign:'无原生音频'}},
     storyboard:{
       editorial:{intent:'commercial',visualMotif:'沙丘弧线与圆润瓜果轮廓相互呼应',emotionArc:'从辽阔到亲切再到清甜',rhythm:'balanced',focusSubjectIds:['melon']},
       visualBible:{style:{mood:'真实商业摄影',palette:'浅绿与沙金',lighting:'清晨自然暖光',texture:'清晰果皮与自然地表'},
-        subjects:[{id:'melon',kind:'product',name:'白兰瓜',appearance:'淡色果皮，切开露出浅色果肉',lockedDetails:'保持同一果形和外观，不增加虚假包装或认证标识',basis:'creative_design',productFidelity:{form:'自然椭圆形瓜果，个体尺寸有差异',surface:'浅色果皮带细小自然纹理，颜色不完全均匀',material:'果皮自然柔和反光，不像塑料外壳',interior:'浅色果肉，仅呈现已知的切面，内部结构不明确时不近拍',continuity:'完整果实与已准备切开的同类果实轮廓和色泽相符',avoid:'不做模具般一致的果型、夸张水滴或虚构品牌'}}],
+        subjects:[{id:'melon',kind:'product',name:'白兰瓜',appearance:'淡色果皮，切开露出浅色果肉',lockedDetails:'保持同一果形和外观，不增加虚假包装或认证标识',basis:'creative_design',knowledge:{identityKind:'specific',status:'illustrative',facts:[],unknowns:['实际白兰瓜照片未提供，按用户同意的类型示意设计']},productFidelity:{form:'自然椭圆形瓜果，个体尺寸有差异',surface:'浅色果皮带细小自然纹理，颜色不完全均匀',material:'果皮自然柔和反光，不像塑料外壳',interior:'浅色果肉，仅呈现已知的切面，内部结构不明确时不近拍',continuity:'完整果实与已准备切开的同类果实轮廓和色泽相符',avoid:'不做模具般一致的果型、夸张水滴或虚构品牌'}}],
         locations:[{id:'field',name:'瓜田',basis:'creative_design',description:'沙漠绿洲中的成片瓜田',lockedDetails:'清晨光线方向稳定'},{id:'table',name:'展示台',basis:'creative_design',description:'暖色简洁展示台',lockedDetails:'台面干净，无品牌文字'}]},
       shots:[
         {id:'s1',startMs:0,endMs:3000,purpose:'建立产地',subjectIds:[],locationId:'field',action:'绿洲瓜田缓缓展开，瓜叶在风里微动',camera,transitionIn:'start',beat:{roles:['hook','context'],subjectMotion:'environment',visibleChange:'成片瓜田由远及近，叶片被风吹动',viewerEffect:'看见沙漠与绿洲的空间关系',emotion:'辽阔'},entryState:'远处绿洲进入画面',exitState:'农田铺满画面'},

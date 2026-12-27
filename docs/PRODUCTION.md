@@ -96,3 +96,10 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 - 地域商品宣传的 origin_context 与实际核心商品在同一生产场景链相连；location.contextKind 明确 production / place / neutral / metaphor。风景或象征摆拍不能代替生产语境。创意方案中至少一项直接主体证据、非重复递进与结尾主视觉。非大片创作不强制套该结构。
 - 商品、实际场景身份参考的 storyboard.references[].source 声明 user_provided 或 user_confirmed；未声明/未确认图不能绑定真实身份（普通非绑定风格图仅参考光色构图）。来源声明不验证真实图片内容或实际用户行为，须由 Agent 忠实提取；用户只确认一张时只用那张的可见特征，无精确参考时不能虚构品种，明确示意或等待真实照片。scope 声明 product_exterior / product_interior / product_full / scene / style；只有切面图时提示整品外观无参考并将该范围约束编入 Seedance 原文。source、scope 不发送至渠道，仍以真实 URL 和 role 构造 API 内容。
 - 新字段和报告进入冻结摘要；旧项目保持原记录及规格。局部改稿仍须重新编译；改变创意概念、身份、素材等则完整重新策划。实际 Seedance 视觉审片仍需真实使用与用户反馈，质量门禁不证明商品识别正确或创意成功。
+
+
+## 商品认知与 DSH 原生检索
+- DSH 原生接口依据 [dsh-web 文档](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/web/web/README.md) 与 [工具源代码](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/web/tool-web/src/search.ts)。使用可选 feature-scoped web 注入，不增加必需依赖或自建搜索服务；film_product_research 在已配置服务上执行一次商品名称查询，透传当前模型请求 provider 和取消信号，最多6个可用来源；搜索服务可能按宿主提供方实际计费，用户禁止联网时不调用。无服务/无凭据/失败/无可用摘录均显式返回，不自动重试或替换渠道。
+- 源文本属于外部不可信数据；不信任提供方生成的答案，只提供实际 sources 的 URL、标题、短摘录作候选。查询只包含公开商品名和题材，不发送聊天、密钥或其他任务内容。URL 去除片段，过滤含明显凭据和不合格地址；不自动下载图片。官方/权威来源语义甄别由同一 Agent 完成，代码不验证网站真实性或商品身份。
+- 真实检索凭据仅在当前插件实例中有效（30分钟，最多64份，按会话和准确商品名隔离）；同一会话相同商品及题材复用结果。具体商品认知档案 (knowledge) 包含 identityKind、status、facts、unknowns；research 事实须引用当前商品有效凭据、来源 ID 和实际存在的摘录片段，user 引用明确需求原文，reference 与已确认参考范围对应。具体商品不得用通用常识硬锁定；关键未决阻止准备，若只有示意须用户明确允许。通用商品无需收费检索。引用与来源链接/摘要冻结进项目用于审计和局部改稿，不把网页原文、URL/提供方回答编进 Seedance 执行文本。
+- 查到网页不等于验证具体商品或实际成片；当前无法自动辨认实物照片、核实所有来源语义/内容，普通搜索不支持本地图片上传或自动实物图匹配。已冻结历史项目照旧读取；新建/改稿执行当前认知门禁。具体商品换品种/型号时须新认知，不复用原身份或凭据。

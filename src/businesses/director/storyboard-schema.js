@@ -1,4 +1,5 @@
 import {CAMPAIGN_TYPES,CAMPAIGN_EVIDENCE,LOCATION_CONTEXTS} from './creative-engine.js';
+import {IDENTITY_KINDS,KNOWLEDGE_STATES,KNOWLEDGE_ASPECTS,KNOWLEDGE_BASES} from './product-knowledge.js';
 import {creativeSchema} from './schema.js';
 
 export const SHOT_SIZES=Object.freeze({extreme_wide:'大远景',wide:'远景',full:'全景',medium:'中景',medium_close:'中近景',close:'近景',extreme_close:'特写',macro:'微距'});
@@ -20,9 +21,10 @@ export const cameraSchema=object({
 const style=object({mood:str,palette:str,lighting:str,texture:str},['mood','palette','lighting','texture']);
 const basis=enumOf(['user_description','creative_design','reference']);
 const productProfile=object({form:str,surface:str,material:str,interior:str,continuity:str,avoid:str},['form','surface','material','interior','continuity','avoid']);
+const knowledge=object({identityKind:enumOf(IDENTITY_KINDS),status:enumOf(KNOWLEDGE_STATES),researchId:str,facts:arr(object({aspect:enumOf(KNOWLEDGE_ASPECTS),statement:str,basis:enumOf(KNOWLEDGE_BASES),sourceId:str,referenceId:str,evidence:str},['aspect','statement','basis']),12),unknowns:arr(str,8)},['identityKind','status','facts','unknowns']);
 const subject=object({
   id:str,kind:enumOf(['character','product','object','animal']),name:str,appearance:str,lockedDetails:str,
-  basis,referenceIds:arr(str,9),voice:str,productFidelity:productProfile,
+  basis,referenceIds:arr(str,9),voice:str,productFidelity:productProfile,knowledge,
 },['id','kind','name','appearance','lockedDetails','basis']);
 const location=object({id:str,name:str,description:str,lockedDetails:str,basis,referenceIds:arr(str,9),contextKind:enumOf(LOCATION_CONTEXTS)},['id','name','description','lockedDetails']);
 const dialogue=object({speakerId:str,line:str,delivery:str},['speakerId','line']);
