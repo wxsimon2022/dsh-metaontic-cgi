@@ -2,14 +2,14 @@ export const AGENT_ID = 'metaontic-film-director';
 export const TASKS = Object.freeze(['creative','script','storyboard','prompt','revision','review']);
 export const SCENES = Object.freeze(['general','commercial','product','food','agriculture','tourism','corporate','documentary','dialogue','action','animation']);
 export const MODELS = Object.freeze(['seedance-2.0','seedance-2.5','unknown']);
-export const KNOWLEDGE = Object.freeze(['storytelling','cinematography','composition','lighting','editing','continuity','performance','sound','review']);
+export const KNOWLEDGE = Object.freeze(['creative-direction','storytelling','cinematography','composition','lighting','editing','continuity','performance','sound','review']);
 const taskRules = {
-  creative: ['storytelling','composition','lighting','review'],
-  script: ['storytelling','performance','editing','review'],
-  storyboard: ['storytelling','cinematography','composition','lighting','editing','continuity','review'],
-  prompt: ['cinematography','composition','lighting','editing','continuity','review'],
-  revision: ['cinematography','composition','lighting','editing','continuity','review'],
-  review: ['editing','continuity','review'],
+  creative: ['creative-direction','storytelling','composition','lighting','review'],
+  script: ['creative-direction','storytelling','performance','editing','review'],
+  storyboard: ['creative-direction','storytelling','cinematography','composition','lighting','editing','continuity','review'],
+  prompt: ['creative-direction','cinematography','composition','lighting','editing','continuity','review'],
+  revision: ['creative-direction','cinematography','composition','lighting','editing','continuity','review'],
+  review: ['creative-direction','editing','continuity','review'],
 };
 const sceneRules = {
   commercial: ['cinematography','lighting','composition','storytelling'],

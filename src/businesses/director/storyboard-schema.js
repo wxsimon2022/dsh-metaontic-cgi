@@ -4,6 +4,10 @@ export const SHOT_SIZES=Object.freeze({extreme_wide:'大远景',wide:'远景',fu
 export const ANGLES=Object.freeze({eye_level:'平视',low:'低机位',high:'高机位',overhead:'顶视',ground:'贴地',over_shoulder:'过肩',pov:'主观视角'});
 export const MOVEMENTS=Object.freeze({static:'固定机位',push_in:'推近',pull_out:'拉远',pan:'横摇',tilt:'纵摇',track:'平移',orbit:'环绕',crane:'升降',handheld:'手持',follow:'跟拍',aerial:'航拍'});
 export const TRANSITIONS=Object.freeze({start:'开场',cut:'切镜',match_cut:'匹配剪辑',continuous:'连续运动'});
+export const EDITORIAL_INTENTS=Object.freeze(['commercial','narrative','observational','demonstration']);
+export const RHYTHMS=Object.freeze(['restrained','balanced','energetic']);
+export const BEAT_ROLES=Object.freeze({hook:'吸引',context:'建立情境',development:'推进',evidence:'可见证据',climax:'高潮',payoff:'收束记忆点',response:'反应',atmosphere:'氛围'});
+export const SUBJECT_MOTIONS=Object.freeze({subject:'主体动作',environment:'环境变化',still:'有意停留'});
 const str={type:'string'},int={type:'integer'};
 const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
 const arr=(items,maxItems)=>({type:'array',items,maxItems});
@@ -19,16 +23,24 @@ const subject=object({
 },['id','kind','name','appearance','lockedDetails','basis']);
 const location=object({id:str,name:str,description:str,lockedDetails:str},['id','name','description','lockedDetails']);
 const dialogue=object({speakerId:str,line:str,delivery:str},['speakerId','line']);
+export const editorialSchema=object({
+  intent:enumOf(EDITORIAL_INTENTS),visualMotif:str,emotionArc:str,rhythm:enumOf(RHYTHMS),focusSubjectIds:arr(str,12),openingReason:str,
+},['intent','visualMotif','emotionArc','rhythm','focusSubjectIds']);
+const beatFields={
+  roles:arr(enumOf(Object.keys(BEAT_ROLES)),4),subjectMotion:enumOf(Object.keys(SUBJECT_MOTIONS)),
+  visibleChange:str,viewerEffect:str,emotion:str,physicalGuard:str,holdReason:str,
+};
+export const beatSchema=object(beatFields,['roles','subjectMotion','visibleChange','viewerEffect','emotion']);
 export const directorShotSchema=object({
   id:str,startMs:int,endMs:int,purpose:str,subjectIds:arr(str,12),locationId:str,action:str,camera:cameraSchema,
   transitionIn:enumOf(Object.keys(TRANSITIONS)),transitionDetail:str,entryState:str,exitState:str,
-  light:str,sound:str,dialogue:arr(dialogue,30),
+  light:str,sound:str,dialogue:arr(dialogue,30),beat:beatSchema,
 },['id','startMs','endMs','purpose','subjectIds','locationId','action','camera','transitionIn','entryState','exitState']);
 const reference=object({id:str,kind:enumOf(['image']),role:enumOf(['first_frame','last_frame','reference_image']),url:str},['id','kind','role','url']);
 const group=object({id:str,shotIds:arr(str,120),referenceIds:arr(str,9),reason:str},['id','shotIds','referenceIds']);
 export const storyboardSchema=object({
   visualBible:object({style,subjects:arr(subject,12),locations:arr(location,12)},['style','subjects','locations']),
-  shots:arr(directorShotSchema,120),references:arr(reference,9),groups:arr(group,75),
+  shots:arr(directorShotSchema,120),references:arr(reference,9),groups:arr(group,75),editorial:editorialSchema,
 },['visualBible','shots','references']);
 export const directorSourceSchema=object({title:str,creative:creativeSchema,storyboard:storyboardSchema},['title','creative','storyboard']);
 export const directorPrepareSchema=object({title:str,creative:creativeSchema,storyboard:storyboardSchema,previewDigest:str},['title','creative','storyboard','previewDigest']);
@@ -39,7 +51,7 @@ export const shotPatchSchema=object({
   purpose:str,action:str,camera:object({
     size:enumOf(Object.keys(SHOT_SIZES)),angle:enumOf(Object.keys(ANGLES)),movement:enumOf(Object.keys(MOVEMENTS)),
     path:str,composition:str,focus:str,lens:str,
-  },[]),light:str,sound:str,entryState:str,exitState:str,transitionDetail:str,
+  },[]),light:str,sound:str,entryState:str,exitState:str,transitionDetail:str,beat:object(beatFields,[]),
 },[]);
 export const shotRevisionSchema=object({
   action:enumOf(['preview','prepare']),projectId:str,shotId:str,changes:shotPatchSchema,previewDigest:str,

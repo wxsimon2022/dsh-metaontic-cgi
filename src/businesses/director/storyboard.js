@@ -1,9 +1,10 @@
-import {SHOT_SIZES,ANGLES,MOVEMENTS,TRANSITIONS} from './storyboard-schema.js';
+import {SHOT_SIZES,ANGLES,MOVEMENTS,TRANSITIONS,EDITORIAL_INTENTS,RHYTHMS,BEAT_ROLES,SUBJECT_MOTIONS} from './storyboard-schema.js';
+import {assessDirectorQuality} from './quality.js';
 import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,validateHttps} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v1';
+export const COMPILER_VERSION='seedance-storyboard-v2';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
 const object=(v,keys,label)=>{
@@ -81,10 +82,32 @@ function normalizeCamera(value){
     movement:choice(value.movement,Object.keys(MOVEMENTS),'主运镜'),path:text(value.path,300,'摄影机运动路径'),
     composition:text(value.composition,250,'画面构图'),focus:text(value.focus,250,'焦点设计'),...(value.lens!==undefined?{lens:text(value.lens,160,'镜头与景深倾向')}:{})};
 }
+function normalizeEditorial(value,bible){
+  if(value===undefined)return undefined; // legacy previews receive an actionable quality blocker.
+  object(value,['intent','visualMotif','emotionArc','rhythm','focusSubjectIds','openingReason'],'全片创意设计');
+  const focusSubjectIds=ids(value.focusSubjectIds,12,'创意核心主体');
+  subset(focusSubjectIds,mapBy(bible.subjects),'创意核心主体');
+  const editorial={intent:choice(value.intent,EDITORIAL_INTENTS,'创作目的'),
+    visualMotif:text(value.visualMotif,250,'统一视觉意象'),emotionArc:text(value.emotionArc,250,'情绪曲线'),
+    rhythm:choice(value.rhythm,RHYTHMS,'节奏策略'),focusSubjectIds};
+  if(value.openingReason!==undefined)editorial.openingReason=text(value.openingReason,250,'延迟揭示理由');
+  return editorial;
+}
+function normalizeBeat(value){
+  if(value===undefined)return undefined;
+  object(value,['roles','subjectMotion','visibleChange','viewerEffect','emotion','physicalGuard','holdReason'],'镜头叙事节拍');
+  const roles=uniq(arr(value.roles,4,'镜头叙事职能',1).map(r=>choice(r,Object.keys(BEAT_ROLES),'镜头叙事职能')),'镜头叙事职能');
+  const beat={roles,subjectMotion:choice(value.subjectMotion,Object.keys(SUBJECT_MOTIONS),'主体运动类型'),
+    visibleChange:text(value.visibleChange,300,'可见变化'),viewerEffect:text(value.viewerEffect,220,'观众获得的信息'),emotion:text(value.emotion,160,'镜头情绪')};
+  for(const [k,label] of [['physicalGuard','物理真实性约束'],['holdReason','停留理由']]){
+    const v=opt(value[k],250,label);if(v!==undefined)beat[k]=v;
+  }
+  return beat;
+}
 function normalizeShots(input,bible,totalMs,audio){
   const subjects=mapBy(bible.subjects),locations=mapBy(bible.locations);
   const shots=arr(input,120,'镜头',1).map(s=>{
-    object(s,['id','startMs','endMs','purpose','subjectIds','locationId','action','camera','transitionIn','transitionDetail','entryState','exitState','light','sound','dialogue'],'镜头');
+    object(s,['id','startMs','endMs','purpose','subjectIds','locationId','action','camera','transitionIn','transitionDetail','entryState','exitState','light','sound','dialogue','beat'],'镜头');
     const subjectIds=ids(s.subjectIds,12,'镜头主体');subset(subjectIds,subjects,'镜头主体');
     const locationId=id(s.locationId,'镜头场景');resolve(locations,locationId,'镜头场景');
     const shot={id:id(s.id,'镜头'),startMs:boundedInt(s.startMs,'镜头起点'),endMs:boundedInt(s.endMs,'镜头终点'),
@@ -102,6 +125,7 @@ function normalizeShots(input,bible,totalMs,audio){
     for(const [k,label] of [['transitionDetail','衔接说明'],['light','局部灯光'],['sound','场景声音']]){
       const v=opt(s[k],220,label);if(v!==undefined)shot[k]=v;
     }
+    const beat=normalizeBeat(s.beat);if(beat!==undefined)shot.beat=beat;
     if(shot.endMs<=shot.startMs)throw Error('镜头时长无效：'+shot.id);
     if(!audio&&(shot.dialogue.length||shot.sound))throw Error('无原生音频方案不得编入台词或声音字段');
     if(shot.transitionIn==='match_cut'&&!shot.transitionDetail)throw Error('匹配剪辑需要明确连接动作或画面依据');
@@ -187,13 +211,14 @@ function verifyIdentity(bible,shots,groups){
   }
 }
 function normalizeStoryboard(input,brief,route){
-  object(input,['visualBible','shots','references','groups'],'专业分镜');
+  object(input,['visualBible','shots','references','groups','editorial'],'专业分镜');
   const references=arr(input.references,9,'参考素材').map(normalizedReference);uniq(references.map(r=>r.id),'参考素材');
   const refs=mapBy(references),bible=normalizeBible(input.visualBible,refs);
   const shots=normalizeShots(input.shots,bible,brief.decision.durationSeconds*1000,brief.decision.generateAudio);
   const groups=normalizeGroups(input.groups,shots,refs,route);
   verifyDialogue(brief.request,shots,bible);verifyIdentity(bible,shots,groups);
-  return {visualBible:bible,shots,references,groups};
+  const editorial=normalizeEditorial(input.editorial,bible);
+  return {visualBible:bible,shots,references,groups,...(editorial?{editorial}:{})};
 }
 
 const sec=ms=>String(ms/1000);
@@ -206,7 +231,9 @@ function compileSegment(group,storyboard,brief,treatment){
   const length=shots.at(-1).endMs-base;
   const modelGuidance=brief.modelFamily==='seedance-2.5'&&length>15000?'较长单段内保持事件因果、角色和镜头时序一致。':'明确每次镜头切换，动作集中且连贯。';
   const lines=['按以下镜头时序拍摄本段，统一画面质感。每个镜头只执行指定主运镜和可见动作。'+modelGuidance,
+    '全片核心表达（仅作为本段主题，不新增镜头或主体）：'+treatment.coreMessage+'。',
     '视觉风格：'+[style.mood,style.palette,style.lighting,style.texture].join('；')+'。'];
+  if(storyboard.editorial)lines.push('本段整体节奏：'+({restrained:'克制、给信息留出时间',balanced:'自然推进、动作变化清晰',energetic:'利落、有明确节拍但动作可读'}[storyboard.editorial.rhythm])+'；统一视觉意象：'+storyboard.editorial.visualMotif+'（只在本段已设计内容中体现）。');
   // Only actual references in the current request receive local ordinals.
   for(const [i,k] of group.referenceIds.entries()){
     const ref=byRef.get(k),label='@图片'+(i+1);
@@ -227,6 +254,11 @@ function compileSegment(group,storyboard,brief,treatment){
     const names=s.subjectIds.map(k=>bySubject.get(k).name);
     lines.push(sec(s.startMs-base)+'–'+sec(s.endMs-base)+'秒｜'+transition+'｜场景「'+byLocation.get(s.locationId).name+'」'+(names.length?'｜主体「'+names.join('、')+'」':'｜环境镜头')+
       '。镜头意图：'+s.purpose+'。入镜：'+s.entryState+'。动作：'+s.action+'。摄影：'+SHOT_SIZES[c.size]+'、'+ANGLES[c.angle]+'、'+MOVEMENTS[c.movement]+'（'+c.path+'）；构图：'+c.composition+'；焦点：'+c.focus+'。'+(c.lens?'镜头与景深倾向：'+c.lens+'。':'')+(s.light?'光线：'+s.light+'。':'')+'结束：'+s.exitState+'。');
+    if(s.beat){
+      const b=s.beat;
+      lines.push('本镜叙事职能：'+b.roles.map(r=>BEAT_ROLES[r]).join('、')+'；可见目标：'+b.viewerEffect+'；情绪：'+b.emotion+'。'+
+        SUBJECT_MOTIONS[b.subjectMotion]+'：'+b.visibleChange+'。'+(b.physicalGuard?'真实状态约束：'+b.physicalGuard+'。':'')+(b.holdReason?'有意停留目的：'+b.holdReason+'。':''));
+    }
     if(brief.decision.generateAudio){
       if(s.sound)lines.push('现场声音：'+s.sound+'。');
       for(const d of s.dialogue)lines.push('说话人「'+bySubject.get(d.speakerId).name+'」'+(d.delivery?'（'+d.delivery+'）':'')+'：“'+d.line+'”');
@@ -248,6 +280,7 @@ export function compileDirectorSource(input,route){
   const brief=recommendBrief(input.creative.request,route);
   if(brief.blockers.length)throw Error('导演简报尚有需要确认的内容：'+brief.blockers.map(x=>x.code).join('、'));
   const treatment=normalizeTreatment(input.creative.treatment);
+  text(treatment.coreMessage,500,'导演核心表达');
   const story=normalizeStoryboard(input.storyboard,brief,route);
   const plan={
     totalDurationMs:brief.decision.durationSeconds*1000,modelFamily:route.family,
@@ -257,6 +290,7 @@ export function compileDirectorSource(input,route){
   const spec=normalizeSpec({title:input.title,ratio:brief.decision.ratio,resolution:brief.decision.resolution,
     generateAudio:brief.decision.generateAudio,creative:{request:brief.request,treatment},plan},route);
   spec.storyboard=story;spec.compilerVersion=COMPILER_VERSION;
+  spec.quality=assessDirectorQuality(story,brief);
   const warnings=[...brief.warnings];
   if(story.groups.length>1&&!warnings.some(x=>x.includes('独立片段')))warnings.push('当前方案明确选择 '+story.groups.length+' 个独立生成段，尚不支持自动合成或连续续拍。');
   if(story.references.length===0)warnings.push('未绑定真实图片，视觉一致性依靠文本档案，不承诺角色或商品外观完全一致。');
@@ -269,25 +303,29 @@ export function storyboardPreview(result){
   const {spec,digest,warnings}=result;
   return {title:spec.title,modelFamily:spec.plan.modelFamily,ratio:spec.ratio,resolution:spec.resolution,generateAudio:spec.generateAudio,
     totalDurationMs:spec.plan.totalDurationMs,creative:spec.creative,storyboard:publicStoryboard(spec.storyboard),
-    segments:spec.plan.segments,requestCount:spec.plan.segments.length,compilerVersion:spec.compilerVersion,previewDigest:digest,warnings,
-    notice:'已完成结构与素材绑定校验，不代表实际成片质量；未调用渠道、未扣费、未保存方案。'};
+    segments:spec.plan.segments,requestCount:spec.plan.segments.length,compilerVersion:spec.compilerVersion,previewDigest:digest,warnings,quality:spec.quality,
+    notice:(spec.quality.readyForReview?'创意设计规则通过，可进入人工方案审核。':'导演质量规则未通过；按 quality.issues 整改后重新编译，不可保存制作。')+' 不代表实际成片质量；未调用渠道、未扣费、未保存方案。'};
 }
 
 export function reviseShotSource(spec,shotId,changes){
   if(!spec.storyboard||!spec.creative||!spec.compilerVersion)throw Error('原项目没有专业分镜源数据，请重新设计完整方案');
   id(shotId,'待修改镜头');
-  object(changes,['purpose','action','camera','light','sound','entryState','exitState','transitionDetail'],'局部修改');
+  object(changes,['purpose','action','camera','light','sound','entryState','exitState','transitionDetail','beat'],'局部修改');
   if(!Object.keys(changes).length)throw Error('没有需要修改的镜头字段');
   const storyboard=structuredClone(spec.storyboard);
   const shot=storyboard.shots.find(s=>s.id===shotId);
   if(!shot)throw Error('原项目找不到待修改镜头');
-  const {camera,...rest}=changes;
+  const {camera,beat,...rest}=changes;
   if(own(changes,'camera')){
     object(camera,['size','angle','movement','path','composition','focus','lens'],'局部摄影修改');
     if(!Object.keys(camera).length)throw Error('没有需要修改的摄影字段');
     if(own(camera,'movement')&&camera.movement!==shot.camera.movement&&!own(camera,'path'))throw Error('改变主运镜时必须同时明确新的摄影机路径');
   }
-  const next={...shot,...rest,...(camera?{camera:{...shot.camera,...camera}}:{})};
+  if(own(changes,'beat')){
+    object(beat,['roles','subjectMotion','visibleChange','viewerEffect','emotion','physicalGuard','holdReason'],'局部节拍修改');
+    if(!Object.keys(beat).length)throw Error('没有需要修改的节拍字段');
+  }
+  const next={...shot,...rest,...(camera?{camera:{...shot.camera,...camera}}:{}),...(beat?{beat:{...shot.beat,...beat}}:{})};
   if(digest(shot)===digest(next))throw Error('镜头内容没有改变，不创建重复方案');
   storyboard.shots=storyboard.shots.map(s=>s.id===shotId?next:s);
   return {title:spec.title,creative:{request:spec.creative.request,treatment:spec.creative.treatment},storyboard};
