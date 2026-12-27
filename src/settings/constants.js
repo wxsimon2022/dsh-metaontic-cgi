@@ -18,3 +18,12 @@ export function normalizeKey(key){
   if(value&&/\s|^authorization:/i.test(value))throw Error('API 密钥格式无效');
   return value;
 }
+export const MODEL_CHECK_PATH='/plugins/dsh-metaontic-film/check-model';
+export const modelErrors={
+  key:'请先填写视频 API 密钥，再校验模型。',
+  config:'模型或渠道配置无效，请检查模型 ID、系列和密钥绑定。',
+  auth:'渠道拒绝访问，请检查 API 密钥及模型查询权限。',
+  missing:'当前渠道的模型列表中没有该 ID，请检查模型名称或访问权限。',
+  unavailable:'暂时无法校验模型，请检查网络和渠道服务后重试。',
+  host:'无法连接宿主模型校验服务，请重新加载插件。',
+};

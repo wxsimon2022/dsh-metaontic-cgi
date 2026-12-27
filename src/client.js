@@ -96,7 +96,7 @@ window.__ModuleLoader__.load({
                 icon(feedback.kind==='error'?icons.warning:feedback.kind==='success'?icons.check:icons.lock,15),feedback.text),
               h('div',{className:'mf-actions'},
                 dirty?h('button',{type:'button',className:'mf-button',disabled:busy,onClick:reset},'取消改动'):null,
-                h('button',{type:'submit',disabled:disabled||!dirty,className:'mf-button mf-primary'},busy?'保存中…':'保存配置')))));
+                h('button',{type:'submit',disabled:disabled||!dirty,className:'mf-button mf-primary'},busy?(draft.clear?'清除中…':'校验并保存中…'):'保存配置')))));
       }
       ctx.effect(()=>ctx.slots.inject('plugins.bundle.config',()=>ctx.slots.register({name:'plugins.bundle.config',key:PLUGIN_PACKAGE},Page)),PLUGIN_ID+': configuration');
     }};

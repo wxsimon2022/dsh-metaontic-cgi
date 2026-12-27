@@ -50,9 +50,9 @@ test('宿主不可写、修订冲突或保存失败时拒绝，无原始异常�
   assert.throws(()=>saveOps({...s,revision:2},d),/修改/);
   let writes=0;
   const form={getSnapshot:()=>s,mutate:async(ops,revision)=>{writes++;assert.equal(revision,1);assert.equal(ops.find(o=>o.path[0]==='apiKey').value,secret);return true;}};
-  assert.equal(await persistForm(form,d),true);assert.equal(writes,1);
-  form.mutate=async()=>false;await assert.rejects(persistForm(form,d),/未接受/);
-  form.mutate=async()=>{throw Error(secret);};await assert.rejects(persistForm(form,d),{message:'宿主保存失败，请重试'});
+  assert.equal(await persistForm(form,d,verified),true);assert.equal(writes,1);
+  form.mutate=async()=>false;await assert.rejects(persistForm(form,d,verified),/未接受/);
+  form.mutate=async()=>{throw Error(secret);};await assert.rejects(persistForm(form,d,verified),{message:'宿主保存失败，请重试'});
 });
 test('实际构建的客户端以宿主 loader 注册正确命名空间、原生设置槽和摘要组件',async()=>{
   let mod,slot;
@@ -90,7 +90,7 @@ test('精简配置页交互：折叠高级设置、保存与取消、清除密�
     useState(initial){const i=index++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},
     useRef:x=>({current:x}),useId:()=>':film:',
   };
-  runInNewContext(await readFile(new URL('../dist/client.js',import.meta.url),'utf8'),{window:{__ModuleLoader__:{load:x=>mod=x}}});
+  runInNewContext(await readFile(new URL('../dist/client.js',import.meta.url),'utf8'),{AbortSignal,fetch:verified,window:{__ModuleLoader__:{load:x=>mod=x}}});
   const form={getSnapshot:()=>current,subscribe:()=>()=>{},mutate:async(ops,revision)=>{
     assert.equal(revision,current.revision);writes++;
     current=snapshot(patch(current.value,ops),{revision:revision+1});
@@ -146,4 +146,44 @@ test('精简配置页交互：折叠高级设置、保存与取消、清除密�
   assert.equal(resolveConfig(current.value,{METAONTIC_FILM_API_KEY:secret}).configured,false);
   page=render();assert.match(JSON.stringify(page),/已清除密钥/);
   assert.ok(!JSON.stringify(page).includes(secret));
+});
+
+import {checkModel} from '../src/platform/check-model.js';
+import {DEFAULT_MODEL} from '../src/settings/constants.js';
+const verified=async()=>Response.json({result:'ok'});
+test('保存前精确检查模型，失败、超时、冲突均不写入，不回显密钥',async()=>{
+  let current=snapshot({apiKey:secret}),writes=0;
+  const form={getSnapshot:()=>current,mutate:()=>{writes++;return true;}};
+  const draft={...draftOf(current),model:DEFAULT_MODEL};
+  for(const result of ['auth','missing','unavailable','key','host',secret]){
+    await assert.rejects(persistForm(form,draft,async(path,options)=>{
+      assert.ok(!options.body.includes(secret));
+      return Response.json({result});
+    }),e=>!e.message.includes(secret));
+  }
+  await assert.rejects(persistForm(form,draft,async()=>{throw Error(secret);}),/宿主/);
+  await assert.rejects(persistForm(form,draft,async()=>{current=snapshot({},{revision:2});return verified();}),/修改/);
+  assert.equal(writes,0);
+});
+test('宿主按渠道读取有效模型与密钥，只读查询且不跟随重定向',async()=>{
+  const draft={provider:'metaontic',key:'',model:'',modelFamily:''};
+  const host=Config({apiKey:secret,credentialProvider:'metaontic'});
+  const list=id=>Response.json({data:[{id}]});
+  assert.equal(await checkModel(host,draft,async(url,options)=>{
+    assert.equal(url,'https://ai.bileego.com/v1/models');assert.equal(options.method,'GET');
+    assert.equal(options.redirect,'error');assert.equal(options.headers.Authorization,'Bearer '+secret);
+    return list(DEFAULT_MODEL);
+  },{}),'ok');
+  assert.equal(await checkModel(host,draft,async()=>list(DEFAULT_MODEL+'-other'),{}),'missing');
+  assert.equal(await checkModel(host,draft,async()=>list(DEFAULT_MODEL),{METAONTIC_FILM_MODEL:DEFAULT_MODEL+'-other'}),'missing');
+  const ark={provider:'ark',model:'ep-example',modelFamily:'seedance-2.0',key:arkKey};
+  assert.equal(await checkModel(host,ark,async(url,options)=>{
+    assert.equal(url,'https://ark.cn-beijing.volces.com/api/v3/models');
+    assert.equal(options.headers.Authorization,'Bearer '+arkKey);
+    return list('ep-example');
+  },{}),'ok');
+  assert.equal(await checkModel(host,{...ark,key:''},null,{}),'config');
+  assert.equal(await checkModel({},draft,null,{}),'key');
+  assert.equal(await checkModel(host,draft,async()=>Response.json({},{status:401}),{}),'auth');
+  assert.equal(await checkModel(host,draft,async()=>{throw Error(secret);},{}),'unavailable');
 });

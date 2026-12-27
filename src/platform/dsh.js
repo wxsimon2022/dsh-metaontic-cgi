@@ -1,3 +1,4 @@
+import {registerModelCheck} from './check-model.js';
 import {AGENT_ID,SCENES,TASKS,MODELS,KNOWLEDGE} from '../core/manifest.js';
 import {corePrompt,loadRules} from '../core/prompt-loader.js';
 import {validatePlan} from '../core/plan-validator.js';
@@ -84,6 +85,7 @@ export function mount(ctx,config={},dependencies={}) {
   try {
     // 启动时校验核心资源存在，避免发布空提示词。
     corePrompt();
+    add(registerModelCheck(ctx,config));
     add(ctx.inject(['systemPrompt'],promptCtx=>promptCtx.systemPrompt.section({
       name:'plugin:metaontic-film',order:5200,
       text:context=>isDirector(context,ctx)?corePrompt():'',
