@@ -30,7 +30,7 @@ export function recommendVisualDirection(request,intent){
   }
   return {approach,label:VISUAL_LABELS[approach],source:explicit?'stated_or_extracted':'director_proposed',
     commercialDesignRequired:designed.has(approach)&&ads.has(intent),
-    notice:designed.has(approach)?'先设计独立商业美术、可见动态效果、节拍高潮与最后产品主视觉；特效只作用于本镜已安排元素，商品身份优先。用 Seedance 模拟 CGI/Motion Graphics 视觉，不是实体三维渲染或精确后期排版。':'按用户需求选择真实摄影或自然叙事，不强行增加 CGI。'};
+    notice:designed.has(approach)?'先选实际商品的真实可见特征与专属创意机制，再设计商业美术、证据、产品动态高潮与最后主视觉；商品 CGI 需要 productIdea，不能仅用通用光环和粒子替代商品事件；特效只作用于本镜已安排元素，商品身份优先。用 Seedance 模拟 CGI/Motion Graphics 视觉，不是实体三维渲染或精确后期排版。':'按用户需求选择真实摄影或自然叙事，不强行增加 CGI。'};
 }
 const role=(s,r)=>s?.beat?.roles.includes(r)===true;
 const compact=v=>String(v??'').replace(/[\s，。！？、；：,.!?:;]/gu,'');

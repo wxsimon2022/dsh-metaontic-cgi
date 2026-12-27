@@ -8,3 +8,5 @@
 - 方案契约 storyboard.visualDesign: approach=简报 visualDirection.approach；artDirection、escalation；climaxShotId 指向具有 climax 节拍的实际镜头；heroShotId 对应末镜 payoff（与 campaign 一致）；heroHoldMs 留在末镜内部；typography=none 或 post_production；effects 为逐镜主效果，每镜最多一条（并非每镜都需要）。字段 shotId、technique、element（具体元素）、motion（具体轨迹与节奏）、startState、endState、guard（保护身份、材质、清晰度、动作边界）。让动作、入/出镜状态、beat、转场与效果同一逻辑。不将所有效果堆在一个镜头。
 - 视觉效果须服务商品而非花哨模板。饮料适合经确认的液体运动与真实罐身，水果适合可见果皮纹理、悬浮、准确切面、色彩/形状变化（禁止猜内部结构）；汽车可用虚拟灯条及几何空间、轮廓揭示与尺度切换，不虚构可拆部件；美妆可用经确认液体、材质、光影，不虚构功效。若无切面/包装依据，优先未改变本体的材质揭示或外部元素运动。真实用户照片优先于特效，完整商品与切面状态通过合理剪辑，不把变形当正常实物。
 - 该模块仅设计 Seedance 能理解的 CGI 风格画面，非 Blender/AE 工程、真实物理仿真或后期排版。不得承诺精确时间、材质、包装文字、特效执行或实际成片效果，不自动调用其他模型、付费重拍、制作图像或套用其他品牌素材。
+
+- 商品商业视觉必须按 product-cgi-idea 模块增加 visualDesign.productIdea，以真实可见特征为创意锚点，明确证据镜头、产品高潮和记忆图像；不能让背景装饰代替商品事件。其他题材不强制这套商品契约。
