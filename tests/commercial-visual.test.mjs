@@ -67,7 +67,7 @@ test('按真实视觉决策加载模块，传给 DSH 工具的 schema 支持 CGI
  assert.ok(rules.modules.includes('knowledge/commercial-visual.md'));assert.ok(rules.modules.includes('knowledge/cgi-effects.md'));
  assert.ok(!loadRules({scene:'agriculture',task:'storyboard',campaignType:'product_intro',visualApproach:'natural'}).modules.includes('knowledge/cgi-effects.md'));
  assert.throws(()=>loadRules({visualApproach:'../../secret'}));
- const tools=makeTools({},{}),r=tools.find(x=>x.name==='film_director_rules'),b=tools.find(x=>x.name==='film_director_brief'),c=tools.find(x=>x.name==='film_director_compile');
+ const tools=makeTools({},{}),r=tools.find(x=>x.name==='cgi_director_rules'),b=tools.find(x=>x.name==='cgi_director_brief'),c=tools.find(x=>x.name==='cgi_director_compile');
  assert.ok(r.parameters.properties.visualApproach.enum.includes('cgi_tvc'));
  assert.ok(b.parameters.properties.visualApproach.enum.includes('cgi_tvc'));
  assert.ok(c.parameters.properties.storyboard.properties.visualDesign.properties.effects);

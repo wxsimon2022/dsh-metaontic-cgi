@@ -6,9 +6,9 @@ const project=(spec={},extra={})=>({route:{provider:'metaontic'},spec:{title:'�
 const body={duration:10,ratio:'16:9',resolution:'480p',generate_audio:true,model:DEFAULT_MODEL};
 test('普通单段方案和付费确认只显示必要信息，且授权文案明确区分',()=>{
   const p=project();
-  assert.deepEqual(reviewQuestion(p),{id:'film_review',header:'确认方案',
+  assert.deepEqual(reviewQuestion(p),{id:'cgi_review',header:'确认方案',
     question:'《民勤金红宝蜜瓜宣传片》\n10秒 · 16:9 · 480p · 原生音频开\n确认上方方案？本次不扣费。',approveLabel:'确认方案',rejectLabel:'修改方案'});
-  assert.deepEqual(costQuestion(p,body,0,0),{id:'film_cost',header:'确认付费',
+  assert.deepEqual(costQuestion(p,body,0,0),{id:'cgi_cost',header:'确认付费',
     question:'《民勤金红宝蜜瓜宣传片》\n10秒 · 16:9 · 480p · 原生音频开\nMetaOntic AI · Seedance 2.0 mini\n暂无可靠报价，按渠道实际用量收费。',
     approveLabel:'付费生成',rejectLabel:'暂不生成'});
 });
@@ -32,6 +32,6 @@ test('多段、重拍、定制模型、图片发送的实质信息不因缩短�
   assert.ok(cost.question.includes('…'));assert.ok(cost.question.length<200);
 });
 test('异常提交恢复只询问原任务关联，保留原任务ID和不重发语义',()=>{
-  assert.deepEqual(reconcileQuestion('task-recovered'),{id:'film_reconcile',header:'关联原任务',
+  assert.deepEqual(reconcileQuestion('task-recovered'),{id:'cgi_reconcile',header:'关联原任务',
     question:'任务 ID：task-recovered\n请确认是上次提交的原任务。仅关联，不重新生成或收费。',approveLabel:'确认关联',rejectLabel:'取消'});
 });

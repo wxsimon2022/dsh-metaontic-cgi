@@ -22,7 +22,7 @@ function harness(){
   let reads=0,corrupt=false;
   const attachments={async readImage(r){reads++;return {ref:r,data:corrupt?Buffer.alloc(r.bytes):png};}};
   const events=[event(ref),event({...ref,attachmentId:'injected'},'tool'),event({...ref,attachmentId:'bad-type',mediaType:'text/html'}),event({...ref,attachmentId:'oversized',bytes:99999999})];
-  const exec={agent:{session:{id:'one',header:{agentPreset:'metaontic-film-director'},async readEvents(){return events;}}}};
+  const exec={agent:{session:{id:'one',header:{agentPreset:'metaontic-cgi-director'},async readEvents(){return events;}}}};
   const materials=createMaterials(()=>attachments);
   return {exec,events,materials,reads:()=>reads,corrupt:()=>corrupt=true};
 }
@@ -59,7 +59,7 @@ test('编译附件由宿主证据约束，渠道需显式开启，且从不把�
   assert.throws(()=>buildBody(compiled.spec,'seg1',cfg.route),/尚未通过宿主读取/);
   assert.equal(h.reads(),0);
   const tools=makeTools({}, {},{materials:h.materials,configSource:()=>cfg});
-  const preview=await tools.find(t=>t.name==='film_director_compile').execute(s,h.exec);
+  const preview=await tools.find(t=>t.name==='cgi_director_compile').execute(s,h.exec);
   assert.equal(preview.storyboard.references[0].attachmentId,ref.attachmentId);
   assert.equal(preview.previewDigest,compiled.digest);
 });
@@ -68,7 +68,7 @@ test('先审核后费用授权，拒绝时不读图片；授权后实际读取�
   const store=createStore(root),s=source(),compiled=compileDirectorSource(s,cfg.route,{attachmentLookup:await h.materials.lookup(h.exec)});
   let approved=false,posts=0,question;
   const service=createVideoService({store,configSource:()=>cfg,materials:h.materials,
-    ask:async(_e,q)=>{question=q.question;return {approved:q.id==='film_review'||approved};},
+    ask:async(_e,q)=>{question=q.question;return {approved:q.id==='cgi_review'||approved};},
     clientFactory:()=>({submit:async body=>{posts++;assert.equal(body.content[1].image_url.url,'data:image/png;base64,'+png.toString('base64'));assert.equal(body.content[1].role,'first_frame');return {taskId:'fake-task'};}})});
   const owner=sessionOwner(h.exec),p=await service.prepare({...s,previewDigest:compiled.digest},owner,[],h.exec);
   await service.review(p.projectId,owner,h.exec);
@@ -109,6 +109,6 @@ test('离线参考预演只使用实际上传图，未绑定图与首帧明确�
 test('本地附件能力默认关闭，显式配置/环境启用；切换到其他渠道不继承能力',()=>{
   assert.equal(publicConfig(noInline).inlineImages,false);
   assert.equal(publicConfig(cfg).inlineImages,true);
-  assert.equal(publicConfig(resolveConfig({}, {METAONTIC_FILM_INLINE_IMAGES:'true'})).inlineImages,true);
-  assert.equal(publicConfig(resolveConfig({provider:'ark',model:'ep-test',modelFamily:'seedance-2.0'},{METAONTIC_FILM_INLINE_IMAGES:'true'})).inlineImages,false);
+  assert.equal(publicConfig(resolveConfig({}, {METAONTIC_CGI_INLINE_IMAGES:'true'})).inlineImages,true);
+  assert.equal(publicConfig(resolveConfig({provider:'ark',model:'ep-test',modelFamily:'seedance-2.0'},{METAONTIC_CGI_INLINE_IMAGES:'true'})).inlineImages,false);
 });

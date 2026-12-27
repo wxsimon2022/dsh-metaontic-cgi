@@ -12,7 +12,7 @@ import {createVideoService} from '../src/businesses/video/service.js';
 import {exampleStory} from './fixtures/storyboard.mjs';
 const key='mock-story-key-not-real';
 const cfg=(o={})=>resolveConfig({apiKey:key,...o},{});
-const exec={agent:{session:{id:'story-session',header:{agentPreset:'metaontic-film-director'}}}};
+const exec={agent:{session:{id:'story-session',header:{agentPreset:'metaontic-cgi-director'}}}};
 const owner=sessionOwner(exec);
 const compile=(source,config=cfg())=>compileDirectorSource(source,config.route);
 function longStory(){
@@ -126,9 +126,9 @@ test('台词原文、角色绑定、声音及验证明确，无声方案不擅�
 });
 test('编译与预览只读、普通会话禁用、无密钥仍可预览，不接受 Agent 手写 prompt',async()=>{
   const map=new Map(makeTools({}, {}, {configSource:()=>resolveConfig({}, {})}).map(t=>[t.name,t]));
-  const compiler=map.get('film_director_compile');const s=exampleStory();
+  const compiler=map.get('cgi_director_compile');const s=exampleStory();
   const p=compiler.execute(s,exec);assert.equal(p.configured,false);assert.equal(p.requestCount,1);
-  assert.throws(()=>compiler.execute(s,{agent:{session:{header:{agentPreset:'ordinary'}}}}),/AI影视导演/);
+  assert.throws(()=>compiler.execute(s,{agent:{session:{header:{agentPreset:'ordinary'}}}}),/CGI广告导演/);
   assert.throws(()=>compile({...s,plan:{}}),/导演制作方案格式无效/);
   s.storyboard.shots[0].prompt='未审核文本';assert.throws(()=>compile(s),/镜头格式无效/);
 });
@@ -183,36 +183,36 @@ test('正常对话默认省略完整执行提示词；主动查看不改变冻�
     async query(id){return {id,state:'succeeded',videoUrl:'https://cdn.example.test/clip.mp4'};}
   })}).map(tool=>[tool.name,tool]));
   const invoke=(name,input)=>tools.get(name).execute(input,exec);
-  const s=exampleStory(),preview=invoke('film_director_compile',s);
+  const s=exampleStory(),preview=invoke('cgi_director_compile',s);
   const hidden=result=>{
     assert.ok(result.segments.every(segment=>!Object.hasOwn(segment,'prompt')));
     assert.equal(result.compiledPromptsAvailable,true);
   };
   hidden(preview);assert.equal(preview.storyboard.shots.length,3);assert.ok(preview.quality.readyForReview);
-  const explicit=invoke('film_director_compile',{...s,includePrompts:true});
+  const explicit=invoke('cgi_director_compile',{...s,includePrompts:true});
   assert.equal(explicit.previewDigest,preview.previewDigest);
   assert.equal(explicit.segments[0].prompt,compile(s).spec.plan.segments[0].prompt);
-  assert.throws(()=>invoke('film_director_compile',{...s,includePrompts:'true'}),/布尔值/);
-  const saved=await invoke('film_video_prepare',{...s,previewDigest:preview.previewDigest});
+  assert.throws(()=>invoke('cgi_director_compile',{...s,includePrompts:'true'}),/布尔值/);
+  const saved=await invoke('cgi_video_prepare',{...s,previewDigest:preview.previewDigest});
   hidden(saved);assert.equal(saved.digest,preview.previewDigest);
   const id=saved.projectId;
-  hidden(await invoke('film_video_projects',{action:'read',projectId:id}));
-  const read=await invoke('film_video_projects',{action:'read',projectId:id,includePrompts:true});
+  hidden(await invoke('cgi_video_projects',{action:'read',projectId:id}));
+  const read=await invoke('cgi_video_projects',{action:'read',projectId:id,includePrompts:true});
   assert.equal(read.segments[0].prompt,explicit.segments[0].prompt);
   const change={action:'preview',projectId:id,shotId:'s2',changes:{action:'瓜叶被轻风吹向一侧，露出果皮纹理'}};
-  const revised=await invoke('film_video_revise_shot',change);hidden(revised);
-  const revisedText=await invoke('film_video_revise_shot',{...change,includePrompts:true});assert.equal(revisedText.previewDigest,revised.previewDigest);
+  const revised=await invoke('cgi_video_revise_shot',change);hidden(revised);
+  const revisedText=await invoke('cgi_video_revise_shot',{...change,includePrompts:true});assert.equal(revisedText.previewDigest,revised.previewDigest);
   assert.equal(typeof revisedText.segments[0].prompt,'string');
   const batch={action:'preview',projectId:id,edits:[{shotId:change.shotId,changes:change.changes},{shotId:'s3',changes:{action:'完整白兰瓜和切开果肉并排呈现'}}]};
-  hidden(await invoke('film_video_revise_shots',batch));
-  hidden(await invoke('film_video_review',{projectId:id}));
+  hidden(await invoke('cgi_video_revise_shots',batch));
+  hidden(await invoke('cgi_video_review',{projectId:id}));
   assert.doesNotMatch(questions[0].question,/编译提示词|执行提示词/);
   assert.match(questions[0].question,/确认上方方案/);assert.doesNotMatch(questions[0].question,/镜头设计|宣传创意|商品认知/);assert.equal(posts.length,0);
-  await invoke('film_video_submit',{projectId:id,segmentId:'seg1'});
+  await invoke('cgi_video_submit',{projectId:id,segmentId:'seg1'});
   assert.equal(posts.length,1);assert.equal(posts[0].content[0].text,explicit.segments[0].prompt);
   assert.equal(posts[0].ratio,'16:9');assert.equal(posts[0].resolution,'480p');
-  await invoke('film_video_status',{projectId:id,segmentId:'seg1'});
-  hidden(await invoke('film_video_retake',{projectId:id}));
+  await invoke('cgi_video_status',{projectId:id,segmentId:'seg1'});
+  hidden(await invoke('cgi_video_retake',{projectId:id}));
 });
 
 test('无图时省略 references 与空数组等价，错误类型或悬空引用仍拒绝',()=>{

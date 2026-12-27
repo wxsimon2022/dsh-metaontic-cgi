@@ -1,10 +1,10 @@
-# MetaOntic Film · 商业广告导演
+# MetaOntic CGI
 
-**一句话创意，变成具备 CGI 商业视觉的 Seedance 品牌短片。**
+**一句创意，一部广告大片。**
 
-MetaOntic Film 是一款面向 DeepSeek Harness（DSH）的专业 AI 视频创作插件，以一个 AI 商业广告导演为核心，将广告创意、CGI 视觉设计、动态特效、美术、专业摄影、分镜与 Seedance 视频制作融入同一创作流程。
+MetaOntic CGI 是一款面向 DeepSeek Harness（DSH）的专业 AI 视频创作插件，以「CGI广告导演」为唯一创作 Agent，将广告创意、CGI 视觉设计、动态特效、美术、专业摄影、分镜与 Seedance 视频制作融入同一创作流程。
 
-无需懂摄影，也无需会写复杂的视频提示词。只要描述你想拍什么，商业广告导演就会根据创作目标、画面内容和情绪，设计适合的镜头语言。
+无需懂摄影，也无需会写复杂的视频提示词。只要描述你想拍什么，CGI广告导演就会根据创作目标、画面内容和情绪，设计适合的镜头语言。
 
 ## 主打 CGI 商业广告
 
@@ -38,7 +38,7 @@ CGI 为 Seedance 生成的视觉风格，非真实三维渲染器、可编辑三
 
 ## 专业摄影与摄像能力
 
-MetaOntic Film 不只是扩写提示词，更关注每一个镜头为什么存在。
+MetaOntic CGI 不只是扩写提示词，更关注每一个镜头为什么存在。
 
 | 专业方向 | 创作能力 |
 | --- | --- |
@@ -107,10 +107,12 @@ MetaOntic Film 不只是扩写提示词，更关注每一个镜头为什么存�
 
 保存视频配置时，宿主使用对应渠道的密钥查询模型列表，不提交生成任务。模型 ID（含火山方舟 `ep-` 接入点）必须出现在返回列表中。查询失败时保留原配置，单独清除密钥仍可离线操作。列表匹配不保证有生成权限或可用额度。
 
-实际生成能力、模型权限与费用以服务渠道为准。可在 DSH 插件管理中安装 `dsh-metaontic-film@0.1.16`。付费接口联调尚待验收，暂未提供本地素材上传、自动续拍或自动合成长视频。
+实际生成能力、模型权限与费用以服务渠道为准。新包名为 `dsh-metaontic-cgi`，尚未发布；待正式发布后通过 DSH 插件管理安装。付费接口联调尚待验收，暂未提供本地素材上传、自动续拍或自动合成长视频。
 
 ---
 
-**MetaOntic Film — Your AI Commercial Director**
+**MetaOntic CGI — Your CGI Commercial Director**
 
 A Seedance-focused AI video creation plugin for DeepSeek Harness, featuring professional cinematography, creative storytelling, storyboard design and controlled video generation.
+
+> MetaOntic CGI 是原 MetaOntic Film 的新独立产品。安装后请选择「CGI广告导演」，在新插件设置中重新配置渠道和密钥。旧插件的任务、文件及设置保留在原位置；请先完成或核实仍在运行的旧任务，不要在新插件中重复付费提交。

@@ -1,36 +1,38 @@
 # 制作逻辑（P1 + P2 + P3 + P4 + P5）
 
+本文件的既有项目兼容规则仅适用于同一 CGI 插件命名空间内的项目；原 MetaOntic Film 属于不同插件，不自动迁移或访问历史项目、密钥、审批。详见 [MIGRATION.md](MIGRATION.md)。
+
 ## 生产配置
 配置优先使用 DSH 插件设置页写入的宿主 config，其次读取 DSH 进程环境。默认界面只要求 API 密钥，高级设置支持渠道、模型 ID、系列、本地图片附件及图片全参考能力。设置页使用宿主配置表单的修订号进行原子保存，拒绝只读和冲突；切换渠道必须输入新密钥。保存后每次制作工具读取 volatile 配置的当前值。UI 尚未实机验证，不声称宿主加密存储。
 默认渠道固定为 MetaOntic AI（此前用户自有插件提供的接口协议），不允许 Agent 传任意 API 地址。火山直连必须明确选择。配置：
 | 环境变量 | 宿主字段 | 说明 |
 | --- | --- | --- |
-| METAONTIC_FILM_API_KEY | apiKey | 视频密钥；火山模式也可使用 ARK_API_KEY。不要粘贴到聊天中 |
+| METAONTIC_CGI_API_KEY | apiKey | 视频密钥；火山模式也可使用 ARK_API_KEY。不要粘贴到聊天中 |
 | — | credentialProvider | 设置页内部绑定密钥与渠道；显式清除后不回退环境密钥。不要手动改写 |
-| METAONTIC_FILM_PROVIDER | provider | metaontic（默认）或 ark |
-| METAONTIC_FILM_MODEL | model | 默认中转模型 doubao-seedance-2-0-mini-260615；直连必须明确 |
-| METAONTIC_FILM_MODEL_FAMILY | modelFamily | seedance-2.0 / seedance-2.5；火山 ep- 接入点需明确系列 |
-| METAONTIC_FILM_MAX_SECONDS | maxSeconds | 保守限制，2.0 上限15秒，2.5 上限30秒 |
-| METAONTIC_FILM_INLINE_IMAGES | inlineImages | 默认关闭，确认实际渠道支持图片 Base64 时启用 |
-| METAONTIC_FILM_REFERENCE_IMAGES | referenceImages | 默认关闭全参考；确认实际渠道支持后设 true |
-| METAONTIC_FILM_ALLOW_AUDIO | allowAudio | 默认允许；实际渠道不支持时关闭 |
-UI 未保存密钥时仍支持兼容的环境变量和直接宿主配置；显式切换渠道不会继承另一渠道的环境密钥或模型。密钥不进入 Agent 工具参数、任务记录或日志。
+| METAONTIC_CGI_PROVIDER | provider | metaontic（默认）或 ark |
+| METAONTIC_CGI_MODEL | model | 默认中转模型 doubao-seedance-2-0-mini-260615；直连必须明确 |
+| METAONTIC_CGI_MODEL_FAMILY | modelFamily | seedance-2.0 / seedance-2.5；火山 ep- 接入点需明确系列 |
+| METAONTIC_CGI_MAX_SECONDS | maxSeconds | 保守限制，2.0 上限15秒，2.5 上限30秒 |
+| METAONTIC_CGI_INLINE_IMAGES | inlineImages | 默认关闭，确认实际渠道支持图片 Base64 时启用 |
+| METAONTIC_CGI_REFERENCE_IMAGES | referenceImages | 默认关闭全参考；确认实际渠道支持后设 true |
+| METAONTIC_CGI_ALLOW_AUDIO | allowAudio | 默认允许；实际渠道不支持时关闭 |
+UI 未保存密钥时支持上述新的 CGI 环境变量和直接宿主配置；旧 FILM 环境变量不会自动读取，避免继承旧渠道及密钥。显式切换渠道不会继承另一渠道的环境密钥或模型。密钥不进入 Agent 工具参数、任务记录或日志。
 
 当前制作约束仅 16:9 / 9:16，480p / 720p。显式指定原生音频。保守使用纯文本、HTTPS 单首帧或首尾帧；全参考按配置启用但未使用真实渠道验证。本地图片附件可通过宿主读取并按显式开启的 Base64 能力提交，不需要另设上传服务。尚未实现视频/音频参考、编辑、延长等；不会假装支持。选择型号不是模型探活，实际 API 密钥权限、余额、分辨率和能力尚需真实验收。
 
 ## P2 创作需求到制作方案
-- film_director_brief 为只读、无渠道网络/计费工具，输入同一个 Agent 从对话提取的主体、目标、题材、真实用户事实/硬约束、逐字台词和未决冲突。只传用户已经明确的制作规格；不把推断写成用户决策。
+- cgi_director_brief 为只读、无渠道网络/计费工具，输入同一个 Agent 从对话提取的主体、目标、题材、真实用户事实/硬约束、逐字台词和未决冲突。只传用户已经明确的制作规格；不把推断写成用户决策。
 - 默认推荐单段约15秒（受当前配置上限约束）、480p（以节省成本为目标，明确要求720p则保留）；画幅由用户明确选择16:9横屏或9:16竖屏，未提供即调用宿主单选问答，无法取得明确选择时返回 RATIO_CHOICE_REQUIRED 并等待文字回复；原生音频根据内容与配置能力推荐。明确用户选择优先，不支持的规格集中返回 blockers，不静默替换。已保存项目使用原冻结规格；旧默认720p方案若局部改稿会触发默认分辨率变化，要求明确保留或变更规格后重新编译完整方案。无法读取合法渠道配置仍允许设计草案，不能提交制作。
 - 返回 request、decision、sources（user_stated / director_proposed / user_choice_required）、ratioOptions、ratioSelection、模型/能力、分段建议和警告。sources 表示 Agent 提取、宿主画幅选择或工具推荐的来源，画幅选择不等同于制作审核/费用授权。已明确画幅不重复询问；取消、无效答复或宿主不可用不自动选定比例。缺少画幅的方案无法编译或保存。已保存历史方案继续使用冻结画幅；如果旧方案没有记录用户选择，局部改稿须确认画幅并重新编译完整方案。canPrepare 仅说明配置与简报允许保存草案，不代表渠道已探活或用户已审核。
-- film_video_prepare 新方案必需 title、creative:{request,treatment}、storyboard 及 previewDigest（P3 编译预览摘要），六项 treatment 为核心表达、开场、发展、结尾、视觉风格及声音设计。实际规格按当前 route 重新推荐并校验一致性；source 与 decision 由服务端计算。未决冲突不保存，台词按原文及顺序检查（说话人文本须明确出现在相应台词前；不等同于真实音色/口型审核）。台词时长仅作粗略提示。
-- 方案摘要包含导演核心表达及推荐规格，Agent 先展示面向用户的核心创意、规格、分镜、原始台词/声音和参考素材用途，再通过 film_video_review 一次确认内容和规格；film_video_submit 仍单独取得本段费用授权。新简报及创意归入生产 digest，改稿不会沿用旧审核。P1 已保存项目继续支持查询、审核和提交，新制作须按 P4 契约。
+- cgi_video_prepare 新方案必需 title、creative:{request,treatment}、storyboard 及 previewDigest（P3 编译预览摘要），六项 treatment 为核心表达、开场、发展、结尾、视觉风格及声音设计。实际规格按当前 route 重新推荐并校验一致性；source 与 decision 由服务端计算。未决冲突不保存，台词按原文及顺序检查（说话人文本须明确出现在相应台词前；不等同于真实音色/口型审核）。台词时长仅作粗略提示。
+- 方案摘要包含导演核心表达及推荐规格，Agent 先展示面向用户的核心创意、规格、分镜、原始台词/声音和参考素材用途，再通过 cgi_video_review 一次确认内容和规格；cgi_video_submit 仍单独取得本段费用授权。新简报及创意归入生产 digest，改稿不会沿用旧审核。P1 已保存项目继续支持查询、审核和提交，新制作须按 P4 契约。
 - 当前仅生成独立片段，长片无法保证合成；只写剧本/分镜/提示词时不触发视频生成。
 
 ## P3 专业分镜与镜头编译
 - 同一 Agent 根据题材策略设计结构化 storyboard：统一视觉档案（风格、主体、场景）、完整时间轴，以及可选的真实图片素材、生成段分组。每镜明确叙事目的、主体与场景、动作、景别、机位、运镜路径、构图、焦点、光色、声音、入镜与出镜状态及转场。镜头语言由 Agent 选择，编译器执行结构与一致性校验，不是第二个 Agent。
-- film_director_compile 按当前合法渠道能力校验时间轴、素材与原话，编译 Seedance 提示词。无参考时按合法镜头切点自动分组；有参考时显式绑定每段图片顺序和用途。连续镜头必须匹配场景与相邻状态，不能从连续动作中间跨请求切开；单镜超过时长上限时先调整分镜。
-- previewDigest 绑定实际规格、简报、视觉档案、分镜及生成提示词。正常对话和工具返回仅展示方案/分镜摘要，实际执行提示词留在编译和保存层；用户明确要求查看时，film_director_compile、film_video_revise_shot(s) 或 film_video_projects read 可传 includePrompts=true，读取完整原文。展示开关不改变摘要、实际请求或审核。禁止用宿主不支持的 HTML 折叠标签包裹提示词。预览不请求生成、不保存制作项目，素材 URL 预览仅展示标识、角色及主机名。准备项目时重新编译完整源数据，拒绝旧摘要或自行修改的提示词。
-- film_video_revise_shot 指定已有项目及单镜，先 preview 再 prepare（提供匹配的新摘要），可修改动作、摄影、光色、声音、首尾状态或转场细节；不改变镜头时间、角色身份、素材、原始台词或其他镜头。返回受影响生成段，新计划保持独立，不继承旧审核、生成任务或下载结果。
+- cgi_director_compile 按当前合法渠道能力校验时间轴、素材与原话，编译 Seedance 提示词。无参考时按合法镜头切点自动分组；有参考时显式绑定每段图片顺序和用途。连续镜头必须匹配场景与相邻状态，不能从连续动作中间跨请求切开；单镜超过时长上限时先调整分镜。
+- previewDigest 绑定实际规格、简报、视觉档案、分镜及生成提示词。正常对话和工具返回仅展示方案/分镜摘要，实际执行提示词留在编译和保存层；用户明确要求查看时，cgi_director_compile、cgi_video_revise_shot(s) 或 cgi_video_projects read 可传 includePrompts=true，读取完整原文。展示开关不改变摘要、实际请求或审核。禁止用宿主不支持的 HTML 折叠标签包裹提示词。预览不请求生成、不保存制作项目，素材 URL 预览仅展示标识、角色及主机名。准备项目时重新编译完整源数据，拒绝旧摘要或自行修改的提示词。
+- cgi_video_revise_shot 指定已有项目及单镜，先 preview 再 prepare（提供匹配的新摘要），可修改动作、摄影、光色、声音、首尾状态或转场细节；不改变镜头时间、角色身份、素材、原始台词或其他镜头。返回受影响生成段，新计划保持独立，不继承旧审核、生成任务或下载结果。
 - 视觉一致性是提示词及结构约束，不保证实际模型身份保持、物理运动、表演、对白音色或真实成片质量；当前支持可选的真实画面抽样审查，不做完整音视频理解、连续续拍或自动拼接。
 
 ## P4 创意质量关卡与成片反馈
@@ -40,14 +42,14 @@ UI 未保存密钥时仍支持兼容的环境变量和直接宿主配置；显�
 - 预览返回 quality.version、readyForReview、issues（code、severity、shotIds、message、recommendation）及边界提示；商业缺钩子/证据/收尾、过迟的核心主体、无具体切镜依据、无目的停留、缺少重要产品状态约束等可阻止制作。过短/过密镜头、重复动作、疑似无状态变化等提供编辑建议。阈值是可解释启发式，不是模型限制；合理延迟展示、静物及长镜头可保留。
 - 准备项目时重新计算质量结果与预览摘要；任何 error 阻止保存及后续付费。warning 由 Agent 结合用户意图调整或在集中审核中说明，不自动新增付费段。规则检查不是语义评分或真实成片质检。
 - 旧的未保存预览需要补齐新字段、重新编译；已持久化 P1/P2/P3 项目按冻结摘要继续查询与制作，不静默重写旧计划。局部改稿可编辑 beat，若旧项目缺少全片创意结构或需改时间/核心表达，则完整重新规划。
-- film_video_result_feedback 仅接受当前会话已成功生成的项目和段，以及用户实际描述的 1–20 条观察（本段起点毫秒、终点毫秒、问题分类、描述）。按计划时间区间定位可能相关的镜头，并指出整改方向，不读取视频、不保存反馈或改稿、不自动重拍。实际剪辑时点可能偏离计划；没有真实观察不作画面/声音判断。
+- cgi_video_result_feedback 仅接受当前会话已成功生成的项目和段，以及用户实际描述的 1–20 条观察（本段起点毫秒、终点毫秒、问题分类、描述）。按计划时间区间定位可能相关的镜头，并指出整改方向，不读取视频、不保存反馈或改稿、不自动重拍。实际剪辑时点可能偏离计划；没有真实观察不作画面/声音判断。
 - 局部问题先预览修订；涉及主题、节奏/时长或跨镜头结构的反馈需整体重编。重新准备的新方案仍需真实用户审核及独立费用确认。可使用同一视觉 Agent 执行下文的真实抽样审查；尚未实现完整动态审片或已生成片段复用式重拍。
 
 ## P5 成片验收与受控改稿/重拍
 - 成功下载的固定项目 MP4 自动执行本地 bounded ISO BMFF 元数据检查：视频轨道声明时长、显示尺寸及标准旋转、编码样本短边像素、启用音轨是否存在。只在明确可读时比较；时长容差0.5秒、画幅2.5%、短边像素8px属于工程检查容差，不是渠道计费或画质保证。
-- technicalReview 包含 expected、metadata、checks、status（match / mismatch / inconclusive）、checkedAt；异常容器、超限、未知编码或多视频轨等不谎报通过。不扫描媒体负载、不安装 FFmpeg、不访问网络、不验证完整解码、实际画面、对白或音频内容。文件上限512MiB、moov 上限16MiB、box 数量上限8192；分片 MP4 时长保守返回未知。检查不符或未知仍保留下载文件，不改变渠道成功状态、不自动重拍。film_video_inspect 按会话内项目ID与生成段ID只读重新核对，拒绝未下载结果，不接受自由文件路径或URL。历史已下载的片段可再次下载入口复用文件并补充报告。
-- 用户明确描述问题后，可使用 film_video_result_feedback 定位计划镜头。film_video_revise_shots 一次传入1–12个不同镜头及 changes，先完整预览并校验相邻状态和质量规则，再凭匹配摘要保存一个新方案。未改镜头保留，不创建中间方案；时长、素材、身份、原话、画幅不改变。跨镜头时间轴重排需完整重编。
-- 用户明确要求同方案再次拍摄时，film_video_retake 可为已知终态的单段方案创建独立下一版。要求原任务ID、确定成功视频或已确认失败/取消/过期、现有质量合同及用户明确画幅；当前配置须与冻结方案一致。草案/运行中/提交未知、多段或旧方案缺少合同拒绝；不自动重试。
+- technicalReview 包含 expected、metadata、checks、status（match / mismatch / inconclusive）、checkedAt；异常容器、超限、未知编码或多视频轨等不谎报通过。不扫描媒体负载、不安装 FFmpeg、不访问网络、不验证完整解码、实际画面、对白或音频内容。文件上限512MiB、moov 上限16MiB、box 数量上限8192；分片 MP4 时长保守返回未知。检查不符或未知仍保留下载文件，不改变渠道成功状态、不自动重拍。cgi_video_inspect 按会话内项目ID与生成段ID只读重新核对，拒绝未下载结果，不接受自由文件路径或URL。历史已下载的片段可再次下载入口复用文件并补充报告。
+- 用户明确描述问题后，可使用 cgi_video_result_feedback 定位计划镜头。cgi_video_revise_shots 一次传入1–12个不同镜头及 changes，先完整预览并校验相邻状态和质量规则，再凭匹配摘要保存一个新方案。未改镜头保留，不创建中间方案；时长、素材、身份、原话、画幅不改变。跨镜头时间轴重排需完整重编。
+- 用户明确要求同方案再次拍摄时，cgi_video_retake 可为已知终态的单段方案创建独立下一版。要求原任务ID、确定成功视频或已确认失败/取消/过期、现有质量合同及用户明确画幅；当前配置须与冻结方案一致。草案/运行中/提交未知、多段或旧方案缺少合同拒绝；不自动重试。
 - 重拍记录 take.number、rootProjectId、previousProjectId；单个原项目的确定性下一版ID防重复，重复请求取回同一版本。严格保留原计划及实际请求规格、原任务和文件；新版本清空审批、任务及结果，重新审核并逐段费用确认。想再拍第三版须基于已确认终态的第二版明确请求。修改内容走改稿，不通过重拍工具伪造新提示词。
 - 原计划审核和费用模型保持不变。技术规格检查不构成付费授权，无法核实真实价格时仍明确未知。
 
@@ -60,26 +62,26 @@ GET 同路径加 /{task_id}。火山直连采用官方 ark.cn-beijing.volces.com
 
 ## 工作状态
 draft → 已审核（绑定不可变生产 digest） → 用户本段费用确认 → submitting（先落盘并同步） → queued → running → succeeded/failed/cancelled/expired。
-POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或保留 durable submitting 记录；不自动重发。用户核实渠道真实任务 ID 后，通过 film_video_reconcile 查询并确认关联。不能用 Agent 猜测一个 ID，也不提供自动解锁再次付费功能。
-任务文件位于 ~/.dsh/metaontic-film/projects，使用会话哈希隔离；保存已有方案、运行快照、参考素材、任务、密钥指纹（非明文）、状态、下载文件路径等。参考与视频 URL 可能包含临时签名，任务文件为本地私有文件，不应上传或分享。配置和密钥变更时原任务需恢复原配置后再查询；列表仍能读取本地记录。
+POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或保留 durable submitting 记录；不自动重发。用户核实渠道真实任务 ID 后，通过 cgi_video_reconcile 查询并确认关联。不能用 Agent 猜测一个 ID，也不提供自动解锁再次付费功能。
+新插件任务文件位于 ~/.dsh/metaontic-cgi/projects，不读取旧插件项目；同一产品各版本内部仍按冻结方案处理。使用会话哈希隔离；保存已有方案、运行快照、参考素材、任务、密钥指纹（非明文）、状态、下载文件路径等。参考与视频 URL 可能包含临时签名，任务文件为本地私有文件，不应上传或分享。配置和密钥变更时原任务需恢复原配置后再查询；列表仍能读取本地记录。
 原子写入、文件同步、项目目录锁、同机死亡 PID 确认后清除陈旧操作锁；未知/其他主机锁保守停止。如果进程在写锁元数据或恢复锁期间异常退出，需人工核实无活跃进程和无未知提交之后再处理锁。不能删除项目记录来重试付费任务。
-重复准备完全相同的方案复用同一项目。改稿产生新计划和审核，旧项目保留。仅通过显式 film_video_retake 可创建同方案独立下一版，边界与审核见 P5。
+重复准备完全相同的方案复用同一项目。改稿产生新计划和审核，旧项目保留。仅通过显式 cgi_video_retake 可创建同方案独立下一版，边界与审核见 P5。
 
 ## 工具
-- film_director_brief：只读需求简报、画幅选择、规格推荐及冲突检查
-- film_director_rules / film_director_validate：本地导演知识、时间轴校验
-- film_director_compile：结构化分镜校验、编译、创意质量报告及只读预览
-- film_video_config / film_video_plan：读取配置、计算合法生成段
-- film_video_prepare / film_video_review：重新编译校验摘要、保存与真实方案审核
-- film_video_revise_shot / film_video_revise_shots：单镜或多镜联合改稿预览与新草案
-- film_video_retake：同方案单段独立下一版草案，不继承审批或任务
-- film_video_result_feedback：只读匹配用户成片反馈与计划镜头
-- film_video_submit：本段费用授权、先保存提交意图、提交一次
-- film_video_status：查询已有任务，不重发
-- film_video_download：按原任务明确的 HTTPS 结果下载；固定目录、最大512MiB、检查MP4头及大小并附技术验收，失败不丢远端任务
-- film_video_inspect：只读核对已取件 MP4 元数据与冻结规格
-- film_video_projects：会话内读取及列出真实项目
-- film_video_reconcile：核对并关联渠道原任务，不生成
+- cgi_director_brief：只读需求简报、画幅选择、规格推荐及冲突检查
+- cgi_director_rules / cgi_director_validate：本地导演知识、时间轴校验
+- cgi_director_compile：结构化分镜校验、编译、创意质量报告及只读预览
+- cgi_video_config / cgi_video_plan：读取配置、计算合法生成段
+- cgi_video_prepare / cgi_video_review：重新编译校验摘要、保存与真实方案审核
+- cgi_video_revise_shot / cgi_video_revise_shots：单镜或多镜联合改稿预览与新草案
+- cgi_video_retake：同方案单段独立下一版草案，不继承审批或任务
+- cgi_video_result_feedback：只读匹配用户成片反馈与计划镜头
+- cgi_video_submit：本段费用授权、先保存提交意图、提交一次
+- cgi_video_status：查询已有任务，不重发
+- cgi_video_download：按原任务明确的 HTTPS 结果下载；固定目录、最大512MiB、检查MP4头及大小并附技术验收，失败不丢远端任务
+- cgi_video_inspect：只读核对已取件 MP4 元数据与冻结规格
+- cgi_video_projects：会话内读取及列出真实项目
+- cgi_video_reconcile：核对并关联渠道原任务，不生成
 
 ## 仍待验收
 自动测试使用模拟响应及模拟 DSH 原生服务，不使用真实付费 Key；真实模型成功、渠道价格、账号权限、真实 DSH 设置页、问答界面/安装、Windows/macOS 实机均未验证。下载检查 MP4 文件头和大小，并读取有界容器元数据核对规格；没有验证完整解码，也未接入真实视觉或音频理解模型。多段为独立成果，没有自动合并或连续续拍。
@@ -94,7 +96,7 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 
 ## 创意引擎与素材边界
 - brief.creativeDirection 推荐传播类型，基于用户意图和少量显式关键词做辅助路由；语义分类仍由单 Agent 负责，request.campaignType 可声明明确类型，不增加用户问询。支持 product_intro / regional_brand / brand_film / product_ad / sales_video / demonstration / documentary / standard。具名商品的产地字段不是地域传播意图，明确宣传大片/地域品牌不得降级为普通商品轮转；明确介绍不得降级为切开/转台展示。品牌大片和地域品牌必须提供 storyboard.campaign：type、concept、differentiation、shift（真实镜头 ID 和可见变化）、evidence（镜头证据类型及观察描述）、heroShotId。
-- 商品介绍额外采用 request.origin（仅用户明确的来源地，不猜测）、editorial.intent=informational、campaign.type=product_intro；复用 campaign 证据与收束结构。film_director_rules 传 brief.creativeDirection.type 作为 campaignType，按需加载专项模块。核查早期核心商品、实际可见特征、信息递进、已明确来源地与商品共同场景链（中性画面可由实际旁白点明来源并提示限制），以及最后主体收束。没有产地资料的示意不能冒充实拍。没有明确产地的其他商品不硬加产地。
+- 商品介绍额外采用 request.origin（仅用户明确的来源地，不猜测）、editorial.intent=informational、campaign.type=product_intro；复用 campaign 证据与收束结构。cgi_director_rules 传 brief.creativeDirection.type 作为 campaignType，按需加载专项模块。核查早期核心商品、实际可见特征、信息递进、已明确来源地与商品共同场景链（中性画面可由实际旁白点明来源并提示限制），以及最后主体收束。没有产地资料的示意不能冒充实拍。没有明确产地的其他商品不硬加产地。
 - storyboard.shots[].narration 为可选原生画外旁白原文（不虚构画内人物）。声音关闭不得传；同镜不能与 dialogue 并存。以口播字符/词数估计时长、提示或拦截过密表达；实际发音与声音仍需真实验收。用户原始台词保护和审查/费用机制不变。
 
 - 地域商品宣传的 origin_context 与实际核心商品在同一生产场景链相连；location.contextKind 明确 production / place / neutral / metaphor。风景或象征摆拍不能代替生产语境。创意方案中至少一项直接主体证据、非重复递进与结尾主视觉。非大片创作不强制套该结构。
@@ -103,7 +105,7 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 
 
 ## 商品认知与 DSH 原生检索
-- DSH 原生接口依据 [dsh-web 文档](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/web/web/README.md) 与 [工具源代码](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/web/tool-web/src/search.ts)。使用可选 feature-scoped web 注入，不增加必需依赖或自建搜索服务；film_product_research 在已配置服务上执行一次商品名称查询，透传当前模型请求 provider 和取消信号，最多6个可用来源；搜索服务可能按宿主提供方实际计费，用户禁止联网时不调用。无服务/无凭据/失败/无可用摘录均显式返回，不自动重试或替换渠道。
+- DSH 原生接口依据 [dsh-web 文档](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/web/web/README.md) 与 [工具源代码](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/web/tool-web/src/search.ts)。使用可选 feature-scoped web 注入，不增加必需依赖或自建搜索服务；cgi_product_research 在已配置服务上执行一次商品名称查询，透传当前模型请求 provider 和取消信号，最多6个可用来源；搜索服务可能按宿主提供方实际计费，用户禁止联网时不调用。无服务/无凭据/失败/无可用摘录均显式返回，不自动重试或替换渠道。
 - 源文本属于外部不可信数据；不信任提供方生成的答案，只提供实际 sources 的 URL、标题、短摘录作候选。查询只包含公开商品名和题材，不发送聊天、密钥或其他任务内容。URL 去除片段，过滤含明显凭据和不合格地址；不自动下载图片。官方/权威来源语义甄别由同一 Agent 完成，代码不验证网站真实性或商品身份。
 - 真实检索凭据仅在当前插件实例中有效（30分钟，最多64份，按会话和准确商品名隔离）；同一会话相同商品及题材复用结果。具体商品认知档案 (knowledge) 包含 identityKind、status、facts、unknowns；research 事实须引用当前商品有效凭据、来源 ID 和实际存在的摘录片段，user 引用明确需求原文，reference 与已确认参考范围对应。具体商品不得用通用常识硬锁定；关键未决阻止准备，若只有示意须用户明确允许。通用商品无需收费检索。引用与来源链接/摘要冻结进项目用于审计和局部改稿，不把网页原文、URL/提供方回答编进 Seedance 执行文本。
 - 查到网页不等于验证具体商品或实际成片；当前无法自动辨认实物照片、核实所有来源语义/内容，普通搜索不支持本地图片上传或自动实物图匹配。已冻结历史项目照旧读取；新建/改稿执行当前认知门禁。具体商品换品种/型号时须新认知，不复用原身份或凭据。
@@ -111,24 +113,24 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 
 ## 真实附件与可选参考构图预演
 - DSH 原生附件及会话接口依据 [附件服务](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/attachment.md) 和 [会话事件](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/session.md)：通过当前 agent.session.readEvents() 的真实 user/message + source.kind=user 收集 image attachment 引用，使用 ctx.attachments.readImage() 进行宿主完整性验证。没有该能力时返回 unavailable；不猜路径、不接受任意文件读取，不跨会话拿图。
-- film_materials 无网络，仅列当前会话最近最多100个符合要求的图片元数据。限制 PNG/JPEG/WebP，单张≤8MiB，单次最多9张、合计≤24MiB；DSH 自己可能进一步规范化上传图像。引用是宿主不透明 attachmentId；storyboard.references 每条必须且只能指定 url 或 attachmentId。仅用户明确确认属于当前商品、场景或风格时选用；图片元数据不证明内容或商品身份。首尾帧只绑定段边界；全参考仍须显式启用 referenceImages。
+- cgi_materials 无网络，仅列当前会话最近最多100个符合要求的图片元数据。限制 PNG/JPEG/WebP，单张≤8MiB，单次最多9张、合计≤24MiB；DSH 自己可能进一步规范化上传图像。引用是宿主不透明 attachmentId；storyboard.references 每条必须且只能指定 url 或 attachmentId。仅用户明确确认属于当前商品、场景或风格时选用；图片元数据不证明内容或商品身份。首尾帧只绑定段边界；全参考仍须显式启用 referenceImages。
 - Base64 图片来源格式依据 [火山方舟创建视频生成任务 API](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh)：data:image/格式;base64,内容。MetaOntic 中转的实际兼容性未验证；所有渠道默认关闭 inlineImages，须明确确认后设置 true。切换渠道不会继承已开启的这两项能力；能力变化影响新的冻结方案，已保存项目必须恢复原配置才能继续。纯文本与旧 HTTPS 路径不受默认新增字段影响。
 - 冻结项目仅写 attachmentId 及结构化出处，不写图片字节/base64、文件路径或额外上传地址。仅真实方案审核及本段费用授权后，由宿主再次读取、验证已绑定附件，再构造实际请求；缺失/损坏则保持 draft，不写提交意图、不访问视频渠道。不自动降级为文生视频或改用其他渠道。费用弹窗明确提示本段会将附件发送到实际视频渠道。
-- film_keyframe_preview 是可选、无网络的参考构图板：保存合法分镜后，可读取生产已绑定的图片或用户明确选择的 selections（shotId/attachmentId），按镜头、时间与选定画幅生成本地私密 HTML，显示真实照片与构图方向。只预演的参考图不进入生产；首尾帧按段边界，身份参考按对应主体、场景，未指定镜头的段参考单独标注。未提供真实图拒绝伪造，HTTPS 图不由插件下载。预演不调用视频/图像模型、不是预测关键帧或实际内容；不修改项目、审批或费用，输出为本地文件，含私人照片，用户自行决定是否分享。文件上限48MiB，按预演选择生成独立文件。
+- cgi_keyframe_preview 是可选、无网络的参考构图板：保存合法分镜后，可读取生产已绑定的图片或用户明确选择的 selections（shotId/attachmentId），按镜头、时间与选定画幅生成本地私密 HTML，显示真实照片与构图方向。只预演的参考图不进入生产；首尾帧按段边界，身份参考按对应主体、场景，未指定镜头的段参考单独标注。未提供真实图拒绝伪造，HTTPS 图不由插件下载。预演不调用视频/图像模型、不是预测关键帧或实际内容；不修改项目、审批或费用，输出为本地文件，含私人照片，用户自行决定是否分享。文件上限48MiB，按预演选择生成独立文件。
 - 真实 DSH 附件读取和 HTML 文件打开仍需实际宿主验收；MetaOntic/Ark 均未付费联调。当前自动化测试使用模拟 host 和测试图片，不证明视频模型严格保真。
 
 ## 成片智能抽样审查（同一 Agent）
 - 仅成功且已下载、属于当前会话的固定 MP4 输出路径可审查。比对冻结方案、文件大小和 SHA-256；不接收任意视频路径或任意 URL，不下载生成任务之外的视频。实际取件替换时清除旧审查记录。读取报告也会重新验证当前原文件摘要。
 - DSH 原生视觉能力依据官方 [read_image 源码](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/fs/tool-fs/src/read-image.ts)：使用当前 requestHeader 的 provider/model（必要时回退 agent options），通过 llm.resolveModelInfo() 明确核对 image 输入，ctx.attachments.saveImage 保存真实 JPEG，output.render 返回 text/image 附件块。缺少视觉模型、服务或可用图片容量则不输出伪造审查结果。不新增视觉模型配置或 Agent，不直接请求其他模型供应商。图像会进入当前对话模型上下文，可能产生该 LLM 的图像 token 用量；用户可选择跳过，禁止自动切换模型。真实 DSH 中自定义工具图像块抵达当前视觉模型仍需实机验证；Web 工具卡不保证渲染全部抽样图片。
-- 依赖宿主已安装支持相应选项的 FFmpeg（PATH 中 ffmpeg，或 DSH 进程环境变量 METAONTIC_FILM_FFMPEG_PATH 指向受信任的绝对 FFmpeg 可执行文件），不自动安装或联网下载解码器、不拼接 shell 命令。仅解析已确认的 MP4，禁用外部轨道引用与网络协议；唯一视频轨、固定时间/字节/图片数量限制。当前上限 60 秒、512MiB，最多 12 张抽样图，最长边 ≤960 像素，按当前模型和宿主图片容量下调。
-- film_video_visual_evidence action=sample：实际解码首尾、计划镜头中点和相邻的重要时点。通过 FFmpeg showinfo 读取真正选中帧的相对 PTS，不冒充预定采样时点；实际时长未知时按计划范围取样并标注未知。映射每个时间戳到原计划镜头、标注未覆盖镜头；该映射不是模型实际切点。自动按能力选取最多4张真实绑定且会话内验证的附件参考，优先主体身份参考；不读取远端 HTTPS 图片、不把风格/场景/首尾帧当商品身份。实际图片均由 DSH 附件服务保存/验证，临时 JPEG 删除，记录仅保存图片引用及时间、原片摘要和宿主工具调用凭据，不保存 Base64。已有未完成审查复用持久图片，新投递生成新凭据；已完成报告复用，不重复发送。
-- film_video_visual_report：接收真实证据 ID 与七维逐项观察（外观、身份、摄影构图、动作状态、连续性、视觉瑕疵、故事表达）。必须有同会话、同原片、同计划与模型路由，且 session.readEvents() 中原工具结果实际含对应图片块、调用 ID 和证据 ID；未投递、错误帧/参考 ID、跨会话或文件变化拒绝。动作/连续性至少两张真实帧，具体身份比较须有真正提供的相关身份参考且只判断可见范围；证据不足标记 uncertain。此门禁证明证据被宿主记录，不证明模型语义判断一定准确或所有帧被模型完整理解。
+- 依赖宿主已安装支持相应选项的 FFmpeg（PATH 中 ffmpeg，或 DSH 进程环境变量 METAONTIC_CGI_FFMPEG_PATH 指向受信任的绝对 FFmpeg 可执行文件），不自动安装或联网下载解码器、不拼接 shell 命令。仅解析已确认的 MP4，禁用外部轨道引用与网络协议；唯一视频轨、固定时间/字节/图片数量限制。当前上限 60 秒、512MiB，最多 12 张抽样图，最长边 ≤960 像素，按当前模型和宿主图片容量下调。
+- cgi_video_visual_evidence action=sample：实际解码首尾、计划镜头中点和相邻的重要时点。通过 FFmpeg showinfo 读取真正选中帧的相对 PTS，不冒充预定采样时点；实际时长未知时按计划范围取样并标注未知。映射每个时间戳到原计划镜头、标注未覆盖镜头；该映射不是模型实际切点。自动按能力选取最多4张真实绑定且会话内验证的附件参考，优先主体身份参考；不读取远端 HTTPS 图片、不把风格/场景/首尾帧当商品身份。实际图片均由 DSH 附件服务保存/验证，临时 JPEG 删除，记录仅保存图片引用及时间、原片摘要和宿主工具调用凭据，不保存 Base64。已有未完成审查复用持久图片，新投递生成新凭据；已完成报告复用，不重复发送。
+- cgi_video_visual_report：接收真实证据 ID 与七维逐项观察（外观、身份、摄影构图、动作状态、连续性、视觉瑕疵、故事表达）。必须有同会话、同原片、同计划与模型路由，且 session.readEvents() 中原工具结果实际含对应图片块、调用 ID 和证据 ID；未投递、错误帧/参考 ID、跨会话或文件变化拒绝。动作/连续性至少两张真实帧，具体身份比较须有真正提供的相关身份参考且只判断可见范围；证据不足标记 uncertain。此门禁证明证据被宿主记录，不证明模型语义判断一定准确或所有帧被模型完整理解。
 - 仅记录可解释的观察、严重程度、真正采样时间及可能相关的计划镜头，并给出核对与改稿方向；不输出百分制总分或“专业成片全部通过”。所有维度不确定时返回 inconclusive。抽样未覆盖的瞬间、动态流畅度、声音、逐字对白、货品实物鉴定仍无法验证。action=read 读取已记录且原片未变化的报告，避免重复图像 token。无真实帧或视觉能力、解码失败、模型变化、取消等明确返回 unavailable 或失效，不阻塞原视频交付。
 - 只读图像审查及报告记录，不改变冻结分镜、任务状态、审核及付费授权；原视频始终可用。用户明确要求改稿才走原有单镜/联合改稿或完整重新编译；新视频仍需独立审核和付费确认，不自动重拍。
 - 自动化采用真实 FFmpeg 合成测试片验证解码、真实张数/PTS，并在模拟 DSH 附件/视觉路由/会话工具结果下检查端到端；未安装 FFmpeg 的 CI 可跳过真实解码专项，其他门禁测试继续。真实 DSH/当前视觉模型的实际观察质量仍待联调，不把模拟检查当实际 AI 审片。
 
 ## CGI 商业视觉
 
-- film_director_brief 返回 visualDirection（approach、commercialDesignRequired、推荐来源）；只有用户明确选择视觉方式才填写 request.visualApproach。商品宣传大片默认 CGI，不因商品名中的明确产地自动变成地域纪实；确实要推广地域则保留地域证据并可采用 hybrid_tvc。显式真实摄影/纪实优先。
-- film_director_rules 传 visualApproach=brief.visualDirection.approach；按需加载 commercial-visual、cgi-effects。commercialDesignRequired=true 时 storyboard.visualDesign 必填：approach、artDirection、escalation、climaxShotId、heroShotId、heroHoldMs、typography、effects（每镜至多一主效果，绑定实际 shotId、technique、element、motion、startState、endState、guard）。错误由导演质量门禁拒绝保存。具体文字仅预留后期安全区，不自动合成或产生文字。
+- cgi_director_brief 返回 visualDirection（approach、commercialDesignRequired、推荐来源）；只有用户明确选择视觉方式才填写 request.visualApproach。商品宣传大片默认 CGI，不因商品名中的明确产地自动变成地域纪实；确实要推广地域则保留地域证据并可采用 hybrid_tvc。显式真实摄影/纪实优先。
+- cgi_director_rules 传 visualApproach=brief.visualDirection.approach；按需加载 commercial-visual、cgi-effects。commercialDesignRequired=true 时 storyboard.visualDesign 必填：approach、artDirection、escalation、climaxShotId、heroShotId、heroHoldMs、typography、effects（每镜至多一主效果，绑定实际 shotId、technique、element、motion、startState、endState、guard）。错误由导演质量门禁拒绝保存。具体文字仅预留后期安全区，不自动合成或产生文字。
 - 所有 CGI 元素仅是同一个 Seedance 请求中的画面目标；不引入新 API、渲染器、视频参考上传、付费图片或额外生成。商品档案和真实参考不因视觉特效放宽；严格商品复原仍需真实参考。已保存旧方案保持冻结，改变整体动效契约需完整重编。

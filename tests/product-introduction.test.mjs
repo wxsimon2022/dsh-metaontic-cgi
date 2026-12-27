@@ -112,14 +112,14 @@ test('非农产品介绍使用真实用途和结构，不强制产地、切面�
   const r=compile(s);assert.deepEqual(codes(r),[]);assert.equal(r.spec.ratio,'9:16');assert.doesNotMatch(r.spec.plan.segments[0].prompt,/民勤|蜜瓜|瓜田|商品来源地/);
 });
 test('DSH 模拟工具原始诉求→画幅选择→编译，返回真实简报意图且默认隐藏执行提示词',async()=>{
-  const exec={agent:{session:{id:'intro-test',header:{agentPreset:'metaontic-film-director'}}}};
+  const exec={agent:{session:{id:'intro-test',header:{agentPreset:'metaontic-cgi-director'}}}};
   let calls=0;
   const ctx={get(name){if(name==='userQuestions')return {ask:async q=>{calls++;return {answers:[{id:q.questions[0].id,selected:['16:9 横屏']}]};}};}};
   const tools=new Map(makeTools(ctx,{}, {configSource:cfg}).map(t=>[t.name,t]));
-  const b=await tools.get('film_director_brief').execute(user,exec);
+  const b=await tools.get('cgi_director_brief').execute(user,exec);
   assert.equal(calls,1);assert.equal(b.creativeDirection.type,'product_intro');assert.equal(b.request.ratio,'16:9');
   const s=intro();s.creative.request={...b.request,generateAudio:true};
-  const r=await tools.get('film_director_compile').execute(s,exec);
+  const r=await tools.get('cgi_director_compile').execute(s,exec);
   assert.equal(r.quality.readyForReview,true);assert.equal(r.canPrepare,true);assert.equal(r.segments.length,1);assert.equal(r.segments[0].prompt,undefined);
   assert.equal(r.storyboard.shots[0].narration,'这是民勤蜜瓜。');
 });

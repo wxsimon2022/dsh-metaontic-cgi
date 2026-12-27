@@ -28,7 +28,7 @@ export function viewProject(p,{includePlan=false}={}){
       const j=p.jobs[s.id];
       return {segmentId:s.id,startMs:s.startMs,endMs:s.endMs,state:j.state==='submitting'?'submission_unknown':j.state,
         taskId:j.taskId??null,resultAvailable:!!j.videoUrl,localPath:j.localPath??null,bytes:j.bytes??null,
-        error:j.error??null,queryError:j.queryError??null,...(j.technicalReview?{technicalReview:j.technicalReview}:{}),...(j.visualReview?{visualReviewRecorded:{status:j.visualReview.status,frameCount:j.visualReview.frameCount,issueCount:j.visualReview.issues?.length??0,evidenceId:j.visualReview.evidenceId,notice:'已记录抽样视觉审查；使用 film_video_visual_evidence action=read 验证当前文件并查看'}}:{}),...(includePlan?{prompt:s.prompt,referenceIds:s.referenceIds}:{})};
+        error:j.error??null,queryError:j.queryError??null,...(j.technicalReview?{technicalReview:j.technicalReview}:{}),...(j.visualReview?{visualReviewRecorded:{status:j.visualReview.status,frameCount:j.visualReview.frameCount,issueCount:j.visualReview.issues?.length??0,evidenceId:j.visualReview.evidenceId,notice:'已记录抽样视觉审查；使用 cgi_video_visual_evidence action=read 验证当前文件并查看'}}:{}),...(includePlan?{prompt:s.prompt,referenceIds:s.referenceIds}:{})};
     }),
     ...(includePlan?{shots:p.spec.plan.shots,references:p.spec.plan.references.map(r=>({id:r.id,kind:r.kind,role:r.role,...publicReferenceLocator(r)})),digest:p.digest,...(p.spec.creative?{creative:p.spec.creative}:{}),...(p.spec.storyboard?{storyboard:publicStoryboard(p.spec.storyboard),compilerVersion:p.spec.compilerVersion}:{}),...(p.spec.quality?{quality:p.spec.quality}:{})}:{}),
     costEstimate:null,costNotice:'暂不能可靠估价，按真实渠道实际用量计费；每段单独取得制作授权。',

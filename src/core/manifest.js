@@ -1,6 +1,6 @@
 import {VISUAL_APPROACHES} from '../businesses/director/visual-direction.js';
 import {CAMPAIGN_TYPES} from '../businesses/director/creative-engine.js';
-export const AGENT_ID = 'metaontic-film-director';
+export const AGENT_ID = 'metaontic-cgi-director';
 export const TASKS = Object.freeze(['creative','script','storyboard','prompt','revision','review']);
 export const SCENES = Object.freeze(['general','commercial','product','food','agriculture','tourism','corporate','documentary','dialogue','action','animation']);
 export const MODELS = Object.freeze(['seedance-2.0','seedance-2.5','unknown']);

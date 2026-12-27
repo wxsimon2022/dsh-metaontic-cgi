@@ -1,5 +1,5 @@
-export const PLUGIN_ID='metaontic-film';
-export const PLUGIN_PACKAGE='dsh-metaontic-film';
+export const PLUGIN_ID='metaontic-cgi';
+export const PLUGIN_PACKAGE='dsh-metaontic-cgi';
 export const DEFAULT_MODEL='doubao-seedance-2-0-mini-260615';
 export const families=['seedance-2.0','seedance-2.5'];
 export const providers=['metaontic','ark'];
@@ -18,7 +18,7 @@ export function normalizeKey(key){
   if(value&&/\s|^authorization:/i.test(value))throw Error('API 密钥格式无效');
   return value;
 }
-export const MODEL_CHECK_PATH='/plugins/dsh-metaontic-film/check-model';
+export const MODEL_CHECK_PATH='/plugins/dsh-metaontic-cgi/check-model';
 export const modelErrors={
   key:'请先填写视频 API 密钥，再校验模型。',
   config:'模型或渠道配置无效，请检查模型 ID、系列和密钥绑定。',

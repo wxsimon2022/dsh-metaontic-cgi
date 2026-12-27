@@ -14,7 +14,7 @@ import {lambStory,weakLambStory} from './fixtures/lamb-commercial.mjs';
 import {exampleStory} from './fixtures/storyboard.mjs';
 
 const cfg=resolveConfig({apiKey:'fake-quality-test-key'},{});
-const exec={agent:{session:{id:'quality-session',header:{agentPreset:'metaontic-film-director'}}}};
+const exec={agent:{session:{id:'quality-session',header:{agentPreset:'metaontic-cgi-director'}}}};
 const owner=sessionOwner(exec);
 const compile=s=>compileDirectorSource(s,cfg.route);
 const errors=r=>r.spec.quality.issues.filter(i=>i.severity==='error').map(i=>i.code);
@@ -92,11 +92,11 @@ test('实际保存重算质量门禁，失败不创建项目、不调用付费�
 });
 test('DSH工具开放只读质量预览，不带Key仍可设计；普通会话禁用；模块按题材加载',()=>{
   const tools=new Map(makeTools({}, {}, {configSource:()=>resolveConfig({}, {})}).map(t=>[t.name,t]));
-  const p=tools.get('film_director_compile').execute(lambStory(),exec);
+  const p=tools.get('cgi_director_compile').execute(lambStory(),exec);
   assert.equal(p.quality.readyForReview,true);assert.equal(p.canPrepare,false);
-  const q=tools.get('film_director_compile').execute(weakLambStory(),exec);
+  const q=tools.get('cgi_director_compile').execute(weakLambStory(),exec);
   assert.equal(q.quality.readyForReview,false);
-  assert.throws(()=>tools.get('film_director_compile').execute(lambStory(),{agent:{session:{header:{agentPreset:'other'}}}}),/AI影视导演/);
+  assert.throws(()=>tools.get('cgi_director_compile').execute(lambStory(),{agent:{session:{header:{agentPreset:'other'}}}}),/CGI广告导演/);
   const rules=loadRules({scene:'food',task:'storyboard',modelFamily:'seedance-2.0',auxiliaryScenes:['agriculture','commercial']});
   assert.ok(rules.modules.includes('knowledge/creative-direction.md'));assert.match(rules.instructions,/省略时间/);
 });

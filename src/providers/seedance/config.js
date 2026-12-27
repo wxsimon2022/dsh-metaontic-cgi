@@ -19,32 +19,32 @@ function bool(v,fallback){if(v==null||v==='')return fallback;if(v===true||v==='t
 export function resolveConfig(host={},env=process.env){
   const hostValue=key=>configured(host[key]);
   const read=(key,variable,fallback,inherit=true)=>present(hostValue(key))?hostValue(key):inherit&&present(env[variable])?env[variable]:fallback;
-  const envProvider=String(env.METAONTIC_FILM_PROVIDER||'metaontic').trim();
-  const provider=String(read('provider','METAONTIC_FILM_PROVIDER','metaontic')).trim();
+  const envProvider=String(env.METAONTIC_CGI_PROVIDER||'metaontic').trim();
+  const provider=String(read('provider','METAONTIC_CGI_PROVIDER','metaontic')).trim();
   if(!Object.hasOwn(CHANNELS,provider))throw Error('视频渠道配置无效');
   const bound=hostValue('credentialProvider');
   if(present(bound)&&bound!==provider)throw Error('密钥绑定渠道不一致，请在插件设置中重新配置');
   const channel=CHANNELS[provider];
   // A route chosen in the UI must not inherit a different provider's model or credential.
   const sameProvider=provider===envProvider;
-  const model=String(read('model','METAONTIC_FILM_MODEL',channel.defaultModel||'',sameProvider)).trim();
-  const declared=read('modelFamily','METAONTIC_FILM_MODEL_FAMILY','',sameProvider);
+  const model=String(read('model','METAONTIC_CGI_MODEL',channel.defaultModel||'',sameProvider)).trim();
+  const declared=read('modelFamily','METAONTIC_CGI_MODEL_FAMILY','',sameProvider);
   const family=validateModel(provider,model,declared);
   const defaultMax=family==='seedance-2.0'?15:30;
-  const max=Number(read('maxSeconds','METAONTIC_FILM_MAX_SECONDS',defaultMax));
+  const max=Number(read('maxSeconds','METAONTIC_CGI_MAX_SECONDS',defaultMax));
   if(!Number.isInteger(max)||max<4||max>defaultMax)throw Error('单段时长能力值超出系列参考范围');
   // Explicit UI clearing is authoritative. Legacy host configs and env remain supported.
   const rawKey=present(bound)?hostValue('apiKey'):(present(hostValue('apiKey'))?hostValue('apiKey'):
-    provider==='ark'?(sameProvider&&env.METAONTIC_FILM_API_KEY||env.ARK_API_KEY||''):
-    sameProvider?env.METAONTIC_FILM_API_KEY||'':'');
+    provider==='ark'?(sameProvider&&env.METAONTIC_CGI_API_KEY||env.ARK_API_KEY||''):
+    sameProvider?env.METAONTIC_CGI_API_KEY||'':'');
   const apiKey=normalizeKey(rawKey);
   const route={provider,model,family,origin:channel.origin,path:channel.path,minSeconds:4,maxSeconds:max,
     // Conservative defaults; multimedia extensions must be configured intentionally.
-    referenceImages:bool(read('referenceImages','METAONTIC_FILM_REFERENCE_IMAGES',false,sameProvider),false),
-    ...(bool(read('inlineImages','METAONTIC_FILM_INLINE_IMAGES',false,sameProvider),false)?{inlineImages:true}:{}),
-    allowAudio:bool(read('allowAudio','METAONTIC_FILM_ALLOW_AUDIO',true),true),
+    referenceImages:bool(read('referenceImages','METAONTIC_CGI_REFERENCE_IMAGES',false,sameProvider),false),
+    ...(bool(read('inlineImages','METAONTIC_CGI_INLINE_IMAGES',false,sameProvider),false)?{inlineImages:true}:{}),
+    allowAudio:bool(read('allowAudio','METAONTIC_CGI_ALLOW_AUDIO',true),true),
     ratios:['16:9','9:16'],resolutions:['480p','720p']};
-  return {route,apiKey,binding:apiKey?hash('metaontic-film-credential-v1:'+apiKey):null,configured:!!apiKey};
+  return {route,apiKey,binding:apiKey?hash('metaontic-cgi-credential-v1:'+apiKey):null,configured:!!apiKey};
 }
 export function publicConfig(config){
   return {configured:config.configured,provider:config.route.provider,model:config.route.model,modelFamily:config.route.family,

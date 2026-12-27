@@ -7,7 +7,7 @@
 ```text
 src/
   index.js                  宿主入口
-  presets/film-director.js  唯一原生预设
+  presets/cgi-director.js  唯一原生预设
   platform/dsh.js           DSH 适配、会话隔离、工具注册和卸载
   platform/materials.js     真实会话附件发现、验证和按需读取
   platform/visual-host.js   当前视觉路由确认、持久图块与工具结果凭据
@@ -34,9 +34,9 @@ tests/                      路由、校验与模拟宿主生命周期
 不创建第二个 Agent。LLM 每次仍是同一会话模型；规则工具只返回文本知识，不发起第二个模型调用。系统提示词作用域以 DSH 当前预设为准，不依据普通聊天推断；工具执行也校验预设。规则加载严格白名单，不读用户传入路径。每次只加载任务+场景所需规则，辅助场景最多2种，知识最多3项。
 
 ## 数据流
-用户 → AI影视导演 → film_director_rules(题材/任务/模型) → 导演方案 → film_director_validate(可选) → 分镜/可复制提示词。
+用户 → CGI广告导演 → cgi_director_rules(题材/任务/模型) → 导演方案 → cgi_director_validate(可选) → 分镜/可复制提示词。
 设计时间轴使用毫秒整数；shot=叙事镜头，segment=一次生成请求，不一一对应。素材列表是当前请求真实资产映射，模型提示词编号不能代替真实资产。
-实际制作：一句创意 → film_director_brief 提取需求、读取配置、用户选择画幅并推荐其他规格 → 商品认知（有必要才复用 DSH 原生网页检索）→ 导演创意方案、视觉档案、结构化分镜 → film_director_compile 校验、分组、编译及创意设计质量审查 → prepare 持久化（重新编译校验预览摘要，绑定简报、规格和分镜）→ 可选真实图片参考构图板（不生成图像）→ review 集中审核创意和规格 → submit 独立费用确认 → 记录任务 → status → download + technicalReview → 真实抽样视觉审查（可选，当前同一视觉 Agent）→ 用户反馈/联合改稿或独立重拍（明确请求、新审核及费用确认）。本阶段独立片段，不自动续拍/合成。详见 PRODUCTION.md。
+实际制作：一句创意 → cgi_director_brief 提取需求、读取配置、用户选择画幅并推荐其他规格 → 商品认知（有必要才复用 DSH 原生网页检索）→ 导演创意方案、视觉档案、结构化分镜 → cgi_director_compile 校验、分组、编译及创意设计质量审查 → prepare 持久化（重新编译校验预览摘要，绑定简报、规格和分镜）→ 可选真实图片参考构图板（不生成图像）→ review 集中审核创意和规格 → submit 独立费用确认 → 记录任务 → status → download + technicalReview → 真实抽样视觉审查（可选，当前同一视觉 Agent）→ 用户反馈/联合改稿或独立重拍（明确请求、新审核及费用确认）。本阶段独立片段，不自动续拍/合成。详见 PRODUCTION.md。
 
 ## 路线图与边界
 1. **P0 基础与导演**：DSH 预设/模块化提示词/Seedance 设计/离线测试已开发；真实宿主安装待验收。

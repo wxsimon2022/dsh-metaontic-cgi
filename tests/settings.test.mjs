@@ -10,7 +10,7 @@ const snapshot=(value={},overrides={})=>({status:'ready',writable:true,revision:
 const patch=(value,ops)=>({...value,...Object.fromEntries(ops.map(o=>[o.path[0],o.value]))});
 test('真实 Schemastery volatile schema：默认不覆盖环境，读取 get()，密钥和能力实时生效',()=>{
   const config=Config({});
-  const env={METAONTIC_FILM_API_KEY:secret,METAONTIC_FILM_ALLOW_AUDIO:'false',METAONTIC_FILM_MAX_SECONDS:'10'};
+  const env={METAONTIC_CGI_API_KEY:secret,METAONTIC_CGI_ALLOW_AUDIO:'false',METAONTIC_CGI_MAX_SECONDS:'10'};
   let c=resolveConfig(config,env);
   assert.equal(c.apiKey,secret);assert.equal(c.route.allowAudio,false);assert.equal(c.route.maxSeconds,10);
   const changed=Config({provider:'metaontic',apiKey:arkKey,credentialProvider:'metaontic',allowAudio:true});
@@ -33,16 +33,16 @@ test('渠道切换不复用已保存密钥，必须填写新密钥和 Ark 模型
   assert.throws(()=>saveOps(s,{...switched,key:arkKey}),/模型 ID/);
   assert.throws(()=>saveOps(s,{...switched,key:arkKey,model:'ep-example'}),/系列/);
   const next=patch(s.value,saveOps(s,{...switched,key:arkKey,model:'ep-example',modelFamily:'seedance-2.0'}));
-  assert.equal(resolveConfig(next,{METAONTIC_FILM_API_KEY:secret}).apiKey,arkKey);
+  assert.equal(resolveConfig(next,{METAONTIC_CGI_API_KEY:secret}).apiKey,arkKey);
   assert.throws(()=>resolveConfig({...next,provider:'metaontic'},{}),/绑定渠道/);
-  assert.equal(resolveConfig({provider:'ark',model:'ep-example',modelFamily:'seedance-2.0'},{METAONTIC_FILM_API_KEY:secret}).configured,false);
+  assert.equal(resolveConfig({provider:'ark',model:'ep-example',modelFamily:'seedance-2.0'},{METAONTIC_CGI_API_KEY:secret}).configured,false);
 });
 test('保存模型时不覆盖密钥，显式清除后不继承环境密钥',()=>{
   const s=snapshot({provider:'metaontic',apiKey:secret,credentialProvider:'metaontic'});
   const ops=saveOps(s,{...draftOf(s),model:'doubao-seedance-2-0-mini-260615'});
   assert.ok(!ops.some(x=>x.path[0]==='apiKey'));
   const cleared=patch(s.value,saveOps(s,{...draftOf(s),clear:true}));
-  assert.equal(resolveConfig(cleared,{METAONTIC_FILM_API_KEY:secret}).configured,false);
+  assert.equal(resolveConfig(cleared,{METAONTIC_CGI_API_KEY:secret}).configured,false);
 });
 test('宿主不可写、修订冲突或保存失败时拒绝，无原始异常泄漏',async()=>{
   const s=snapshot(),d={...draftOf(s),key:secret};
@@ -58,11 +58,11 @@ test('实际构建的客户端以宿主 loader 注册正确命名空间、原生
   let mod,slot;
   const React={createElement:(type,props,...children)=>({type,props,children}),useCallback:x=>x,useSyncExternalStore:(s,g)=>g(),useState:x=>[typeof x==='function'?x():x,()=>{}],useEffect(){},useRef:x=>({current:x}),useId:()=>':test:'};
   runInNewContext(await readFile(new URL('../dist/client.js',import.meta.url),'utf8'),{window:{__ModuleLoader__:{load:x=>mod=x}}});
-  assert.equal(mod.id,'dsh-metaontic-film');
+  assert.equal(mod.id,'dsh-metaontic-cgi');
   const runtime=mod.factory(name=>{assert.equal(name,'react');return React;});
   const form={getSnapshot:()=>snapshot({apiKey:secret}),subscribe:()=>()=>{}};
-  runtime.apply({configForms:{get:id=>{assert.equal(id,'metaontic-film');return form;}},effect:f=>f(),slots:{inject:(name,f)=>{assert.equal(name,'plugins.bundle.config');return f();},register:(spec,Page)=>slot={spec,Page}}});
-  assert.equal(slot.spec.key,'dsh-metaontic-film');
+  runtime.apply({configForms:{get:id=>{assert.equal(id,'metaontic-cgi');return form;}},effect:f=>f(),slots:{inject:(name,f)=>{assert.equal(name,'plugins.bundle.config');return f();},register:(spec,Page)=>slot={spec,Page}}});
+  assert.equal(slot.spec.key,'dsh-metaontic-cgi');
   const page=slot.Page({});
   assert.ok(JSON.stringify(page).includes('password'));assert.ok(!JSON.stringify(page).includes(secret));
   assert.match(JSON.stringify(slot.Page({view:'summary'})),/已保存密钥/);
@@ -78,7 +78,7 @@ test('宿主详情覆盖：中英文均指定包内空白文档，README 仅保�
     assert.ok(pkg.files.includes(locale.meta.detail));
     assert.equal((await readFile(new URL(locale.meta.detail,root),'utf8')).trim(),'');
   }
-  assert.match(await readFile(new URL('README.md',root),'utf8'),/MetaOntic Film/);
+  assert.match(await readFile(new URL('README.md',root),'utf8'),/MetaOntic CGI/);
 });
 
 test('精简配置页交互：折叠高级设置、保存与取消、清除密钥、换渠道不复用',async()=>{
@@ -88,7 +88,7 @@ test('精简配置页交互：折叠高级设置、保存与取消、清除密�
     createElement:(type,props,...children)=>({type,props,children}),
     useCallback:x=>x,useSyncExternalStore:(s,g)=>g(),useEffect(){},
     useState(initial){const i=index++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},
-    useRef:x=>({current:x}),useId:()=>':film:',
+    useRef:x=>({current:x}),useId:()=>':cgi:',
   };
   runInNewContext(await readFile(new URL('../dist/client.js',import.meta.url),'utf8'),{AbortSignal,fetch:verified,window:{__ModuleLoader__:{load:x=>mod=x}}});
   const form={getSnapshot:()=>current,subscribe:()=>()=>{},mutate:async(ops,revision)=>{
@@ -102,20 +102,20 @@ test('精简配置页交互：折叠高级设置、保存与取消、清除密�
     if(!node||typeof node!=='object')return [];
     return [...(predicate(node)?[node]:[]),...(node.children??[]).flatMap(c=>all(c,predicate))];
   }
-  const byId=(page,suffix)=>all(page,n=>n.props?.id===':film:'+suffix)[0];
+  const byId=(page,suffix)=>all(page,n=>n.props?.id===':cgi:'+suffix)[0];
   const byButton=(page,label)=>all(page,n=>n.type==='button'&&n.children.includes(label))[0];
   let page=render();
   assert.match(JSON.stringify(page),/MetaOntic AI/);
   assert.match(JSON.stringify(page),/默认 Seedance 2.0 mini/);
   assert.ok(!JSON.stringify(page).includes('README'));
-  assert.equal(all(page,n=>n.props?.className==='mf-card').length,1);
+  assert.equal(all(page,n=>n.props?.className==='mcgi-card').length,1);
   const toggle=byButton(page,'高级设置');
   const panel=byId(page,'advanced');
   assert.equal(toggle.props['aria-controls'],panel.props.id);
   assert.equal(toggle.props['aria-expanded'],false);
   assert.equal(panel.props.hidden,true);
-  assert.equal(all(page,n=>n.props?.className==='mf-state').length,1);
-  assert.equal(all(page,n=>n.props?.className==='mf-footer').length,1);
+  assert.equal(all(page,n=>n.props?.className==='mcgi-state').length,1);
+  assert.equal(all(page,n=>n.props?.className==='mcgi-footer').length,1);
   assert.equal(byId(page,'model'),undefined);
   assert.equal(byButton(page,'保存配置').props.disabled,true);
   assert.equal(byButton(page,'取消改动'),undefined);
@@ -143,7 +143,7 @@ test('精简配置页交互：折叠高级设置、保存与取消、清除密�
   page=render();assert.equal(byId(page,'key').props.disabled,true);
   await page.props.onSubmit({preventDefault(){}});
   assert.equal(writes,2);assert.equal(current.value.apiKey,'');
-  assert.equal(resolveConfig(current.value,{METAONTIC_FILM_API_KEY:secret}).configured,false);
+  assert.equal(resolveConfig(current.value,{METAONTIC_CGI_API_KEY:secret}).configured,false);
   page=render();assert.match(JSON.stringify(page),/已清除密钥/);
   assert.ok(!JSON.stringify(page).includes(secret));
 });
@@ -175,7 +175,7 @@ test('宿主按渠道读取有效模型与密钥，只读查询且不跟随重�
     return list(DEFAULT_MODEL);
   },{}),'ok');
   assert.equal(await checkModel(host,draft,async()=>list(DEFAULT_MODEL+'-other'),{}),'missing');
-  assert.equal(await checkModel(host,draft,async()=>list(DEFAULT_MODEL),{METAONTIC_FILM_MODEL:DEFAULT_MODEL+'-other'}),'missing');
+  assert.equal(await checkModel(host,draft,async()=>list(DEFAULT_MODEL),{METAONTIC_CGI_MODEL:DEFAULT_MODEL+'-other'}),'missing');
   const ark={provider:'ark',model:'ep-example',modelFamily:'seedance-2.0',key:arkKey};
   assert.equal(await checkModel(host,ark,async(url,options)=>{
     assert.equal(url,'https://ark.cn-beijing.volces.com/api/v3/models');

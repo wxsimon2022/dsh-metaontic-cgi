@@ -45,8 +45,8 @@ export function sampleTargets(durationMs,shots,limit=MAX_REVIEW_FRAMES){
   return [...points].sort((a,b)=>a-b);
 }
 function configuredBinary(env=process.env){
-  const path=env.METAONTIC_FILM_FFMPEG_PATH;
-  if(path&&!isAbsolute(path))throw Error('METAONTIC_FILM_FFMPEG_PATH 必须是宿主配置的绝对可执行文件路径');
+  const path=env.METAONTIC_CGI_FFMPEG_PATH;
+  if(path&&!isAbsolute(path))throw Error('METAONTIC_CGI_FFMPEG_PATH 必须是宿主配置的绝对可执行文件路径');
   return path||'ffmpeg';
 }
 export async function extractVideoFrames(file,targets,{signal,env=process.env}={}){
@@ -54,7 +54,7 @@ export async function extractVideoFrames(file,targets,{signal,env=process.env}={
     targets.some((v,i)=>!Number.isSafeInteger(v)||v<0||v>=60000||(i>0&&v<=targets[i-1])))throw Error('审查采样时点不合法');
   if(signal?.aborted)throw Error('成片审查已取消');
   const binary=configuredBinary(env);
-  const temporary=await mkdtemp(join(tmpdir(),'metaontic-film-frames-'));
+  const temporary=await mkdtemp(join(tmpdir(),'metaontic-cgi-frames-'));
   try{
     // Sequential decode preserves decoded PTS. Selecting first frame after
     // each target is different from claiming an exact requested seek time.
@@ -71,7 +71,7 @@ export async function extractVideoFrames(file,targets,{signal,env=process.env}={
         {signal,timeout:60000,maxBuffer:1024*1024,windowsHide:true,encoding:'utf8'}));
     }catch(error){
       if(signal?.aborted)throw Error('成片审查已取消');
-      if(error?.code==='ENOENT')throw Error('宿主未安装 FFmpeg 或 DSH 进程找不到 ffmpeg；可配置 METAONTIC_FILM_FFMPEG_PATH，不自动安装');
+      if(error?.code==='ENOENT')throw Error('宿主未安装 FFmpeg 或 DSH 进程找不到 ffmpeg；可配置 METAONTIC_CGI_FFMPEG_PATH，不自动安装');
       throw Error('无法可靠解码成片抽样画面（解码失败或超时），保留原视频');
     }
     const timestamps=[...stderr.matchAll(/\bn:\s*(\d+)\s+pts:\s*-?\d+\s+pts_time:\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)/gi)];
