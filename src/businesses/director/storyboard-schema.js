@@ -49,10 +49,23 @@ const campaign=object({type:enumOf(CAMPAIGN_TYPES),concept:str,differentiation:s
 const visualEffect=object({shotId:str,technique:enumOf(VISUAL_EFFECTS),element:str,motion:str,startState:str,endState:str,guard:str},['shotId','technique','element','motion','startState','endState','guard']);
 export const visualDesignSchema=object({approach:enumOf(VISUAL_APPROACHES),artDirection:str,escalation:str,climaxShotId:str,heroShotId:str,
   heroHoldMs:int,typography:enumOf(['none','post_production']),effects:arr(visualEffect,120)},['approach','artDirection','escalation','climaxShotId','heroShotId','heroHoldMs','typography','effects']);
-export const storyboardSchema=object({
-  visualBible:object({style,subjects:arr(subject,12),locations:arr(location,12)},['style','subjects','locations']),
-  shots:arr(directorShotSchema,120),references:arr(reference,9),groups:arr(group,75),editorial:editorialSchema,campaign,visualDesign:visualDesignSchema,
-},['visualBible','shots']);
+export const visualBibleSchema=object({style,subjects:arr(subject,12),locations:{...arr(location,12),minItems:1}},['style','subjects','locations']);
+// These three misplaced sibling modules alone have a lossless compatibility
+// path. New plans must use the canonical root-level fields.
+export const storyboardSiblingSchemas=Object.freeze({editorial:editorialSchema,campaign,visualDesign:visualDesignSchema});
+const visualBibleInputSchema={
+  ...visualBibleSchema,
+  description:'视觉一致性档案仅包含 style（mood、palette、lighting、texture）、subjects 数组、locations 数组。editorial、campaign、visualDesign 是 storyboard 同级字段，不要嵌套在此档案内。以下三个兼容字段仅用于纠正旧的误放。',
+  properties:{...visualBibleSchema.properties,...Object.fromEntries(Object.entries(storyboardSiblingSchemas).map(([key,value])=>[key,{...value,description:'兼容误放；新方案请填写 storyboard.'+key+'，不要填写在 visualBible 内。'}]))}
+};
+export const storyboardSchema={
+  ...object({
+    visualBible:visualBibleInputSchema,
+    shots:arr(directorShotSchema,120),references:arr(reference,9),groups:arr(group,75),
+    ...Object.fromEntries(Object.entries(storyboardSiblingSchemas).map(([key,value])=>[key,{...value,description:'storyboard 根级字段，与 visualBible、shots 同级。'}])),
+  },['visualBible','shots']),
+  description:'分镜对象：visualBible、shots、references、groups、editorial、campaign、visualDesign 均为直接子字段，不嵌套到视觉一致性档案。'
+};
 export const directorSourceSchema=object({title:str,creative:creativeSchema,storyboard:storyboardSchema},['title','creative','storyboard']);
 export const directorPrepareSchema=object({title:str,creative:creativeSchema,storyboard:storyboardSchema,previewDigest:str},['title','creative','storyboard','previewDigest']);
 
