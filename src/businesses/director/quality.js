@@ -1,9 +1,9 @@
 // Editorial guardrails, deliberately not a semantic or actual-video quality score.
 // Thresholds below are heuristics for short-form planning, never provider limits.
 import {assessProductKnowledge} from './product-knowledge.js';
-import {assessCampaign} from './creative-engine.js';
+import {assessCampaign,recommendCreativeDirection} from './creative-engine.js';
 import {assessProductFidelity} from './product-fidelity.js';
-export const QUALITY_VERSION='director-quality-v4';
+export const QUALITY_VERSION='director-quality-v5';
 const compact=v=>String(v??'').trim().replace(/[\s，。！、；：,.!;:]/gu,'');
 const genericLink=/^(?:自然(?:切换|衔接|过渡|转场)|流畅(?:衔接|过渡)|顺畅(?:衔接|过渡)|切镜|切换|转场|承接上一个镜头|承接上一镜|保持连贯)$/u;
 const role=(shot,name)=>shot.beat?.roles.includes(name)===true;
@@ -14,7 +14,8 @@ export function assessDirectorQuality(story,brief,researchEvidence=[]){
   const add=(code,severity,message,recommendation,shotIds=[])=>issues.push({code,severity,shotIds,message,recommendation});
   const shots=story.shots,editorial=story.editorial;
   const duration=brief.decision.durationSeconds*1000;
-  const commercial=editorial?.intent==='commercial'||['commercial','product'].includes(brief.request.scene);
+  const intent=recommendCreativeDirection(brief.request).type;
+  const commercial=!['product_intro','demonstration','documentary'].includes(intent)&&(editorial?.intent==='commercial'||['commercial','product'].includes(brief.request.scene)||['product_ad','sales_video','regional_brand','brand_film'].includes(intent));
   const missing=shots.filter(s=>!s.beat).map(s=>s.id);
   if(!editorial)add('EDITORIAL_MISSING','error','缺少全片创意与节奏设计。','补齐 editorial：目的、统一视觉意象、情绪曲线、节奏与核心主体。');
   if(missing.length)add('SHOT_BEAT_MISSING','error','部分镜头缺少叙事职能与画面变化设计。','逐镜补齐 beat：角色职能、主体/环境运动或有意停留、可见变化、观众可获得的信息和情绪。',missing);
@@ -48,6 +49,12 @@ export function assessDirectorQuality(story,brief,researchEvidence=[]){
     const b=shot.beat;
     if(i&&shot.transitionIn!=='continuous'&&(!hasText(shot.transitionDetail)||genericLink.test(compact(shot.transitionDetail)))){
       add('TRANSITION_WITHOUT_LINK','error','剪辑切换缺少具体连接依据。','说明前镜结束如何通过因果、同一主体、图形、运动、空间、视线或声音连接本镜；普通切镜也要说明叙事关系。',[shots[i-1].id,shot.id]);
+    }
+    if(shot.narration){
+      const cjk=(shot.narration.match(/[\u3400-\u9fff]/gu)??[]).length;
+      const words=(shot.narration.match(/[A-Za-z0-9]+(?:['-][A-Za-z0-9]+)*/g)??[]).length;
+      if(cjk/4+words/2.5+0.25>(shot.endMs-shot.startMs)/1000)
+        add('NARRATION_TOO_DENSE','error','画外旁白的粗略口播预算超过本镜时长。','精简导演自拟旁白或重新分配时长；用户原始台词不得自行删改。预算是启发式，不是实测语速。',[shot.id]);
     }
     if(!b)continue;
     if(b.subjectMotion==='still'&&!hasText(b.holdReason))add('HOLD_WITHOUT_REASON','error','画面选择有意停留，但缺少停留目的。','补充 holdReason（例如让观众看清材质、表情或收束主视觉），或改为真实主体/环境动作。',[shot.id]);

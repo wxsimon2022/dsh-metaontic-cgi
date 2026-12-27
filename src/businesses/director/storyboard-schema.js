@@ -6,7 +6,7 @@ export const SHOT_SIZES=Object.freeze({extreme_wide:'大远景',wide:'远景',fu
 export const ANGLES=Object.freeze({eye_level:'平视',low:'低机位',high:'高机位',overhead:'顶视',ground:'贴地',over_shoulder:'过肩',pov:'主观视角'});
 export const MOVEMENTS=Object.freeze({static:'固定机位',push_in:'推近',pull_out:'拉远',pan:'横摇',tilt:'纵摇',track:'平移',orbit:'环绕',crane:'升降',handheld:'手持',follow:'跟拍',aerial:'航拍'});
 export const TRANSITIONS=Object.freeze({start:'开场',cut:'切镜',match_cut:'匹配剪辑',continuous:'连续运动'});
-export const EDITORIAL_INTENTS=Object.freeze(['commercial','narrative','observational','demonstration']);
+export const EDITORIAL_INTENTS=Object.freeze(['commercial','informational','narrative','observational','demonstration']);
 export const RHYTHMS=Object.freeze(['restrained','balanced','energetic']);
 export const BEAT_ROLES=Object.freeze({hook:'吸引',context:'建立情境',development:'推进',evidence:'可见证据',climax:'高潮',payoff:'收束记忆点',response:'反应',atmosphere:'氛围'});
 export const SUBJECT_MOTIONS=Object.freeze({subject:'主体动作',environment:'环境变化',still:'有意停留'});
@@ -39,7 +39,7 @@ export const beatSchema=object(beatFields,['roles','subjectMotion','visibleChang
 export const directorShotSchema=object({
   id:str,startMs:int,endMs:int,purpose:str,subjectIds:arr(str,12),locationId:str,action:str,camera:cameraSchema,
   transitionIn:enumOf(Object.keys(TRANSITIONS)),transitionDetail:str,entryState:str,exitState:str,
-  light:str,sound:str,dialogue:arr(dialogue,30),beat:beatSchema,
+  light:str,sound:str,narration:{type:'string',maxLength:250,description:'可选的实际画外旁白原文；仅在启用原生声音时使用，不虚构画内人物。'},dialogue:arr(dialogue,30),beat:beatSchema,
 },['id','startMs','endMs','purpose','subjectIds','locationId','action','camera','transitionIn','entryState','exitState']);
 const reference=object({id:str,kind:enumOf(['image']),role:enumOf(['first_frame','last_frame','reference_image']),url:str,attachmentId:str,source:enumOf(['user_provided','user_confirmed','unverified']),scope:enumOf(['product_exterior','product_interior','product_full','scene','style'])},['id','kind','role']);
 const group=object({id:str,shotIds:arr(str,120),referenceIds:arr(str,9),reason:str},['id','shotIds','referenceIds']);
