@@ -187,3 +187,23 @@ test('宿主按渠道读取有效模型与密钥，只读查询且不跟随重�
   assert.equal(await checkModel(host,draft,async()=>Response.json({},{status:401}),{}),'auth');
   assert.equal(await checkModel(host,draft,async()=>{throw Error(secret);},{}),'unavailable');
 });
+test('高级设置保存本地图片及全参考能力，换渠道不会继承已开启的能力',()=>{
+  const s=snapshot();
+  const enabled=patch(s.value,saveOps(s,{...draftOf(s),inlineImages:'on',referenceImages:'on'}));
+  assert.equal(enabled.inlineImages,true);assert.equal(enabled.referenceImages,true);
+  const switched=editProvider(draftOf(snapshot(enabled)),'ark');
+  const next=patch(enabled,saveOps(snapshot(enabled),{...switched,model:'ep-test',modelFamily:'seedance-2.0',key:arkKey}));
+  assert.equal(next.inlineImages,false);assert.equal(next.referenceImages,false);
+  assert.equal(resolveConfig(next,{}).route.inlineImages,undefined);
+});
+
+test('只改图片开关时校验现有模型，仅写入图片开关',async()=>{
+  const current=snapshot({provider:'ark',model:'ep-example',modelFamily:'seedance-2.0',apiKey:arkKey});
+  let payload,changes;
+  const form={getSnapshot:()=>current,mutate:ops=>{changes=ops;return true;}};
+  await persistForm(form,{...draftOf(current),inlineImages:'on'},async(_,options)=>{
+    payload=JSON.parse(options.body);return verified();
+  });
+  assert.deepEqual(payload,{provider:'ark',model:'ep-example',modelFamily:'seedance-2.0',key:''});
+  assert.deepEqual(changes,[{op:'set',path:['inlineImages'],value:true}]);
+});

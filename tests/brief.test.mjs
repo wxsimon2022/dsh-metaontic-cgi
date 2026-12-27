@@ -107,18 +107,18 @@ test('原生导演工具读简报不发 HTTP，不暴露密钥，普通会话不
 });
 test('画幅缺失时用真实宿主选择，选中竖屏/横屏才写入简报；显式画幅不再询问',async()=>{
   const missing=request({platform:'widescreen'});delete missing.ratio;
-  let calls=0;let chosen='9:16 竖屏（短视频 / 信息流）';
+  let calls=0;let chosen='9:16 竖屏';
   const ctx={get(name){if(name==='userQuestions')return {ask:async payload=>{
     calls++;assert.equal(payload.questions.length,1);const q=payload.questions[0];
-    assert.equal(q.id,'film_ratio');assert.equal(q.multiSelect,false);
-    assert.deepEqual(q.options.map(x=>x.label),['16:9 横屏（广告 / 宣传片）','9:16 竖屏（短视频 / 信息流）']);
+    assert.equal(q.id,'film_ratio');assert.equal(q.multiSelect,false);assert.equal(q.header,'选择画幅');assert.equal(q.question,'请选择视频比例。');
+    assert.deepEqual(q.options.map(x=>x.label),['16:9 横屏','9:16 竖屏']);
     return {answers:[{id:q.id,selected:[chosen]}]};
   }}}};
   const tool=makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='film_director_brief');
   const vertical=await tool.execute(missing,execution);
   assert.equal(calls,1);assert.equal(vertical.request.ratio,'9:16');assert.equal(vertical.decision.ratio,'9:16');
   assert.equal(vertical.sources.ratio,'user_stated');assert.equal(vertical.ratioSelection.status,'selected');assert.equal(vertical.canPrepare,true);
-  chosen='16:9 横屏（广告 / 宣传片）';
+  chosen='16:9 横屏';
   const horizontal=await tool.execute({...missing,platform:'short_feed'},execution);
   assert.equal(horizontal.decision.ratio,'16:9');assert.equal(calls,2);
   const direct=await tool.execute(request({ratio:'9:16'}),execution);
@@ -134,14 +134,14 @@ test('取消、无宿主或无效画幅选择均阻塞，不替用户选中宽�
     if(name==='approval')return {config:{policy}};
   }});
   for(const ctx of [{},host(undefined),host({answers:[]}),host({answers:[{id:'film_ratio',selected:['未知选项']}]}),
-    host({answers:[{id:'film_ratio',selected:['16:9 横屏（广告 / 宣传片）','9:16 竖屏（短视频 / 信息流）']}]}),
-    host({answers:[{id:'film_ratio',custom:'帮我决定'}]}),host({answers:[{id:'film_ratio',selected:['16:9 横屏（广告 / 宣传片）']}]},'never')]){
+    host({answers:[{id:'film_ratio',selected:['16:9 横屏','9:16 竖屏']}]}),
+    host({answers:[{id:'film_ratio',custom:'帮我决定'}]}),host({answers:[{id:'film_ratio',selected:['16:9 横屏']}]},'never')]){
       const r=await run(ctx);assert.equal(r.decision.ratio,null);assert.equal(r.canPrepare,false);
       assert.ok(r.blockers.some(b=>b.code==='RATIO_CHOICE_REQUIRED'));
   }
   const custom=await run(host({answers:[{id:'film_ratio',custom:'9:16',selected:[]}]}));
   assert.equal(custom.request.ratio,'9:16');assert.equal(custom.canPrepare,true);
-  const aborted=await run(host({answers:[{id:'film_ratio',selected:['16:9 横屏（广告 / 宣传片）']}]}),{...execution,signal:AbortSignal.abort()});
+  const aborted=await run(host({answers:[{id:'film_ratio',selected:['16:9 横屏']}]}),{...execution,signal:AbortSignal.abort()});
   assert.equal(aborted.ratioSelection.status,'cancelled');assert.equal(aborted.canPrepare,false);
 });
 test('完整新流程：简报默认值→方案持久化→一次规格与创意审核→独立费用授权→一次提交',async t=>{
@@ -157,13 +157,15 @@ test('完整新流程：简报默认值→方案持久化→一次规格与创�
   assert.equal((await service.prepare(spec,owner)).projectId,p.projectId);
   await assert.rejects(service.submit(p.projectId,'seg1',owner,execution),/审核/);
   assert.equal((await service.review(p.projectId,owner,execution)).status,'draft');
-  assert.match(questions[0].question,/请同时确认导演推荐参数/);
-  assert.match(questions[0].question,/核心表达：真实产地与瓜果质感/);
-  assert.match(questions[0].question,/制作费用另确认/);
+  assert.equal(questions[0].header,'确认方案');
+  assert.match(questions[0].question,/确认上方方案？本次不扣费/);
+  assert.match(questions[0].question,/480p/);
+  assert.doesNotMatch(questions[0].question,/核心表达|开场|结尾|推荐参数/);
+  assert.equal(questions[0].approveLabel,'确认方案');
   assert.equal(posts,0);
   assert.equal((await service.review(p.projectId,owner,execution)).status,'reviewed');
   assert.equal((await service.submit(p.projectId,'seg1',owner,execution)).segments[0].state,'draft');
-  assert.match(questions[2].question,/按渠道实际用量收费/);assert.equal(posts,0);
+  assert.equal(questions[2].header,'确认付费');assert.equal(questions[2].approveLabel,'付费生成');assert.match(questions[2].question,/按渠道实际用量收费/);assert.equal(posts,0);
   assert.equal((await service.submit(p.projectId,'seg1',owner,execution)).segments[0].taskId,'fake-task');
   await service.submit(p.projectId,'seg1',owner,execution);assert.equal(posts,1);
   const stored=JSON.parse(await readFile(join(dir,'projects',p.projectId+'.json'),'utf8'));

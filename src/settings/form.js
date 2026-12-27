@@ -1,21 +1,22 @@
 // Pure, browser-safe form logic. Never expose the stored key in a view model.
 import {MODEL_CHECK_PATH,modelErrors,providers,normalizeKey,validateModel} from './constants.js';
+const capability=value=>value===true?'on':value===false?'off':'inherit';
 export function viewOf(snapshot={}){
   snapshot=snapshot??{};
   const value=snapshot.value??{};
   const provider=providers.includes(value.provider)?value.provider:'metaontic';
   const storedKey=Boolean(snapshot.secrets?.apiKey||value.apiKey);
   return {provider,model:value.model||'',modelFamily:value.modelFamily||'',
-    credentialProvider:value.credentialProvider||'',storedKey,revision:snapshot.revision};
+    inlineImages:capability(value.inlineImages),referenceImages:capability(value.referenceImages),credentialProvider:value.credentialProvider||'',storedKey,revision:snapshot.revision};
 }
 export function draftOf(snapshot={}){
-  const {provider,model,modelFamily,revision}=viewOf(snapshot);
-  return {provider,model,modelFamily,key:'',clear:false,revision};
+  const {provider,model,modelFamily,inlineImages,referenceImages,revision}=viewOf(snapshot);
+  return {provider,model,modelFamily,inlineImages,referenceImages,key:'',clear:false,revision};
 }
 export function editProvider(draft,provider){
   if(!providers.includes(provider))throw Error('视频渠道配置无效');
   if(provider===draft.provider)return draft;
-  return {...draft,provider,model:'',modelFamily:'',key:'',clear:false};
+  return {...draft,provider,model:'',modelFamily:'',inlineImages:'off',referenceImages:'off',key:'',clear:false};
 }
 export function saveOps(snapshot,draft){
   if(snapshot?.status!=='ready'||snapshot.writable===false||snapshot.revision==null)throw Error('宿主配置暂不可写');
@@ -37,20 +38,28 @@ export function saveOps(snapshot,draft){
     set('model',model);
     set('modelFamily',family);
   }
+  for(const field of ['inlineImages','referenceImages']){
+    const next=draft[field]??old[field];
+    if(!['inherit','on','off'].includes(next))throw Error('图片能力设置无效');
+    if(next!==old[field]){
+      if(next==='inherit')throw Error('请通过宿主配置管理恢复环境继承');
+      set(field,next==='on');
+    }
+  }
   if(key||draft.clear){
     set('apiKey',key);
     set('credentialProvider',provider);
   }
   return ops;
 }
-async function verifyDraft(ops,request){
+async function verifyDraft(ops,request,old){
   const values=Object.fromEntries(ops.map(op=>[op.path[0],op.value]));
   let result;
   try{
     const response=await request(MODEL_CHECK_PATH,{
       method:'POST',credentials:'same-origin',redirect:'error',signal:AbortSignal.timeout(12000),
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({provider:values.provider,model:values.model,modelFamily:values.modelFamily,key:values.apiKey||''}),
+      body:JSON.stringify({provider:values.provider??old.provider,model:values.model??old.model,modelFamily:values.modelFamily??old.modelFamily,key:values.apiKey||''}),
     });
     if(response.ok)result=(await response.json()).result;
   }catch{throw Error(modelErrors.host);}
@@ -65,7 +74,7 @@ export async function persistForm(form,draft,request=globalThis.fetch){
   const old=viewOf(before);
   const clearOnly=draft.clear&&draft.provider===old.provider&&draft.model.trim()===old.model&&draft.modelFamily===old.modelFamily;
   if(draft.clear&&!clearOnly)throw Error('请单独清除密钥，不能同时更改模型。');
-  if(!clearOnly)await verifyDraft(ops,request);
+  if(!clearOnly)await verifyDraft(ops,request,old);
   const latest=form.getSnapshot();
   if(latest?.revision!==before.revision||latest.status!=='ready'||latest.writable===false)
     throw Error('配置已在其他位置修改，请刷新后重试');

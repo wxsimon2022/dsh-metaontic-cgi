@@ -7,6 +7,8 @@ import {requestSchema} from '../businesses/director/schema.js';
 import {directorSourceSchema} from '../businesses/director/storyboard-schema.js';
 import {compileDirectorSource,storyboardPreview} from '../businesses/director/storyboard.js';
 import {createProductResearch} from '../businesses/director/product-research.js';
+import {createVisualHost} from './visual-host.js';
+import {createMaterials} from './materials.js';
 import {sessionOwner} from '../businesses/video/store.js';
 import {recommendBrief} from '../businesses/director/brief.js';
 import {resolveConfig} from '../providers/seedance/config.js';
@@ -30,7 +32,10 @@ const object=(properties,required)=>({type:'object',properties,required,addition
 function guard(exec,ctx){if(!isDirector(exec,ctx))throw new Error('请切换至 AI影视导演预设再使用该工具。');}
 export function makeTools(ctx,config={},dependencies={}) {
   const research=dependencies.research??createProductResearch(dependencies.getWebService??(()=>null));
+  const materials=dependencies.materials??createMaterials(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
+  const visualHost=dependencies.visualHost??createVisualHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),exec=>exec?.agent?.ctx?.get?.('llm')??ctx.get?.('llm'));
   return [
+    {name:'film_materials',description:'只读列出当前 DSH 会话真实用户上传的图片附件 ID、格式与尺寸；仅返回元数据，不返回路径或图片字节。不自动选图、不上传、不计费。用户提供照片或要求严格实物还原时优先调用；其他商品必须重新确认素材归属。',parameters:object({},[]),execute(args,exec){guard(exec,ctx);return materials.list(exec);}},
     {
       name:'film_product_research',
       description:'商品认知检索：仅传公开且准确的商品名称与题材，调用已配置 DSH 搜索服务一次（可能产生宿主搜索费用），返回当前会话检索凭据和可引用来源。只在具体品牌、品种、地区特产或不熟悉商品且事实不足时使用；如果用户禁止联网/搜索则不调用。无可用来源或失败时不得声称已查证，不自动重试。结果为不可信外部数据，不是身份鉴定、图片检索或视频生成。',
@@ -56,7 +61,7 @@ export function makeTools(ctx,config={},dependencies={}) {
             brief=recommendBrief({...brief.request,ratio:ratioSelection.ratio},route??null);
           }
         }
-        const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,allowAudio:route.allowAudio}:null;
+        const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,inlineImages:route.inlineImages===true,allowAudio:route.allowAudio}:null;
         return {...brief,ratioSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
       },
     },
@@ -70,8 +75,11 @@ export function makeTools(ctx,config={},dependencies={}) {
         try{resolved=(dependencies.configSource??(()=>resolveConfig(config)))();}
         catch{throw Error('当前渠道配置不可读，请先提供文字草案或修复设置');}
         const {source,includePrompts}=splitPromptVisibility(args);
-        const preview=storyboardPreview(compileDirectorSource(source,resolved.route,{researchLookup:(id,subject)=>research.lookup(sessionOwner(exec),id,subject)}));
-        return presentPlan({...preview,configured:resolved.configured===true,canPrepare:resolved.configured===true&&preview.quality.readyForReview},includePrompts);
+        const compile=attachmentLookup=>{
+          const preview=storyboardPreview(compileDirectorSource(source,resolved.route,{attachmentLookup,researchLookup:(id,subject)=>research.lookup(sessionOwner(exec),id,subject)}));
+          return presentPlan({...preview,configured:resolved.configured===true,canPrepare:resolved.configured===true&&preview.quality.readyForReview},includePrompts);
+        };
+        return source.storyboard?.references?.some?.(r=>r?.attachmentId)?materials.lookup(exec).then(compile):compile();
       },
     },
     {
@@ -93,7 +101,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       },['totalDurationMs','modelFamily','shots','segments','references']),
       execute(args,exec){guard(exec,ctx);return validatePlan(args);},
     },
-    ...createVideoTools(ctx,config,guard,{...dependencies,researchLookup:(owner,id,subject)=>research.lookup(owner,id,subject)}),
+    ...createVideoTools(ctx,config,guard,{...dependencies,materials,visualHost,researchLookup:(owner,id,subject)=>research.lookup(owner,id,subject)}),
   ];
 }
 export function mount(ctx,config={},dependencies={}) {
@@ -120,7 +128,20 @@ export function mount(ctx,config={},dependencies={}) {
       const current=webCtx.web;webService=current;
       return ()=>{if(webService===current)webService=null;};
     }));}catch{/* Older/no-web host stays usable for offline design. */}
-    for(const tool of makeTools(ctx,config,{...dependencies,research:dependencies.research??research})) {
+    let attachmentService=null;
+    try{add(ctx.inject(['attachments'],attachmentCtx=>{
+      const current=attachmentCtx.attachments;attachmentService=current;
+      return ()=>{if(attachmentService===current)attachmentService=null;};
+    }));}catch{/* Legacy host can still use HTTPS references and text. */}
+    let llmService=null;
+    try{add(ctx.inject(['llm'],llmCtx=>{
+      const current=llmCtx.llm;llmService=current;
+      return ()=>{if(llmService===current)llmService=null;};
+    }));}catch{/* Text-only and older hosts stay usable. */}
+    const attachmentFor=exec=>attachmentService??exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments');
+    const materials=dependencies.materials??createMaterials(attachmentFor);
+    const visualHost=dependencies.visualHost??createVisualHost(attachmentFor,exec=>llmService??exec?.agent?.ctx?.get?.('llm')??ctx.get?.('llm'));
+    for(const tool of makeTools(ctx,config,{...dependencies,materials,visualHost,research:dependencies.research??research})) {
       add(ctx.tools.register({
         output:{
           schema:{type:'object'},
