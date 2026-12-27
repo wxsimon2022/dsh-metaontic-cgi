@@ -1,4 +1,5 @@
 import {VISUAL_APPROACHES,VISUAL_EFFECTS} from './visual-direction.js';
+import {PEAK_TARGETS} from './cgi-production-design.js';
 import {IDEA_FEATURE_ASPECTS,IDEA_BASES,IDEA_CLIMAX_TYPES} from './product-idea.js';
 import {CAMPAIGN_TYPES,CAMPAIGN_EVIDENCE,LOCATION_CONTEXTS} from './creative-engine.js';
 import {IDENTITY_KINDS,KNOWLEDGE_STATES,KNOWLEDGE_ASPECTS,KNOWLEDGE_BASES} from './product-knowledge.js';
@@ -49,8 +50,11 @@ const campaign=object({type:enumOf(CAMPAIGN_TYPES),concept:str,differentiation:s
 // All effects are scoped to a real shot. Exact text remains post-production only.
 const visualEffect=object({shotId:str,technique:enumOf(VISUAL_EFFECTS),element:str,motion:str,startState:str,endState:str,guard:str},['shotId','technique','element','motion','startState','endState','guard']);
 const productIdea=object({subjectId:str,feature:object({aspect:enumOf(IDEA_FEATURE_ASPECTS),basis:enumOf(IDEA_BASES),statement:str},['aspect','basis','statement']),proofShotId:str,mechanism:str,climaxType:enumOf(IDEA_CLIMAX_TYPES),climaxResult:str,heroResult:str},['subjectId','feature','proofShotId','mechanism','climaxType','climaxResult','heroResult']);
+const productionArt=object({surface:str,lighting:str,space:str,props:str},['surface','lighting','space','props']);
+const productionPeak=object({target:enumOf(PEAK_TARGETS),start:str,turn:str,end:str},['target','start','turn','end']);
+const productionDesign=object({art:productionArt,openingImage:str,peak:productionPeak,heroComposition:str},['art','openingImage','peak','heroComposition']);
 export const visualDesignSchema=object({approach:enumOf(VISUAL_APPROACHES),artDirection:str,escalation:str,climaxShotId:str,heroShotId:str,
-  heroHoldMs:int,typography:enumOf(['none','post_production']),effects:arr(visualEffect,120),productIdea:{...productIdea,description:'商品 CGI 商业方案必填；绑定真实核心商品事实、证据镜头与产品视觉高潮，不以装饰特效冒充产品卖点。'}},['approach','artDirection','escalation','climaxShotId','heroShotId','heroHoldMs','typography','effects']);
+  heroHoldMs:int,typography:enumOf(['none','post_production']),effects:arr(visualEffect,120),productionDesign:{...productionDesign,description:'纯商品 CGI 商业广告必填。镜头可执行的光学材质、空间、布光、道具策略，开场、三阶段商品状态和末镜构图。'},productIdea:{...productIdea,description:'商品 CGI 商业方案必填；绑定真实核心商品事实、证据镜头与产品视觉高潮，不以装饰特效冒充产品卖点。'}},['approach','artDirection','escalation','climaxShotId','heroShotId','heroHoldMs','typography','effects']);
 export const visualBibleSchema=object({style,subjects:arr(subject,12),locations:{...arr(location,12),minItems:1}},['style','subjects','locations']);
 // These three misplaced sibling modules alone have a lossless compatibility
 // path. New plans must use the canonical root-level fields.

@@ -141,3 +141,11 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 - cgi_video_download 仅在真实已成功、已取件且固定项目文件校验通过时，返回指定生成段的交付记录。DSH 工具的 presentationMeta 提供持久化结果，由 uiConversation 的独立会话节点渲染 HTML video（播放、暂停、进度、全屏、下载），不随工具过程折叠，不依赖 Agent 写 Markdown 链接。旧会话没有交付元数据时，在原会话再次调用下载工具即可复用文件，绝不重新生成。
 - 使用 DSH 已认证 connection.fetch 注册仅限项目/会话/生成段的 GET/HEAD 视频路由，按固定输出路径检查原任务状态、归属、大小、文件类型，支持单范围 Range、206/416；不接收任意路径，不返回渠道签名 URL。旧宿主尝试原生 /api/file（宿主默认大小限制），小文件播放失败时尝试同源有界 Blob，离开界面释放对象 URL，不上传视频。宿主缺少会话节点、文件已移动或编码不支持时保留本地文件，告知用户并提供下载/重试；不自动重拍。
 - 依据 [DSH 工具契约](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/core/tools/src/contracts.ts)、[会话媒体路由](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/api/session-controller/src/media-references.ts) 与宿主聊天节点扩展；仍需真实 DSH Mac/Windows 验证播放器渲染、历史恢复、编码兼容与媒体路由。
+
+### 商品 CGI 执行设计：商业美术与三阶段高潮
+
+- 新编译的纯商品 CGI 商业方案需要 `visualDesign.productionDesign`：具体光学材质、主光和补光、背景纵深、道具策略、开场画面、高潮载体及入镜/关键转折/揭示完成三个状态、末镜构图。由单一导演按商品选择，不新增 Agent。仅重复悬浮的纯商品高潮、重复或冲突状态、错误载体、过短高潮或相同开场/末镜构图会被拦截；这些是结构和启发式门禁，不是创意语义评分。
+- `quality.cgiProduction.references` 从实际绑定素材推导外观、内部和特征覆盖；区分用户附件与声明的外部 URL，不联网鉴定。缺图片明确提示缺口，可靠文字事实或已授权示意仍可继续。渠道图片能力不擅自启用；参考图发送仍须原有费用确认。
+- 编译器在实际生成段使用正确局部参考编号、精确作用范围、具体美术与相对时间的高潮前中后状态。默认 480p、画幅由用户决定、10–15秒单段时不增加请求。已冻结历史方案可读；新版重新编译时须补新契约。
+- 可选 `cgi_keyframe_preview mode=design`：离线 HTML 分镜时间线、文字构图、美术与高潮节拍；真实上传图存在时才显示，图片仅预演不自动绑定制作。不是生成关键帧、不是成片预测。不额外生成付费图片。旧默认 reference 模式保留。
+- 成片审查把本段三阶段、美术和末镜构图传给原视觉 Agent；高潮优先抽取前中后真实帧，仍受已有采样上限与视觉宿主能力约束。不自动修改/重拍或付费，不能声称完整运动/声音评价或保证成片达标。

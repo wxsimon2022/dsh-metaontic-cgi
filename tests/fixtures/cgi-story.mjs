@@ -28,10 +28,18 @@ export function cgiStory({subject='天水花牛苹果',scene='agriculture',origi
  s.storyboard.visualDesign={approach:'cgi_tvc',artDirection:'以主体轮廓为几何母题，深色虚拟摄影棚有纵深，清晰轮廓光及自然真实材质反光',escalation:'虚拟光环渐进揭示主体，微距提供材质证据，完整商品在空间运动中揭示特定轮廓形成高潮，结尾留出主体周围干净区域',climaxShotId:'s3',heroShotId:'s4',heroHoldMs:1200,typography:'post_production',effects:[
  {shotId:'s1',technique:'suspension',element:'完整产品与虚拟外部光环',motion:'光环从画面边缘滑入，完整产品进入中央后减速',startState:'轮廓在暗场外缘',endState:'完整产品位于中轴',guard:'商品整体悬浮是创意意象，不改变实际轮廓或重力功能宣称'},
  {shotId:'s2',technique:'material_reveal',element:'产品表面光束',motion:'柔光沿表面移动揭示原有微纹理',startState:'表面局部暗',endState:'真实可见纹理清晰',guard:'不捏造内部或材料性质'},
- {shotId:'s3',technique:'suspension',element:apple?'完整高桩苹果的空间弧线运动':'完整金属保温杯的悬浮扶正',motion:'商品穿过不同深度的虚拟平面，逐步揭示真实轮廓并减速落位',startState:'完整商品悬浮于空间后侧',endState:'同一商品主体清晰稳定落位',guard:'保持所述商品形态、色泽与连续性；空间意象不代表真实物理功能'}],
+ {shotId:'s3',technique:'scale_transition',element:apple?'完整高桩苹果的空间弧线运动':'完整金属保温杯的悬浮扶正',motion:'商品穿过不同深度的虚拟平面，逐步揭示真实轮廓并减速落位',startState:'完整商品悬浮于空间后侧',endState:'同一商品主体清晰稳定落位',guard:'保持所述商品形态、色泽与连续性；空间意象不代表真实物理功能'}],
  productIdea:{subjectId:'product',feature:{aspect:'exterior',basis:'known_feature',statement:shape},proofShotId:'s2',
  mechanism:apple?'用苹果的高桩与棱线引导空间移动，在不同深度揭示完整轮廓':'用圆柱杯身与银色杯口引导从横向悬浮到扶正的空间运动',
- climaxType:'product_motion',climaxResult:apple?'真实高桩苹果在空间弧线中露出棱线后落位':'完整保温杯由横向扶正，显示圆柱比例和银色杯口后落位',
+ climaxType:'feature_reveal',climaxResult:apple?'真实高桩苹果在空间弧线中露出棱线后落位':'完整保温杯由横向扶正，显示圆柱比例和银色杯口后落位',
  heroResult:apple?'中轴完整苹果、自然果皮微纹理与干净背景':'完整深蓝金属杯及银色杯口无遮挡的静态主视觉'}};
+ s.storyboard.visualDesign.productionDesign={
+  art:{surface:apple?'自然果皮细微起伏和宽柔高光，避免塑料镜面':'深蓝金属杯身细腻反射，银色口沿保持金属边界',lighting:'侧后宽柔主光划出轮廓，正面低强度补光保留真实暗部',space:'中性虚拟摄影棚纵深，背景虚化压暗，主体与背景光分离',props:'仅保留当前设计的中性几何层次，主体外没有漂浮餐具或无关陈设'},
+  openingImage:apple?'完整高桩苹果自暗面进入中央中近景，轮廓先清晰':'完整深蓝金属杯横向进入中近景，银色杯口先显露',
+  peak:{target:'product_feature',start:apple?'近景只见同一苹果棱线边缘':'银色杯口与部分深蓝圆柱杯身近景',turn:apple?'空间尺度拉开，完整高桩苹果不同棱线向镜头显现':'主体逐渐扶正，完整圆柱与银色杯口的比例显现',end:apple?'完整立体苹果在中央减速，深红棱线均可辨':'完整保温杯直立，深蓝杯身与银色口沿清晰可辨'},
+  heroComposition:apple?'完整深红高桩苹果位于画面中部偏下，边缘无遮挡，上方留干净空间':'完整深蓝杯身与银色杯口在三分构图中可辨，侧侧背景留白'
+ };
+ const peak=s.storyboard.visualDesign.productionDesign.peak;
+ peak.start=s.storyboard.shots[2].entryState;peak.end=s.storyboard.shots[2].exitState;
  return s;
 }

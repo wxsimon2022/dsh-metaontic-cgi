@@ -251,11 +251,11 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     });
   }
   async function keyframePreview(input,owner,exec){
-    if(!input||Object.keys(input).some(k=>!['projectId','selections'].includes(k)))throw Error('预演参数不合法');
+    if(!input||Object.keys(input).some(k=>!['projectId','selections','mode'].includes(k)))throw Error('预演参数不合法');
     const p=await get(input.projectId,owner);
     if(productionDigest(p.spec,p.route)!==p.digest)throw Error('原项目内容发生变化，不能预演');
-    if(!materials)throw Error('当前宿主不支持附件读取');
-    return createKeyframePreview({project:p,selections:input.selections,materials,exec,file:store.previewPath(p.id,digest(input.selections??[]))});
+    const mode=input.mode??'reference';
+    return createKeyframePreview({project:p,mode,selections:input.selections,materials,exec,file:store.previewPath(p.id,digest({mode,selections:input.selections??[]}))});
   }
   return {keyframePreview,config:()=>publicConfig(getConfig()),prepare,reviseShot,reviseShots,resultFeedback,retake,review,submit,status,downloadResult,inspectResult,bindExisting,
     read:async(id,owner)=>viewProject(await get(id,owner),{includePlan:true}),

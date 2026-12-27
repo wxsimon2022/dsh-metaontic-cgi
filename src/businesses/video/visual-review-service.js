@@ -14,7 +14,7 @@ function localShots(project,segment){
 function planContext(project,segment,shots){
   const bible=project.spec.storyboard?.visualBible;
   const visual=project.spec.storyboard?.visualDesign;
-  const idea=visual?.productIdea;
+  const idea=visual?.productIdea,production=visual?.productionDesign;
   const shotIds=new Set(shots.map(s=>s.id));
   return {title:project.spec.title,expectedDurationMs:segment.endMs-segment.startMs,ratio:project.spec.ratio,
     shots,subjects:bible?.subjects?.filter(s=>shots.some(shot=>shot.subjectIds?.includes(s.id)))??[],
@@ -26,7 +26,11 @@ function planContext(project,segment,shots){
       ...(shotIds.has(idea.proofShotId)?{proofShotId:idea.proofShotId}:{}),
       ...(shotIds.has(visual.climaxShotId)?{climaxShotId:visual.climaxShotId,mechanism:idea.mechanism,climaxType:idea.climaxType,climaxResult:idea.climaxResult}:{}),
       ...(shotIds.has(visual.heroShotId)?{heroShotId:visual.heroShotId,heroResult:idea.heroResult}:{}),
-      effects:visual.effects.filter(e=>shotIds.has(e.shotId))}}:{})};
+      effects:visual.effects.filter(e=>shotIds.has(e.shotId)),
+      ...(production?{productionDesign:{art:production.art,
+        ...(shotIds.has(project.spec.storyboard.shots[0].id)?{openingImage:production.openingImage}:{}),
+        ...(shotIds.has(visual.climaxShotId)?{peak:production.peak}:{}),
+        ...(shotIds.has(visual.heroShotId)?{heroComposition:production.heroComposition}:{})}}:{})}}:{})};
 }
 function candidates(project,segment,context){
   // Only already-bound durable user pictures; never download external URLs
@@ -97,7 +101,7 @@ export function createVisualReviewService({store,host,materials=null,extract=ext
           }
           referenceNotice=references.some(r=>r.identityComparable)?'已提供部分真实身份参考；仅比较图片可见范围，不鉴定产品、产地或人物身份。':'没有可直接比较的已绑定真实身份图片；身份一致性必须标记 uncertain，可检查文本档案与可见外观。';
           const frameLimit=Math.min(MAX_REVIEW_FRAMES,route.maxImages-references.length);
-          targetMs=sampleTargets(sampleDuration,shots,frameLimit,{climaxShotId:context.commercialVisual?.climaxShotId});
+          targetMs=sampleTargets(sampleDuration,shots,frameLimit,{climaxShotId:context.commercialVisual?.climaxShotId,threePhase:Boolean(context.commercialVisual?.productionDesign?.peak)});
           const decoded=await extract(file,targetMs,{signal:exec?.signal});
           if(!Array.isArray(decoded)||decoded.length<2||decoded.length>frameLimit)throw Error('实际解码抽样数量不足或超限');
           let byteCount=references.reduce((n,r)=>n+r.image.bytes,0);

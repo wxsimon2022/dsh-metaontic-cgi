@@ -184,6 +184,8 @@ test('商品 CGI 抽样优先高潮两时点；真实交付的报告要求十维
  assert.equal(e.status,'evidence_ready');assert.equal(Object.keys(e.context.requiredReviewDimensions).length,10);
  assert.equal(e.context.commercialVisual.proofShotId,'s2');assert.equal(e.context.commercialVisual.climaxShotId,'s3');assert.equal(e.context.commercialVisual.heroShotId,'s4');
  assert.equal(e.context.commercialVisual.feature.aspect,'exterior');
+ assert.equal(e.context.commercialVisual.productionDesign.peak.target,'product_feature');
+ assert.ok(e.context.commercialVisual.productionDesign.heroComposition);
  f.deliver(e);
  const base=observations(e),args={projectId:f.input.projectId,segmentId:f.input.segmentId,evidenceId:e.evidenceId};
  await assert.rejects(visual.report({...args,checks:base},f.owner,f.exec),/10 个视觉维度/);

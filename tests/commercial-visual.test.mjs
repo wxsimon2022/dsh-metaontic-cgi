@@ -82,6 +82,8 @@ test('饮料的流体动效与包装身份保持：不同商品可用不同效�
  s.creative.request.facts=[fact];p.appearance=fact;p.lockedDetails='保持同一绿色铝罐与拉环，无品牌标记';p.knowledge.facts=[{aspect:'exterior',statement:fact,basis:'user',evidence:fact},{aspect:'interior',statement:'罐内淡黄色果汁',basis:'user',evidence:fact}];p.productFidelity.interior='罐内淡黄果汁按用户描述示意，不拆解罐体';
  const shot=s.storyboard.shots[2];shot.action='外部淡黄液体形成环状弧线，最终在产品周边收束，不遮挡罐身';shot.beat.visibleChange=shot.action;shot.beat.subjectMotion='environment';shot.exitState='液体弧线围绕完整罐身，不遮挡';
  Object.assign(s.storyboard.visualDesign.productIdea,{feature:{aspect:'interior',basis:'known_feature',statement:'罐内淡黄色果汁'},proofShotId:'s3',climaxType:'sensory_reveal',mechanism:'已知淡黄色果汁在完整绿色罐周边形成流体视觉事件',climaxResult:'淡黄真实液体质感在完整罐身周边显露',heroResult:'完整绿色罐和银色拉环清晰、无装饰遮挡'});
+ Object.assign(s.storyboard.visualDesign.productionDesign,{art:{surface:'真实液体半透光与绿色铝罐反射分离',lighting:'侧后柔光穿过液体，正面柔光照亮罐身',space:'简洁冷色背景与罐身分离，液体弧线清楚',props:'没有餐具或其他商品'},openingImage:'完整绿色铝罐入镜，银色拉环位于上方清晰可见',peak:{target:'product_medium',start:'完整绿色罐后方出现淡黄液滴',turn:'淡黄果汁形成真实液体弧线，绕至罐身侧方',end:'弧线减速，淡黄色液体与绿色罐身同时可辨'},heroComposition:'绿色完整罐居中，银色拉环无遮挡，背景简洁'});
+ s.storyboard.visualDesign.productionDesign.peak.start=shot.entryState;s.storyboard.visualDesign.productionDesign.peak.end=shot.exitState;
  const e=s.storyboard.visualDesign.effects[2];Object.assign(e,{technique:'fluid',element:'外部淡黄果汁弧线',motion:'液体从背景形成环状弧线，减速停留在罐身周边',startState:'液体弧线位于背景',endState:'液体弧线围绕罐身外部',guard:'罐身与拉环保持完整，液体创意不代表罐内物理状态'});
  shot.beat.roles.push('evidence');s.storyboard.campaign.evidence.push({shotId:'s3',kind:'observable_feature',observation:'已知淡黄液体的可见颜色与质感'});
  s.storyboard.campaign.evidence[0].observation=fact;
@@ -186,6 +188,11 @@ test('模拟已确认外观与切面的民勤蜜瓜：15秒完整创意、一段
   {shotId:'s2',technique:'material_reveal',element:'真实浅黄网纹表面',motion:'柔光沿果皮移动并显露自然细网纹',startState:'局部表面较暗',endState:'真实细网纹清晰',guard:'不把纹理做成人工编织浮雕'},
   {shotId:'s3',technique:'controlled_disassembly',element:'真实蜜瓜两半与切面',motion:'按明确切面分离，露出已知果肉和籽腔，减速展开',startState:'完整果体于切割平面',endState:'两半切面可见',guard:'只展示已知果肉色泽和籽腔，保持果皮，不夸张汁液'}],
   productIdea:{subjectId:'product',feature:{aspect:'interior',basis:'known_feature',statement:inner},proofShotId:'s3',mechanism:'由天然椭圆瓜体分离揭示其确认果肉和籽腔，真实切面是视觉高潮',climaxType:'interior_reveal',climaxResult:'两半瓜在空中显露橙黄色果肉和真实中央籽腔',heroResult:'一整一切蜜瓜干净构图，真实外皮和断面同时可辨'}});
+ d.productionDesign={art:{surface:'浅黄色自然细网纹与橙黄色湿润果肉有不同反光，果皮不过度抛光',lighting:'柔和侧后光划出整瓜轮廓，正面柔光照亮切面与籽腔',space:'暖白虚拟棚有清楚纵深，背景远离切面焦点',props:'只使用独立真实完整样品与切开的同类瓜，不出现餐具或装饰环'},
+ openingImage:'暖白背景侧方的完整椭圆蜜瓜沿弧线入镜清楚呈现网纹',
+ peak:{target:'product_feature',start:'完整蜜瓜悬浮在计划剖切平面',turn:'同一瓜体沿真实剖面分离，两半露出橙黄色果肉',end:'两半切面向镜头展开，中央籽腔自然清楚'},
+ heroComposition:'独立整果位于左侧，已切两半在右前方露出果肉，背景留白不遮挡'};
+ d.productionDesign.peak.start=c.entryState;d.productionDesign.peak.end=c.exitState;
  const r=compile(s),body=buildBody(r.spec,'seg1',route()),prompt=body.content[0].text;
  assert.deepEqual(errors(r),[],JSON.stringify(r.spec.quality.issues));assert.equal(body.duration,15);assert.equal(body.resolution,'480p');assert.equal(r.spec.plan.segments.length,1);
  assert.match(prompt,/商品证据焦点.*橙黄色细腻果肉/);assert.match(prompt,/高潮实际可见目标：两半瓜/);assert.match(prompt,/不把纹理做成人工编织浮雕/);assert.doesNotMatch(prompt,/金色光环|保温杯/);
