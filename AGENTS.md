@@ -6,3 +6,4 @@
 - 每一阶段先自动测试及实际宿主验证；Windows/macOS 兼顾，测试报告明确范围。
 - 只在用户明确要求时发布、部署和收费调用；开发任务不得自动发版。
 - 提交前运行 npm run check、npm pack --dry-run，密钥、日志、成果、安装包和 dist 不入库。
+- 打包与 npm 发布遵循 docs/RELEASE.md；同一标识保持稳定，锁定依赖版本。仓库推送不代表 npm 发布，未经明确批准保留 private: true。

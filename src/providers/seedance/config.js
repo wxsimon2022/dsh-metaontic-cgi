@@ -1,10 +1,12 @@
 import {createHash} from 'node:crypto';
+import {DEFAULT_MODEL,modelFamily,validateModel,normalizeKey} from '../../settings/constants.js';
 const CHANNELS=Object.freeze({
-  metaontic:Object.freeze({origin:'https://ai.bileego.com',path:'/doubao/api/v3/contents/generations/tasks',defaultModel:'doubao-seedance-2-0-mini-260615'}),
+  metaontic:Object.freeze({origin:'https://ai.bileego.com',path:'/doubao/api/v3/contents/generations/tasks',defaultModel:DEFAULT_MODEL}),
   ark:Object.freeze({origin:'https://ark.cn-beijing.volces.com',path:'/api/v3/contents/generations/tasks'}),
 });
 const defaultModel=CHANNELS.metaontic.defaultModel;
-function configured(value){ if(value&&typeof value==='object'&&'value' in value)return value.value;return value; }
+function configured(value){ if(value&&typeof value.get==='function')return value.get();if(value&&typeof value==='object'&&'value' in value)return value.value;return value; }
+const present=value=>value!==undefined&&value!==null&&value!=='';
 export const hash=value=>createHash('sha256').update(value).digest('hex');
 export function canonical(value){
   if(Array.isArray(value))return value.map(canonical);
@@ -12,26 +14,30 @@ export function canonical(value){
   return value;
 }
 export const digest=value=>hash(JSON.stringify(canonical(value)));
-export const modelFamily=model=>/seedance[-_.]2[-_.]0(?:[-_.]|$)/i.test(model)?'seedance-2.0':/seedance[-_.]2[-_.]5(?:[-_.]|$)/i.test(model)?'seedance-2.5':null;
+export {modelFamily};
 function bool(v,fallback){if(v==null||v==='')return fallback;if(v===true||v==='true'||v==='1')return true;if(v===false||v==='false'||v==='0')return false;throw Error('能力开关必须为布尔值');}
 export function resolveConfig(host={},env=process.env){
-  const read=(key,variable,fallback)=>configured(host[key])??env[variable]??fallback;
+  const hostValue=key=>configured(host[key]);
+  const read=(key,variable,fallback,inherit=true)=>present(hostValue(key))?hostValue(key):inherit&&present(env[variable])?env[variable]:fallback;
+  const envProvider=String(env.METAONTIC_FILM_PROVIDER||'metaontic').trim();
   const provider=String(read('provider','METAONTIC_FILM_PROVIDER','metaontic')).trim();
   if(!Object.hasOwn(CHANNELS,provider))throw Error('视频渠道配置无效');
+  const bound=hostValue('credentialProvider');
+  if(present(bound)&&bound!==provider)throw Error('密钥绑定渠道不一致，请在插件设置中重新配置');
   const channel=CHANNELS[provider];
-  const model=String(read('model','METAONTIC_FILM_MODEL',channel.defaultModel||'')).trim();
-  const declared=read('modelFamily','METAONTIC_FILM_MODEL_FAMILY','');
-  const detected=modelFamily(model);
-  if(declared && !['seedance-2.0','seedance-2.5'].includes(declared))throw Error('仅适配 Seedance 2.0/2.5');
-  if(detected && declared && detected!==declared)throw Error('模型 ID 与系列配置不一致');
-  const family=detected || (model.startsWith('ep-')&&declared)||null;
-  if(!model||!family)throw Error('需要配置受支持的 Seedance 模型 ID；火山接入点 ID 还需明确系列');
+  // A route chosen in the UI must not inherit a different provider's model or credential.
+  const sameProvider=provider===envProvider;
+  const model=String(read('model','METAONTIC_FILM_MODEL',channel.defaultModel||'',sameProvider)).trim();
+  const declared=read('modelFamily','METAONTIC_FILM_MODEL_FAMILY','',sameProvider);
+  const family=validateModel(provider,model,declared);
   const defaultMax=family==='seedance-2.0'?15:30;
   const max=Number(read('maxSeconds','METAONTIC_FILM_MAX_SECONDS',defaultMax));
   if(!Number.isInteger(max)||max<4||max>defaultMax)throw Error('单段时长能力值超出系列参考范围');
-  const rawKey=String(read('apiKey','METAONTIC_FILM_API_KEY',provider==='ark'?env.ARK_API_KEY||'':'')).trim();
-  const apiKey=rawKey.replace(/^Bearer\s+/i,'');
-  if(apiKey&&/\s|^authorization:/i.test(apiKey))throw Error('API 密钥格式无效');
+  // Explicit UI clearing is authoritative. Legacy host configs and env remain supported.
+  const rawKey=present(bound)?hostValue('apiKey'):(present(hostValue('apiKey'))?hostValue('apiKey'):
+    provider==='ark'?(sameProvider&&env.METAONTIC_FILM_API_KEY||env.ARK_API_KEY||''):
+    sameProvider?env.METAONTIC_FILM_API_KEY||'':'');
+  const apiKey=normalizeKey(rawKey);
   const route={provider,model,family,origin:channel.origin,path:channel.path,minSeconds:4,maxSeconds:max,
     // Conservative defaults; multimedia extensions must be configured intentionally.
     referenceImages:bool(read('referenceImages','METAONTIC_FILM_REFERENCE_IMAGES',false),false),

@@ -1,17 +1,20 @@
 # P1 制作逻辑
 
 ## 生产配置
-配置由宿主插件 config（如实际安装环境允许）或 DSH 进程环境提供。
+配置优先使用 DSH 插件设置页写入的宿主 config，其次读取 DSH 进程环境。默认界面只要求 API 密钥，高级设置支持渠道、模型 ID、系列。设置页使用宿主配置表单的修订号进行原子保存，拒绝只读和冲突；切换渠道必须输入新密钥。保存后每次制作工具读取 volatile 配置的当前值。UI 尚未实机验证，不声称宿主加密存储。
 默认渠道固定为 MetaOntic AI（此前用户自有插件提供的接口协议），不允许 Agent 传任意 API 地址。火山直连必须明确选择。配置：
 | 环境变量 | 宿主字段 | 说明 |
 | --- | --- | --- |
 | METAONTIC_FILM_API_KEY | apiKey | 视频密钥；火山模式也可使用 ARK_API_KEY。不要粘贴到聊天中 |
+| — | credentialProvider | 设置页内部绑定密钥与渠道；显式清除后不回退环境密钥。不要手动改写 |
 | METAONTIC_FILM_PROVIDER | provider | metaontic（默认）或 ark |
 | METAONTIC_FILM_MODEL | model | 默认中转模型 doubao-seedance-2-0-mini-260615；直连必须明确 |
 | METAONTIC_FILM_MODEL_FAMILY | modelFamily | seedance-2.0 / seedance-2.5；火山 ep- 接入点需明确系列 |
 | METAONTIC_FILM_MAX_SECONDS | maxSeconds | 保守限制，2.0 上限15秒，2.5 上限30秒 |
 | METAONTIC_FILM_REFERENCE_IMAGES | referenceImages | 默认关闭全参考；确认实际渠道支持后设 true |
 | METAONTIC_FILM_ALLOW_AUDIO | allowAudio | 默认允许；实际渠道不支持时关闭 |
+UI 未保存密钥时仍支持兼容的环境变量和直接宿主配置；显式切换渠道不会继承另一渠道的环境密钥或模型。密钥不进入 Agent 工具参数、任务记录或日志。
+
 当前制作约束仅 16:9 / 9:16，480p / 720p。显式指定原生音频。保守使用纯文本、HTTPS 单首帧或首尾帧；全参考按配置启用但未使用真实渠道验证。未实现上传本地图、视频/音频参考、编辑、延长等；不会假装支持。选择型号不是模型探活，实际 API 密钥权限、余额、分辨率和能力尚需真实验收。
 
 ## HTTP 合同
@@ -39,4 +42,4 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 - film_video_reconcile：核对并关联渠道原任务，不生成
 
 ## 仍待验收
-自动测试使用模拟响应及模拟 DSH 原生服务，不使用真实付费 Key；真实模型成功、渠道价格、账号权限、真实 DSH 问答界面/安装、Windows/macOS 实机均未验证。下载仅检查 MP4 文件头和大小，并未使用播放器或 ffprobe 验证完整解码。多段为独立成果，没有自动合并或连续续拍。
+自动测试使用模拟响应及模拟 DSH 原生服务，不使用真实付费 Key；真实模型成功、渠道价格、账号权限、真实 DSH 设置页、问答界面/安装、Windows/macOS 实机均未验证。下载仅检查 MP4 文件头和大小，并未使用播放器或 ffprobe 验证完整解码。多段为独立成果，没有自动合并或连续续拍。
