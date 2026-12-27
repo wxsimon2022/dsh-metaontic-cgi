@@ -73,7 +73,7 @@ test('先审核后费用授权，拒绝时不读图片；授权后实际读取�
   const owner=sessionOwner(h.exec),p=await service.prepare({...s,previewDigest:compiled.digest},owner,[],h.exec);
   await service.review(p.projectId,owner,h.exec);
   await service.submit(p.projectId,'seg1',owner,h.exec);
-  assert.match(question,/发送至当前视频渠道/);assert.equal(h.reads(),0);assert.equal(posts,0);
+  assert.match(question,/发送 1 张用户图片至MetaOntic AI/);assert.equal(h.reads(),0);assert.equal(posts,0);
   approved=true;
   const result=await service.submit(p.projectId,'seg1',owner,h.exec);
   assert.equal(result.segments[0].taskId,'fake-task');assert.equal(h.reads(),1);assert.equal(posts,1);

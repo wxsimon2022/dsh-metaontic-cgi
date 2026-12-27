@@ -139,12 +139,3 @@ export function normalizeCreative(input,route,spec){
 
 // Display a bounded, non-secret review summary. The agent presents shot design,
 // original dialogue and reference uses before review; raw prompts are opt-in.
-export function creativeReviewSummary(creative){
-  if(!creative)return '';
-  const {request,decision,sources,treatment}=creative;
-  const labels={durationSeconds:'时长',ratio:'画幅',resolution:'清晰度',generateAudio:'原生音频'};
-  const proposed=Object.keys(decision).filter(k=>sources[k]==='director_proposed').map(k=>labels[k]);
-  const text=(v,n)=>v.length>n?v.slice(0,n)+'…':v;
-  return '；主体：'+text(request.subject,100)+'；核心表达：'+text(treatment.coreMessage,150)+'；开场：'+text(treatment.hook,80)+'；结尾：'+text(treatment.ending,80)+
-    '；原生音频 '+(decision.generateAudio?'开启':'关闭')+'；'+(proposed.length?'请同时确认导演推荐参数：'+proposed.join('、'):'制作规格均为已提取的用户要求');
-}

@@ -74,7 +74,7 @@ test('同方案独立重拍：原结果保留、新审核、新费用确认、�
   assert.equal(f.calls.post,1);
   await assert.rejects(f.service.retake({projectId:next.projectId},owner),/明确终态/);
   await assert.rejects(f.service.submit(next.projectId,'seg1',owner,exec),/审核/);
-  await f.service.review(next.projectId,owner,exec);assert.match(f.questions.at(-1).question,/独立重拍第 2 版/);
+  await f.service.review(next.projectId,owner,exec);assert.match(f.questions.at(-1).question,/重拍第 2 版/);
   f.setApproval(false);await f.service.submit(next.projectId,'seg1',owner,exec);assert.equal(f.calls.post,1);
   f.setApproval(true);await f.service.submit(next.projectId,'seg1',owner,exec);assert.equal(f.calls.post,2);
   await f.service.status(next.projectId,'seg1',owner,exec);

@@ -207,7 +207,7 @@ test('正常对话默认省略完整执行提示词；主动查看不改变冻�
   hidden(await invoke('film_video_revise_shots',batch));
   hidden(await invoke('film_video_review',{projectId:id}));
   assert.doesNotMatch(questions[0].question,/编译提示词|执行提示词/);
-  assert.match(questions[0].question,/镜头设计/);assert.equal(posts.length,0);
+  assert.match(questions[0].question,/确认上方方案/);assert.doesNotMatch(questions[0].question,/镜头设计|宣传创意|商品认知/);assert.equal(posts.length,0);
   await invoke('film_video_submit',{projectId:id,segmentId:'seg1'});
   assert.equal(posts.length,1);assert.equal(posts[0].content[0].text,explicit.segments[0].prompt);
   assert.equal(posts[0].ratio,'16:9');assert.equal(posts[0].resolution,'480p');
