@@ -6,6 +6,7 @@ import {requestSchema} from '../businesses/director/schema.js';
 import {directorSourceSchema} from '../businesses/director/storyboard-schema.js';
 import {compileDirectorSource,storyboardPreview} from '../businesses/director/storyboard.js';
 import {createProductResearch} from '../businesses/director/product-research.js';
+import {createVisualHost} from './visual-host.js';
 import {createMaterials} from './materials.js';
 import {sessionOwner} from '../businesses/video/store.js';
 import {recommendBrief} from '../businesses/director/brief.js';
@@ -31,6 +32,7 @@ function guard(exec,ctx){if(!isDirector(exec,ctx))throw new Error('请切换至 
 export function makeTools(ctx,config={},dependencies={}) {
   const research=dependencies.research??createProductResearch(dependencies.getWebService??(()=>null));
   const materials=dependencies.materials??createMaterials(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
+  const visualHost=dependencies.visualHost??createVisualHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),exec=>exec?.agent?.ctx?.get?.('llm')??ctx.get?.('llm'));
   return [
     {name:'film_materials',description:'只读列出当前 DSH 会话真实用户上传的图片附件 ID、格式与尺寸；仅返回元数据，不返回路径或图片字节。不自动选图、不上传、不计费。用户提供照片或要求严格实物还原时优先调用；其他商品必须重新确认素材归属。',parameters:object({},[]),execute(args,exec){guard(exec,ctx);return materials.list(exec);}},
     {
@@ -98,7 +100,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       },['totalDurationMs','modelFamily','shots','segments','references']),
       execute(args,exec){guard(exec,ctx);return validatePlan(args);},
     },
-    ...createVideoTools(ctx,config,guard,{...dependencies,materials,researchLookup:(owner,id,subject)=>research.lookup(owner,id,subject)}),
+    ...createVideoTools(ctx,config,guard,{...dependencies,materials,visualHost,researchLookup:(owner,id,subject)=>research.lookup(owner,id,subject)}),
   ];
 }
 export function mount(ctx,config={},dependencies={}) {
@@ -129,8 +131,15 @@ export function mount(ctx,config={},dependencies={}) {
       const current=attachmentCtx.attachments;attachmentService=current;
       return ()=>{if(attachmentService===current)attachmentService=null;};
     }));}catch{/* Legacy host can still use HTTPS references and text. */}
-    const materials=dependencies.materials??createMaterials(exec=>attachmentService??exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
-    for(const tool of makeTools(ctx,config,{...dependencies,materials,research:dependencies.research??research})) {
+    let llmService=null;
+    try{add(ctx.inject(['llm'],llmCtx=>{
+      const current=llmCtx.llm;llmService=current;
+      return ()=>{if(llmService===current)llmService=null;};
+    }));}catch{/* Text-only and older hosts stay usable. */}
+    const attachmentFor=exec=>attachmentService??exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments');
+    const materials=dependencies.materials??createMaterials(attachmentFor);
+    const visualHost=dependencies.visualHost??createVisualHost(attachmentFor,exec=>llmService??exec?.agent?.ctx?.get?.('llm')??ctx.get?.('llm'));
+    for(const tool of makeTools(ctx,config,{...dependencies,materials,visualHost,research:dependencies.research??research})) {
       add(ctx.tools.register({
         output:{
           schema:{type:'object'},

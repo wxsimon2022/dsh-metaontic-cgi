@@ -1,5 +1,8 @@
 import {resolveConfig} from '../providers/seedance/config.js';
 import {createStore,sessionOwner} from '../businesses/video/store.js';
+import {createVisualReviewService} from '../businesses/video/visual-review-service.js';
+import {visualChecksSchema} from '../businesses/director/visual-review.js';
+import {visualEvidenceOutput} from './visual-host.js';
 import {createVideoService} from '../businesses/video/service.js';
 import {planDurations} from '../businesses/video/planning.js';
 import {directorPrepareSchema,shotRevisionSchema,shotsRevisionSchema} from '../businesses/director/storyboard-schema.js';
@@ -35,8 +38,10 @@ export function createQuestionAdapter(ctx){
 }
 export function createVideoTools(ctx,config,guard,dependencies={}){
   const configSource=dependencies.configSource??(()=>resolveConfig(config));
+  const store=dependencies.store??createStore();
+  const visual=createVisualReviewService({store,host:dependencies.visualHost,materials:dependencies.materials,...dependencies.visualSampler});
   const service=createVideoService({
-    store:dependencies.store??createStore(),
+    store,
     configSource,
     clientFactory:dependencies.clientFactory,
     ask:createQuestionAdapter(ctx),
@@ -72,6 +77,8 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
     tool('film_video_status','查询原任务状态；waitSeconds=0单次查询，最大180秒等待。超时保留任务；不会重复提交或新增生成费用。',object({...idFields,waitSeconds:{type:'integer',minimum:0,maximum:180}},['projectId','segmentId']),(a,e)=>service.status(a.projectId,a.segmentId,owner(e),e,{waitSeconds:a.waitSeconds??0}),300000),
     tool('film_video_download','仅下载原任务真实成功的 MP4 到固定项目目录，自动读取本地容器元数据核对时长、画幅、分辨率、音轨；无法读取或不符时保留原文件并标记，不评估实际画面、不自动重拍。已取件复用本地文件。多段不会自动合并。',object(idFields,['projectId','segmentId']),(a,e)=>service.downloadResult(a.projectId,a.segmentId,owner(e),e),240000),
     tool('film_video_inspect','只读重新核对已取件的当前会话 MP4 元数据与冻结规格，不访问网络、不解码或审美评价、不修改或生成文件。返回 match/mismatch/inconclusive 及具体项目。',object(idFields,['projectId','segmentId']),(a,e)=>service.inspectResult(a.projectId,a.segmentId,owner(e))),
+    {...tool('film_video_visual_evidence','针对当前会话已下载的真实成片，action=sample 使用本地 FFmpeg 解码抽样并通过 DSH 持久附件输出真实图片块，附真实时间、原分镜与可用身份参考；同一个 Agent 查看图片，可能消耗对话模型图像 token，不调用视频渠道、不重拍、不听音频。先交付原视频，用户禁止审查/图像分析则跳过；模型无视觉能力或宿主解码不可用时返回 unavailable。action=read 仅验证并读取已记录审查，不重复解码或发送图像；已有审查返回记录。',object({...idFields,action:{type:'string',enum:['sample','read']}},['projectId','segmentId','action']),(a,e)=>visual.inspect(a,owner(e),e),120000),output:visualEvidenceOutput},
+    tool('film_video_visual_report','仅在上一独立工具结果实际提供 evidence_ready 及真实图片块之后调用。提交同一个 Agent 根据这些图片实际观察的七维 checks（appearance/identity/cinematography/action/continuity/artifacts/story）；每项 issue/uncertain/no_issue_seen，问题附 major/minor，引用真实 frameIds；身份结论需真实可比 referenceIds，动作/连续性至少两个真实帧。证据不足用 uncertain，不能虚构帧或把抽样当完整观看。工具核验本地视频摘要、真实宿主图片结果和模型路由，记录有证据的整改建议，不改稿、不重拍、不收费。',object({...idFields,evidenceId:str,checks:visualChecksSchema},['projectId','segmentId','evidenceId','checks']),(a,e)=>visual.report(a,owner(e),e)),
     tool('film_video_projects','读取当前会话真实项目（list 或 read），默认不返回完整执行提示词；仅用户明确要求查看时 read 并传 includePrompts=true。仅查看，不调用供应商、不计费。',object({action:{type:'string',enum:['list','read']},projectId:str},['action']),(a,e)=>a.action==='list'?service.list(owner(e)):a.action==='read'?service.read(a.projectId,owner(e)):(()=>{throw Error('不支持该动作')})()),
     tool('film_video_reconcile','仅为提交结果不明且无任务ID的生成段关联用户在渠道后台核实的原任务ID。先查询并真实确认，不重新提交。',object({...idFields,taskId:str},['projectId','segmentId','taskId']),(a,e)=>service.bindExisting(a.projectId,a.segmentId,a.taskId,owner(e),e),360000)
   ];
