@@ -1,5 +1,6 @@
 import {SCENES} from '../../core/manifest.js';
 import {CAMPAIGN_TYPES,recommendCreativeDirection} from './creative-engine.js';
+import {VISUAL_APPROACHES,recommendVisualDirection} from './visual-direction.js';
 import {planDurations} from '../video/planning.js';
 
 const own=(o,k)=>Object.hasOwn(o,k);
@@ -19,7 +20,7 @@ const list=(v,max,label)=>{
 };
 const PLATFORMS=['short_feed','widescreen','unspecified'];
 export const VIDEO_RATIOS=['16:9','9:16'];
-const REQUEST_FIELDS=['scene','subject','goal','audience','style','platform','durationSeconds','ratio','resolution','generateAudio','facts','constraints','dialogue','unresolved','productFidelity','campaignType','origin'];
+const REQUEST_FIELDS=['scene','subject','goal','audience','style','platform','durationSeconds','ratio','resolution','generateAudio','facts','constraints','dialogue','unresolved','productFidelity','campaignType','origin','visualApproach'];
 const TREATMENT_FIELDS=['coreMessage','hook','development','ending','visualStyle','soundDesign'];
 
 export function normalizeRequest(input){
@@ -35,6 +36,7 @@ export function normalizeRequest(input){
     unresolved:list(input.unresolved,5,'需要用户澄清的矛盾')};
   if(own(input,'productFidelity'))request.productFidelity=input.productFidelity;
   if(own(input,'campaignType'))request.campaignType=input.campaignType;
+  if(own(input,'visualApproach')){if(!VISUAL_APPROACHES.includes(input.visualApproach))fail('视觉表现类型');request.visualApproach=input.visualApproach;}
   for(const [key,label] of [['audience','目标受众'],['style','视觉风格'],['origin','用户明确产地或来源地']]){
     const v=optionalText(input[key],250,label);if(v!==undefined)request[key]=v;
   }
@@ -106,7 +108,8 @@ export function recommendBrief(input,route=null){
   if(speechBudget!==null&&speechBudget>decision.durationSeconds)warnings.push('原始台词粗略预算约 '+speechBudget+' 秒（不含表演停顿；非实际语速测量），超过目标片长。先集中确认延长或经用户同意修改原文，不能默默删词。');
   if(request.dialogue.length&&!decision.generateAudio)block('DIALOGUE_AUDIO_CONFLICT','有用户原始台词却选择无原生音频；需明确是否取消台词、启用原生音频，或仅交付后期方案（插件当前不会自动配音/字幕）。');
   if(!route&&(!Number.isSafeInteger(decision.durationSeconds)||decision.durationSeconds<4||decision.durationSeconds>300))block('UNSUPPORTED_DURATION','片长超出当前制作层4–300秒范围。');
-  return {request,decision,sources,ratioOptions,creativeDirection:recommendCreativeDirection(request),modelFamily:route?.family??'unknown',model:route?.model??null,
+  const creativeDirection=recommendCreativeDirection(request);
+  return {request,decision,sources,ratioOptions,creativeDirection,visualDirection:recommendVisualDirection(request,creativeDirection.type),modelFamily:route?.family??'unknown',model:route?.model??null,
     plannedRequestCount:windows?.requestCount??null,windows:windows?.windows??null,speechBudgetSeconds:speechBudget,blockers,warnings,
     notice:'推荐值不是用户授权；实际制作时必须集中展示并通过方案审核，之后仍独立确认费用。'};
 }

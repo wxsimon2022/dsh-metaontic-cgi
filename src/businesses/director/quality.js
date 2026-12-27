@@ -1,9 +1,10 @@
 // Editorial guardrails, deliberately not a semantic or actual-video quality score.
 // Thresholds below are heuristics for short-form planning, never provider limits.
+import {assessVisualDesign} from './visual-direction.js';
 import {assessProductKnowledge} from './product-knowledge.js';
 import {assessCampaign,recommendCreativeDirection} from './creative-engine.js';
 import {assessProductFidelity} from './product-fidelity.js';
-export const QUALITY_VERSION='director-quality-v5';
+export const QUALITY_VERSION='director-quality-v6';
 const compact=v=>String(v??'').trim().replace(/[\s，。！、；：,.!;:]/gu,'');
 const genericLink=/^(?:自然(?:切换|衔接|过渡|转场)|流畅(?:衔接|过渡)|顺畅(?:衔接|过渡)|切镜|切换|转场|承接上一个镜头|承接上一镜|保持连贯)$/u;
 const role=(shot,name)=>shot.beat?.roles.includes(name)===true;
@@ -80,6 +81,7 @@ export function assessDirectorQuality(story,brief,researchEvidence=[]){
   const productFidelity=assessProductFidelity(story,brief,add);
   const campaign=assessCampaign(story,brief,add);
   const productKnowledge=assessProductKnowledge(story,brief,researchEvidence,add);
-  return {version:QUALITY_VERSION,...(productKnowledge?{productKnowledge}:{}),...(campaign?{campaign}:{}),...(productFidelity?{productFidelity}:{}),readyForReview:!issues.some(x=>x.severity==='error'),issues,
+  const visualDirection=assessVisualDesign(story,brief,brief.visualDirection,add);
+  return {version:QUALITY_VERSION,...(visualDirection?{visualDirection}:{}),...(productKnowledge?{productKnowledge}:{}),...(campaign?{campaign}:{}),...(productFidelity?{productFidelity}:{}),readyForReview:!issues.some(x=>x.severity==='error'),issues,
     notice:'仅检查创意设计字段与可解释编辑规则；不判断真实视频、自然语言创意优劣、模型执行效果或广告真实性。'};
 }

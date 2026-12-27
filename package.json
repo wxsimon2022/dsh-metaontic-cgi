@@ -1,7 +1,7 @@
 {
   "name": "dsh-metaontic-film",
   "version": "0.1.16",
-  "description": "面向 DeepSeek Harness（DSH）的 Seedance AI 影视导演插件：单 Agent 专业镜头语言、剧本分镜、文生视频、图生视频与审核式视频制作。",
+  "description": "面向 DSH 的单 Agent CGI 商业广告导演：商业美术、动态特效、专业分镜与 Seedance 视频创作。",
   "license": "UNLICENSED",
   "type": "module",
   "main": "./dist/index.js",

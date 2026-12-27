@@ -1,10 +1,18 @@
-# MetaOntic Film · AI 影视导演
+# MetaOntic Film · 商业广告导演
 
-**让创意转化为具备专业镜头语言的 Seedance 视频。**
+**一句话创意，变成具备 CGI 商业视觉的 Seedance 品牌短片。**
 
-MetaOntic Film 是一款面向 DeepSeek Harness（DSH）的专业 AI 视频创作插件，以一个 AI 影视导演为核心，将创意策划、剧本编写、专业摄影、分镜设计、视频提示词与视频制作融入同一创作流程。
+MetaOntic Film 是一款面向 DeepSeek Harness（DSH）的专业 AI 视频创作插件，以一个 AI 商业广告导演为核心，将广告创意、CGI 视觉设计、动态特效、美术、专业摄影、分镜与 Seedance 视频制作融入同一创作流程。
 
-无需懂摄影，也无需会写复杂的视频提示词。只要描述你想拍什么，AI 影视导演就会根据创作目标、画面内容和情绪，设计适合的镜头语言。
+无需懂摄影，也无需会写复杂的视频提示词。只要描述你想拍什么，商业广告导演就会根据创作目标、画面内容和情绪，设计适合的镜头语言。
+
+## 主打 CGI 商业广告
+
+对于商品宣传大片与商品广告，自动优先采用三维商业视觉：独特创意、产品材质、虚拟空间、受控悬浮/解构/流体/图形动效、视觉高潮与产品主视觉。真实地域品牌可以采用实景意象与 CGI 的混合表现；明确介绍、纪实及实拍时切换对应方法。不把所有商品套上同一水花或慢镜模板。
+
+例如，只需要说「生成一个10秒的天水花牛苹果宣传大片」，选择横屏或竖屏，导演会优先设计 CGI 商品广告，而非默认果园纪录片。已知商品事实、实物参考及用户约束优先，未知形态不编造。默认 480p，以一次生成多镜为优先（渠道支持时）。
+
+CGI 为 Seedance 生成的视觉风格，非真实三维渲染器、可编辑三维工程或后期合成。精确文字、Logo 排版需另行后期；实际模型效果依赖素材、渠道及用户验收。
 
 ## 核心能力
 
@@ -103,6 +111,6 @@ MetaOntic Film 不只是扩写提示词，更关注每一个镜头为什么存�
 
 ---
 
-**MetaOntic Film — Your AI Film Director**
+**MetaOntic Film — Your AI Commercial Director**
 
 A Seedance-focused AI video creation plugin for DeepSeek Harness, featuring professional cinematography, creative storytelling, storyboard design and controlled video generation.

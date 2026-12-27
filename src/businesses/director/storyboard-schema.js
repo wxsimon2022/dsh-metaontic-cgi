@@ -1,3 +1,4 @@
+import {VISUAL_APPROACHES,VISUAL_EFFECTS} from './visual-direction.js';
 import {CAMPAIGN_TYPES,CAMPAIGN_EVIDENCE,LOCATION_CONTEXTS} from './creative-engine.js';
 import {IDENTITY_KINDS,KNOWLEDGE_STATES,KNOWLEDGE_ASPECTS,KNOWLEDGE_BASES} from './product-knowledge.js';
 import {creativeSchema} from './schema.js';
@@ -44,9 +45,13 @@ export const directorShotSchema=object({
 const reference=object({id:str,kind:enumOf(['image']),role:enumOf(['first_frame','last_frame','reference_image']),url:str,attachmentId:str,source:enumOf(['user_provided','user_confirmed','unverified']),scope:enumOf(['product_exterior','product_interior','product_full','scene','style'])},['id','kind','role']);
 const group=object({id:str,shotIds:arr(str,120),referenceIds:arr(str,9),reason:str},['id','shotIds','referenceIds']);
 const campaign=object({type:enumOf(CAMPAIGN_TYPES),concept:str,differentiation:str,shift:object({fromShotId:str,toShotId:str,visualChange:str},['fromShotId','toShotId','visualChange']),evidence:arr(object({shotId:str,kind:enumOf(CAMPAIGN_EVIDENCE),observation:str},['shotId','kind','observation']),12),heroShotId:str},['type','concept','differentiation','shift','evidence','heroShotId']);
+// All effects are scoped to a real shot. Exact text remains post-production only.
+const visualEffect=object({shotId:str,technique:enumOf(VISUAL_EFFECTS),element:str,motion:str,startState:str,endState:str,guard:str},['shotId','technique','element','motion','startState','endState','guard']);
+export const visualDesignSchema=object({approach:enumOf(VISUAL_APPROACHES),artDirection:str,escalation:str,climaxShotId:str,heroShotId:str,
+  heroHoldMs:int,typography:enumOf(['none','post_production']),effects:arr(visualEffect,120)},['approach','artDirection','escalation','climaxShotId','heroShotId','heroHoldMs','typography','effects']);
 export const storyboardSchema=object({
   visualBible:object({style,subjects:arr(subject,12),locations:arr(location,12)},['style','subjects','locations']),
-  shots:arr(directorShotSchema,120),references:arr(reference,9),groups:arr(group,75),editorial:editorialSchema,campaign,
+  shots:arr(directorShotSchema,120),references:arr(reference,9),groups:arr(group,75),editorial:editorialSchema,campaign,visualDesign:visualDesignSchema,
 },['visualBible','shots']);
 export const directorSourceSchema=object({title:str,creative:creativeSchema,storyboard:storyboardSchema},['title','creative','storyboard']);
 export const directorPrepareSchema=object({title:str,creative:creativeSchema,storyboard:storyboardSchema,previewDigest:str},['title','creative','storyboard','previewDigest']);
