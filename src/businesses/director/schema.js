@@ -6,6 +6,7 @@ export const requestSchema=object({
   scene:{type:'string',enum:SCENES},subject:str,goal:str,
   audience:str,style:str,platform:{type:'string',enum:['short_feed','widescreen','unspecified']},
   durationSeconds:int,ratio:str,resolution:str,generateAudio:bool,
+  productFidelity:{type:'string',enum:['creative_allowed','reference_required'],description:'仅在用户明确要求严格还原具体实物时选 reference_required；普通真实摄影风格不强制参考。'},
   facts:arr(str,20),constraints:arr(str,20),unresolved:arr(str,5),
   dialogue:arr(object({speaker:str,line:str},['speaker','line']),30)
 },['scene','subject','goal']);

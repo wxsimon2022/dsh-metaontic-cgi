@@ -18,18 +18,20 @@ const list=(v,max,label)=>{
 };
 const PLATFORMS=['short_feed','widescreen','unspecified'];
 export const VIDEO_RATIOS=['16:9','9:16'];
-const REQUEST_FIELDS=['scene','subject','goal','audience','style','platform','durationSeconds','ratio','resolution','generateAudio','facts','constraints','dialogue','unresolved'];
+const REQUEST_FIELDS=['scene','subject','goal','audience','style','platform','durationSeconds','ratio','resolution','generateAudio','facts','constraints','dialogue','unresolved','productFidelity'];
 const TREATMENT_FIELDS=['coreMessage','hook','development','ending','visualStyle','soundDesign'];
 
 export function normalizeRequest(input){
   object(input,REQUEST_FIELDS,'创作需求');
   if(!SCENES.includes(input.scene))fail('创作题材');
+  if(own(input,'productFidelity')&&!['creative_allowed','reference_required'].includes(input.productFidelity))fail('商品还原要求');
   const platform=input.platform??'unspecified';
   if(!PLATFORMS.includes(platform))fail('发布用途');
   const request={scene:input.scene,subject:requiredText(input.subject,500,'创作主体'),
     goal:requiredText(input.goal,500,'创作目标'),platform,
     facts:list(input.facts,20,'用户事实'),constraints:list(input.constraints,20,'用户硬约束'),
     unresolved:list(input.unresolved,5,'需要用户澄清的矛盾')};
+  if(own(input,'productFidelity'))request.productFidelity=input.productFidelity;
   for(const [key,label] of [['audience','目标受众'],['style','视觉风格']]){
     const v=optionalText(input[key],250,label);if(v!==undefined)request[key]=v;
   }
@@ -79,6 +81,7 @@ export function recommendBrief(input,route=null){
   else if(!ratioOptions.includes(decision.ratio))block('UNSUPPORTED_RATIO','当前制作层不支持所选画幅，请由用户确认替代画幅。',ratioOptions);
   // Unsupported explicit settings stay visible. No automatic substitution.
   let windows=null;
+  if(request.productFidelity==='reference_required'&&route&&!route.referenceImages)block('PRODUCT_REFERENCE_UNSUPPORTED','严格还原实物需要启用且核实渠道的图片全参考能力；不能擅自降级为文生视频。');
   if(route){
     if(!route.resolutions.includes(decision.resolution))block('UNSUPPORTED_RESOLUTION','当前渠道配置不支持所选清晰度，请确认替代清晰度。',route.resolutions);
     if(decision.generateAudio&&!route.allowAudio)block('AUDIO_UNSUPPORTED','当前渠道配置未启用原生音频；请确认无声方案或重新配置支持音频的渠道。');

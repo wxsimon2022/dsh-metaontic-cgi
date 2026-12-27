@@ -4,7 +4,7 @@ import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,validateHttps} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v2';
+export const COMPILER_VERSION='seedance-storyboard-v3';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
 const object=(v,keys,label)=>{
@@ -56,11 +56,15 @@ function normalizeBible(value,refs){
   object(value,['style','subjects','locations'],'视觉一致性档案');
   const style=fixedText(value.style,['mood','palette','lighting','texture'],220,'统一视觉风格');
   const subjects=arr(value.subjects,12,'角色/产品档案').map(s=>{
-    object(s,['id','kind','name','appearance','lockedDetails','basis','referenceIds','voice'],'主体档案');
+    object(s,['id','kind','name','appearance','lockedDetails','basis','referenceIds','voice','productFidelity'],'主体档案');
     const subject={id:id(s.id,'主体'),kind:choice(s.kind,['character','product','object','animal'],'主体类型'),
       name:text(s.name,80,'主体名称'),appearance:text(s.appearance,400,'主体外观'),lockedDetails:text(s.lockedDetails,400,'主体锁定细节'),
       basis:choice(s.basis,['user_description','creative_design','reference'],'主体依据'),
       referenceIds:ids(s.referenceIds??[],9,'主体参考素材')};
+    if(s.productFidelity!==undefined){
+      if(subject.kind!=='product')throw Error('商品真实性档案仅用于商品主体');
+      subject.productFidelity=fixedText(s.productFidelity,['form','surface','material','interior','continuity','avoid'],250,'商品真实性档案');
+    }
     const voice=opt(s.voice,180,'人物声音');
     if(voice!==undefined){if(subject.kind!=='character')throw Error('仅人物档案可以设置人物声音');subject.voice=voice;}
     subset(subject.referenceIds,refs,'主体档案');
@@ -70,8 +74,16 @@ function normalizeBible(value,refs){
   });
   uniq(subjects.map(s=>s.id),'主体档案');uniq(subjects.map(s=>s.name),'主体档案');
   const locations=arr(value.locations,12,'场景档案',1).map(l=>{
-    object(l,['id','name','description','lockedDetails'],'场景档案');
-    return {id:id(l.id,'场景'),name:text(l.name,80,'场景名称'),description:text(l.description,400,'场景描述'),lockedDetails:text(l.lockedDetails,300,'场景锁定细节')};
+    object(l,['id','name','description','lockedDetails','basis','referenceIds'],'场景档案');
+    const location={id:id(l.id,'场景'),name:text(l.name,80,'场景名称'),description:text(l.description,400,'场景描述'),lockedDetails:text(l.lockedDetails,300,'场景锁定细节')};
+    if(l.basis!==undefined||l.referenceIds!==undefined){
+      location.basis=choice(l.basis,['user_description','creative_design','reference'],'场景依据');
+      location.referenceIds=ids(l.referenceIds??[],9,'场景参考素材');
+      subset(location.referenceIds,refs,'场景档案');
+      if((location.basis==='reference')!==Boolean(location.referenceIds.length))throw Error('场景依据与参考素材不一致：'+location.id);
+      if(location.referenceIds.some(r=>refs.get(r).role!=='reference_image'))throw Error('场景参考必须为已登记的图片全参考');
+    }
+    return location;
   });
   uniq(locations.map(x=>x.id),'场景档案');
   return {style,subjects,locations};
@@ -201,9 +213,12 @@ function verifyDialogue(request,shots,bible){
   }
 }
 function verifyIdentity(bible,shots,groups){
-  const byShot=mapBy(shots),bySubject=mapBy(bible.subjects);
+  const byShot=mapBy(shots),bySubject=mapBy(bible.subjects),byLocation=mapBy(bible.locations);
   for(const g of groups){
     const used=new Set(g.shotIds.flatMap(k=>byShot.get(k).subjectIds));
+    for(const k of new Set(g.shotIds.map(k=>byShot.get(k).locationId))){
+      if(byLocation.get(k).referenceIds?.some(ref=>!g.referenceIds.includes(ref)))throw Error('生成段缺少场景参考：'+g.id+' / '+k);
+    }
     for(const k of used){
       const s=bySubject.get(k);
       if(s.referenceIds.some(ref=>!g.referenceIds.includes(ref)))throw Error('生成段缺少主体身份参考：'+g.id+' / '+k);
@@ -241,11 +256,17 @@ function compileSegment(group,storyboard,brief,treatment){
     else if(ref.role==='last_frame')lines.push(label+' 作为本段真实尾帧，到达对应结束状态。');
     else{
       const names=usedSubjects.filter(s=>s.referenceIds.includes(k)).map(s=>s.name);
-      lines.push(label+(names.length?' 作为 '+names.join('、')+' 的身份与外观参考。':' 作为本段视觉参考，按已确认的场景与风格使用。'));
+      const locations=usedLocations.filter(l=>l.referenceIds?.includes(k)).map(l=>l.name);
+      const uses=[...(names.length?[names.join('、')+' 的身份与外观']:[]),...(locations.length?[locations.join('、')+' 的真实空间及场景外观']:[])];
+      lines.push(label+(uses.length?' 作为 '+uses.join('；')+'参考。':' 作为本段视觉参考，按已确认的场景与风格使用。'));
     }
   }
   for(const s of usedSubjects)lines.push('主体「'+s.name+'」：'+s.appearance+'；保持 '+s.lockedDetails+'。'+(brief.decision.generateAudio&&s.voice&&shots.some(shot=>shot.dialogue.some(d=>d.speakerId===s.id))?'说话声音倾向：'+s.voice+'。':''));
-  for(const l of usedLocations)lines.push('场景「'+l.name+'」：'+l.description+'；保持 '+l.lockedDetails+'。');
+  for(const s of usedSubjects){
+    const f=s.productFidelity;if(!f)continue;
+    lines.push('商品「'+s.name+'」实物外观约束（优先于美术光效）：形态与比例：'+f.form+'；表面与纹理：'+f.surface+'；材质与光学质感：'+f.material+'；内部/切面：'+f.interior+'；跨镜状态与连续性：'+f.continuity+'；避免：'+f.avoid+'。'+(s.basis==='reference'?'以已绑定的商品参考图为外观依据，不改造成其他品种或款式。':'依照已明确外观表现合理的类型示意，不自造特定实物身份、包装或认证。'));
+  }
+  for(const l of usedLocations)lines.push('场景「'+l.name+'」：'+l.description+'；保持 '+l.lockedDetails+'。'+(l.basis==='creative_design'?'此环境为创意示意，不引入未经确认的产地地貌、生产方式或地标。':l.basis==='reference'?'保持绑定场景参考的可见空间、植株或陈设。':l.basis==='user_description'?'按用户实际提供的环境信息呈现，不扩写未确认的产地特征。':''));
   // User-stated constraints are kept in the source and applied in every segment.
   if(brief.request.constraints.length)lines.push('用户硬约束：'+brief.request.constraints.join('；')+'。');
   if(brief.request.facts.length)lines.push('用户已提供事实：'+brief.request.facts.join('；')+'；不擅自增补未确认事实。');

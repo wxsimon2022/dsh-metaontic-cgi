@@ -10,12 +10,12 @@ export function lambStory(){
       visualBible:{style:{mood:'克制商业摄影',palette:'沙金、奶白、深青',lighting:'自然侧逆暖光',texture:'真实沙粒、羊毛、食材和锅具材质'},
         subjects:[
           {id:'flock',kind:'animal',name:'羊群',appearance:'真实羊群轮廓',lockedDetails:'保持自然行走状态，不指认真实养殖地',basis:'creative_design'},
-          {id:'lamb',kind:'product',name:'带骨羊排',appearance:'单块带骨羊排，外形为创意示意，随烹饪呈现合理状态',lockedDetails:'保留同一骨骼与羊排轮廓，不出现虚构品牌或认证',basis:'creative_design'},
+          {id:'lamb',kind:'product',name:'带骨羊排',appearance:'单块带骨羊排，外形为创意示意，随烹饪呈现合理状态',lockedDetails:'保留同一骨骼与羊排轮廓，不出现虚构品牌或认证',basis:'creative_design',productFidelity:{form:'单块带骨羊排，保留骨骼及肉块形状',surface:'生肉肌理、脂肪与煎制后的真实焦化层',material:'肉质与脂肪有不同自然反光，熟制时少量油脂',interior:'切面仅展示有依据的实际食材纹理',continuity:'从生肉到合理时间省略的煎制再到盛盘，保留同一骨形，不逆转状态',avoid:'不出现塑料肉、夸张火焰或瞬间魔法熟化'}},
           {id:'cook',kind:'character',name:'厨师',appearance:'只见穿围裙的厨师与双手',lockedDetails:'双手和服装一致，操作自然',basis:'creative_design'}],
         locations:[
-          {id:'dune',name:'风土地貌示意',description:'沙丘与远处绿洲的创意景观',lockedDetails:'非真实产地实拍，清晨侧逆光'},
-          {id:'kitchen',name:'烹饪台',description:'深色台面、铸铁锅、暖侧光',lockedDetails:'锅具与台面位置一致'},
-          {id:'plate',name:'成品展示台',description:'深色陶盘与干净背景',lockedDetails:'暖侧逆光，台面不出现虚假商标'}]},
+          {id:'dune',name:'风土地貌示意',basis:'creative_design',description:'沙丘与远处绿洲的创意景观',lockedDetails:'非真实产地实拍，清晨侧逆光'},
+          {id:'kitchen',name:'烹饪台',basis:'creative_design',description:'深色台面、铸铁锅、暖侧光',lockedDetails:'锅具与台面位置一致'},
+          {id:'plate',name:'成品展示台',basis:'creative_design',description:'深色陶盘与干净背景',lockedDetails:'暖侧逆光，台面不出现虚假商标'}]},
       shots:[
         {id:'s1',startMs:0,endMs:3000,purpose:'建立风土与自然意象',subjectIds:['flock'],locationId:'dune',action:'羊群沿沙丘与绿洲交界自然走动，风吹起少量沙粒',camera:camera('wide','high','aerial','沿弧线轻缓向前','用沙丘曲线引导视线','羊群轮廓'),transitionIn:'start',entryState:'羊群行走于弧线远端',exitState:'羊群通过弧线中段',beat:{roles:['hook','context'],subjectMotion:'subject',visibleChange:'羊群沿弧线行走，沙粒随风缓慢移动',viewerEffect:'看见自然地域意象与羊群',emotion:'辽阔好奇'}},
         {id:'s2',startMs:3000,endMs:6000,purpose:'呈现食材可见材质',subjectIds:['lamb','cook'],locationId:'kitchen',action:'厨师将带骨羊排轻放到砧板，手离开，显示真实肉质',camera:camera('close','low','track','沿砧板短距离滑移','羊排轮廓占据画面中心','食材切面与脂肪纹理'),transitionIn:'match_cut',transitionDetail:'前镜弧形沙丘轮廓与羊排弧形轮廓匹配，作为风土到食材的创意连接',entryState:'手持羊排靠近砧板',exitState:'羊排稳定放在砧板，手撤离',beat:{roles:['development','evidence'],subjectMotion:'subject',visibleChange:'羊排落到砧板，手离开后切面清晰可见',viewerEffect:'辨认带骨羊排及自然食材纹理',emotion:'信任',physicalGuard:'生食材保持原形和真实湿润肌理，不生成水晶般的水滴、不冒充熟制成品'}},
