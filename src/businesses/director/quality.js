@@ -1,6 +1,7 @@
 // Editorial guardrails, deliberately not a semantic or actual-video quality score.
 // Thresholds below are heuristics for short-form planning, never provider limits.
-export const QUALITY_VERSION='director-quality-v1';
+import {assessProductFidelity} from './product-fidelity.js';
+export const QUALITY_VERSION='director-quality-v2';
 const compact=v=>String(v??'').trim().replace(/[\s，。！、；：,.!;:]/gu,'');
 const genericLink=/^(?:自然(?:切换|衔接|过渡|转场)|流畅(?:衔接|过渡)|顺畅(?:衔接|过渡)|切镜|切换|转场|承接上一个镜头|承接上一镜|保持连贯)$/u;
 const role=(shot,name)=>shot.beat?.roles.includes(name)===true;
@@ -67,6 +68,7 @@ export function assessDirectorQuality(story,brief){
     const segmentMs=groupShots.at(-1).endMs-groupShots[0].startMs;
     if(groupShots.length>1&&segmentMs/groupShots.length<1600)add('DENSE_SEGMENT','warning','本段镜头平均不足1.6秒，细节与动作可能拥挤。','优先减少重复镜头或简化动作；这是剪辑预算建议，不是模型上限，不自动增加生成段。',group.shotIds);
   }
-  return {version:QUALITY_VERSION,readyForReview:!issues.some(x=>x.severity==='error'),issues,
+  const productFidelity=assessProductFidelity(story,brief,add);
+  return {version:QUALITY_VERSION,...(productFidelity?{productFidelity}:{}),readyForReview:!issues.some(x=>x.severity==='error'),issues,
     notice:'仅检查创意设计字段与可解释编辑规则；不判断真实视频、自然语言创意优劣、模型执行效果或广告真实性。'};
 }

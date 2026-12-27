@@ -2,7 +2,7 @@ export const AGENT_ID = 'metaontic-film-director';
 export const TASKS = Object.freeze(['creative','script','storyboard','prompt','revision','review']);
 export const SCENES = Object.freeze(['general','commercial','product','food','agriculture','tourism','corporate','documentary','dialogue','action','animation']);
 export const MODELS = Object.freeze(['seedance-2.0','seedance-2.5','unknown']);
-export const KNOWLEDGE = Object.freeze(['creative-direction','storytelling','cinematography','composition','lighting','editing','continuity','performance','sound','review']);
+export const KNOWLEDGE = Object.freeze(['creative-direction','product-fidelity','storytelling','cinematography','composition','lighting','editing','continuity','performance','sound','review']);
 const taskRules = {
   creative: ['creative-direction','storytelling','composition','lighting','review'],
   script: ['creative-direction','storytelling','performance','editing','review'],
@@ -12,10 +12,10 @@ const taskRules = {
   review: ['creative-direction','editing','continuity','review'],
 };
 const sceneRules = {
-  commercial: ['cinematography','lighting','composition','storytelling'],
-  product: ['cinematography','composition','continuity'],
-  food: ['cinematography','lighting','sound'],
-  agriculture: ['cinematography','lighting','continuity'],
+  commercial: ['product-fidelity','cinematography','lighting','composition','storytelling'],
+  product: ['product-fidelity','cinematography','composition','continuity'],
+  food: ['product-fidelity','cinematography','lighting','sound'],
+  agriculture: ['product-fidelity','cinematography','lighting','continuity'],
   tourism: ['cinematography','composition','editing'],
   corporate: ['storytelling','composition','performance'],
   documentary: ['performance','sound','continuity'],
