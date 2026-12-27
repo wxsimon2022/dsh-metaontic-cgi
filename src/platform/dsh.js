@@ -8,6 +8,7 @@ import {directorSourceSchema} from '../businesses/director/storyboard-schema.js'
 import {compileDirectorSource,storyboardPreview} from '../businesses/director/storyboard.js';
 import {recommendBrief} from '../businesses/director/brief.js';
 import {resolveConfig} from '../providers/seedance/config.js';
+import {askVideoRatio} from './ratio-question.js';
 
 export function selectedPreset(context,ctx) {
   const agent=context?.agent, session=agent?.session;
@@ -28,16 +29,24 @@ export function makeTools(ctx,config={},dependencies={}) {
   return [
     {
       name:'film_director_brief',
-      description:'只读生成结构化导演简报与保守制作规格推荐，不调用渠道、不计费、不取得授权。仅传用户明确提供的时长、画幅、分辨率、原生音频；缺失项由工具推荐。保留主体、事实、硬约束、逐字台词及待澄清矛盾。返回规格来源、能力冲突、分段建议。',
+      description:'生成结构化导演简报，缺少用户明确画幅时优先弹出画幅选择（16:9 / 9:16）；无法取得明确选择则返回阻塞项，需等待用户文字选择，不猜测。其他缺失规格由工具推荐。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
+      timeoutMs:300000,
       parameters:requestSchema,
-      execute(args,exec){
+      async execute(args,exec){
         guard(exec,ctx);
         let resolved=null;
         try{resolved=(dependencies.configSource??(()=>resolveConfig(config)))();}catch{/* 无合法配置时仍允许设计草案。 */}
-        const brief=recommendBrief(args,resolved?.route??null);
         const route=resolved?.route;
+        let brief=recommendBrief(args,route??null);
+        let ratioSelection={status:brief.blockers.some(b=>b.code==='UNSUPPORTED_RATIO')?'unsupported':'user_stated'};
+        if(brief.blockers.some(b=>b.code==='RATIO_CHOICE_REQUIRED')){
+          ratioSelection=await askVideoRatio(ctx,exec,brief.ratioOptions);
+          if(ratioSelection.status==='selected'){
+            brief=recommendBrief({...brief.request,ratio:ratioSelection.ratio},route??null);
+          }
+        }
         const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,allowAudio:route.allowAudio}:null;
-        return {...brief,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
+        return {...brief,ratioSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
       },
     },
     {

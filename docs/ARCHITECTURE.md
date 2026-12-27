@@ -34,7 +34,7 @@ tests/                      路由、校验与模拟宿主生命周期
 ## 数据流
 用户 → AI影视导演 → film_director_rules(题材/任务/模型) → 导演方案 → film_director_validate(可选) → 分镜/可复制提示词。
 设计时间轴使用毫秒整数；shot=叙事镜头，segment=一次生成请求，不一一对应。素材列表是当前请求真实资产映射，模型提示词编号不能代替真实资产。
-实际制作：一句创意 → film_director_brief 提取需求、读取配置并推荐规格 → 导演创意方案、视觉档案、结构化分镜 → film_director_compile 校验、分组、编译及创意设计质量审查 → prepare 持久化（重新编译校验预览摘要，绑定简报、规格和分镜）→ review 集中审核创意和规格 → submit 独立费用确认 → 记录任务 → status → download。本阶段独立片段，不自动续拍/合成。详见 PRODUCTION.md。
+实际制作：一句创意 → film_director_brief 提取需求、读取配置、用户选择画幅并推荐其他规格 → 导演创意方案、视觉档案、结构化分镜 → film_director_compile 校验、分组、编译及创意设计质量审查 → prepare 持久化（重新编译校验预览摘要，绑定简报、规格和分镜）→ review 集中审核创意和规格 → submit 独立费用确认 → 记录任务 → status → download。本阶段独立片段，不自动续拍/合成。详见 PRODUCTION.md。
 
 ## 路线图与边界
 1. **P0 基础与导演**：DSH 预设/模块化提示词/Seedance 设计/离线测试已开发；真实宿主安装待验收。

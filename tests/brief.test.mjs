@@ -12,7 +12,7 @@ import {normalizeSpec,productionDigest} from '../src/businesses/video/spec.js';
 
 const key='mock-brief-key-not-real';
 const cfg=(overrides={})=>resolveConfig({apiKey:key,...overrides},{});
-const request=(overrides={})=>({scene:'commercial',subject:'民勤白兰瓜',goal:'产地与产品宣传',...overrides});
+const request=(overrides={})=>({scene:'commercial',subject:'民勤白兰瓜',goal:'产地与产品宣传',ratio:'16:9',...overrides});
 const treatment=(overrides={})=>({coreMessage:'真实产地与瓜果质感',hook:'日出时的瓜田',development:'自然生长与切开果肉',ending:'产品定格',visualStyle:'暖色自然光，真实摄影质感',soundDesign:'环境声与真实动作声',...overrides});
 const execution={agent:{session:{id:'brief-session',header:{agentPreset:'metaontic-film-director'}}}};
 const owner=sessionOwner(execution);
@@ -28,13 +28,17 @@ const makeSpec=(r=request(),t=treatment(),config=cfg())=>{
   };
 };
 
-test('一句创意即可推荐单次约15秒、480p，按发布用途自动画幅，明确推荐非用户授权',()=>{
-  const b=recommendBrief(request(),cfg().route);
-  assert.deepEqual(b.decision,{durationSeconds:15,ratio:'16:9',resolution:'480p',generateAudio:true});
-  assert.equal(b.plannedRequestCount,1);assert.equal(b.blockers.length,0);
-  assert.ok(Object.values(b.sources).every(x=>x==='director_proposed'));
-  assert.equal(recommendBrief(request({platform:'short_feed'}),cfg().route).decision.ratio,'9:16');
-  assert.equal(recommendBrief(request(),cfg({maxSeconds:10}).route).decision.durationSeconds,10);
+test('一句创意推荐15秒、480p但不代选画幅，等待用户选择',()=>{
+  const missing={...request()};delete missing.ratio;
+  const b=recommendBrief(missing,cfg().route);
+  assert.deepEqual(b.decision,{durationSeconds:15,ratio:null,resolution:'480p',generateAudio:true});
+  assert.equal(b.plannedRequestCount,1);assert.equal(b.sources.ratio,'user_choice_required');
+  assert.equal(b.blockers[0].code,'RATIO_CHOICE_REQUIRED');
+  assert.deepEqual(b.ratioOptions,['16:9','9:16']);
+  assert.equal(recommendBrief({...missing,platform:'short_feed'},cfg().route).decision.ratio,null);
+  assert.equal(recommendBrief({...missing,platform:'widescreen'},cfg().route).decision.ratio,null);
+  assert.equal(recommendBrief({...missing,platform:'short_feed',ratio:'16:9'},cfg().route).decision.ratio,'16:9');
+  assert.equal(recommendBrief(missing,cfg({maxSeconds:10}).route).decision.durationSeconds,10);
 });
 test('用户明确规格优先，不被推断默认覆盖，保留事实、禁项及原话',()=>{
   const original=request({durationSeconds:12,ratio:'16:9',resolution:'720p',generateAudio:false,platform:'short_feed',
@@ -79,7 +83,7 @@ test('原始台词粗略时长提示和静音冲突，保留说话人及顺序',
 test('简报与真实制作规格绑定，拒绝伪造推荐来源、已批准字段和未知字段',()=>{
   const spec=makeSpec();
   const normalized=normalizeSpec(spec,cfg().route);
-  assert.equal(normalized.creative.sources.ratio,'director_proposed');
+  assert.equal(normalized.creative.sources.ratio,'user_stated');
   assert.equal(normalized.creative.decision.ratio,'16:9');
   assert.notEqual(productionDigest(normalized,cfg().route),productionDigest(normalizeSpec(makeSpec(request(),treatment({ending:'新结尾'})),cfg().route),cfg().route));
   const bad={...spec,ratio:'9:16'};
@@ -91,15 +95,54 @@ test('简报与真实制作规格绑定，拒绝伪造推荐来源、已批准�
 test('原生导演工具读简报不发 HTTP，不暴露密钥，普通会话不能使用；无密钥/无配置仍可设计',async()=>{
   const pick=(configSource)=>new Map(makeTools({}, {}, {configSource}).map(t=>[t.name,t]));
   const tool=pick(()=>cfg()).get('film_director_brief');
-  const r=tool.execute(request(),execution);
+  const r=await tool.execute(request(),execution);
   assert.ok(r.canPrepare);assert.equal(r.capabilities.maxSeconds,15);
   assert.ok(!JSON.stringify(r).includes(key));assert.ok(!JSON.stringify(r).includes('binding'));
-  assert.throws(()=>tool.execute(request(),{agent:{session:{header:{agentPreset:'ordinary'}}}}),/AI影视导演/);
-  const noKey=pick(()=>resolveConfig({},{})).get('film_director_brief').execute(request(),execution);
+  await assert.rejects(tool.execute(request(),{agent:{session:{header:{agentPreset:'ordinary'}}}}),/AI影视导演/);
+  const noKey=await pick(()=>resolveConfig({},{})).get('film_director_brief').execute(request(),execution);
   assert.equal(noKey.canPrepare,false);assert.equal(noKey.modelFamily,'seedance-2.0');
-  const invalid=pick(()=>{throw Error(key)}).get('film_director_brief').execute(request(),execution);
+  const invalid=await pick(()=>{throw Error(key)}).get('film_director_brief').execute(request(),execution);
   assert.equal(invalid.canPrepare,false);assert.equal(invalid.modelFamily,'unknown');assert.ok(!JSON.stringify(invalid).includes(key));
   await assert.rejects(pick(()=>cfg()).get('film_video_prepare').execute({...makeSpec(),creative:undefined},execution),/导演简报/);
+});
+test('画幅缺失时用真实宿主选择，选中竖屏/横屏才写入简报；显式画幅不再询问',async()=>{
+  const missing=request({platform:'widescreen'});delete missing.ratio;
+  let calls=0;let chosen='9:16 竖屏（短视频 / 信息流）';
+  const ctx={get(name){if(name==='userQuestions')return {ask:async payload=>{
+    calls++;assert.equal(payload.questions.length,1);const q=payload.questions[0];
+    assert.equal(q.id,'film_ratio');assert.equal(q.multiSelect,false);
+    assert.deepEqual(q.options.map(x=>x.label),['16:9 横屏（广告 / 宣传片）','9:16 竖屏（短视频 / 信息流）']);
+    return {answers:[{id:q.id,selected:[chosen]}]};
+  }}}};
+  const tool=makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='film_director_brief');
+  const vertical=await tool.execute(missing,execution);
+  assert.equal(calls,1);assert.equal(vertical.request.ratio,'9:16');assert.equal(vertical.decision.ratio,'9:16');
+  assert.equal(vertical.sources.ratio,'user_stated');assert.equal(vertical.ratioSelection.status,'selected');assert.equal(vertical.canPrepare,true);
+  chosen='16:9 横屏（广告 / 宣传片）';
+  const horizontal=await tool.execute({...missing,platform:'short_feed'},execution);
+  assert.equal(horizontal.decision.ratio,'16:9');assert.equal(calls,2);
+  const direct=await tool.execute(request({ratio:'9:16'}),execution);
+  assert.equal(direct.decision.ratio,'9:16');assert.equal(direct.ratioSelection.status,'user_stated');assert.equal(calls,2);
+  const unsupported=await tool.execute(request({ratio:'1:1'}),execution);
+  assert.equal(unsupported.canPrepare,false);assert.equal(unsupported.ratioSelection.status,'unsupported');assert.equal(calls,2);
+});
+test('取消、无宿主或无效画幅选择均阻塞，不替用户选中宽高比',async()=>{
+  const missing=request();delete missing.ratio;
+  const run=async(ctx,exec=execution)=>makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='film_director_brief').execute(missing,exec);
+  const host=(answer,policy)=>({get(name){
+    if(name==='userQuestions')return {ask:async()=>answer};
+    if(name==='approval')return {config:{policy}};
+  }});
+  for(const ctx of [{},host(undefined),host({answers:[]}),host({answers:[{id:'film_ratio',selected:['未知选项']}]}),
+    host({answers:[{id:'film_ratio',selected:['16:9 横屏（广告 / 宣传片）','9:16 竖屏（短视频 / 信息流）']}]}),
+    host({answers:[{id:'film_ratio',custom:'帮我决定'}]}),host({answers:[{id:'film_ratio',selected:['16:9 横屏（广告 / 宣传片）']}]},'never')]){
+      const r=await run(ctx);assert.equal(r.decision.ratio,null);assert.equal(r.canPrepare,false);
+      assert.ok(r.blockers.some(b=>b.code==='RATIO_CHOICE_REQUIRED'));
+  }
+  const custom=await run(host({answers:[{id:'film_ratio',custom:'9:16',selected:[]}]}));
+  assert.equal(custom.request.ratio,'9:16');assert.equal(custom.canPrepare,true);
+  const aborted=await run(host({answers:[{id:'film_ratio',selected:['16:9 横屏（广告 / 宣传片）']}]}),{...execution,signal:AbortSignal.abort()});
+  assert.equal(aborted.ratioSelection.status,'cancelled');assert.equal(aborted.canPrepare,false);
 });
 test('完整新流程：简报默认值→方案持久化→一次规格与创意审核→独立费用授权→一次提交',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'film-brief-test-'));t.after(()=>rm(dir,{recursive:true,force:true}));
