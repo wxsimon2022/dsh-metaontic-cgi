@@ -37,6 +37,19 @@ test('15秒三镜头自动编译一个请求，完整相机/光色/身份档案�
   assert.equal(buildBody(high.spec,'seg1',cfg().route).resolution,'720p');
   assert.equal(high.spec.creative.sources.resolution,'user_stated');
 });
+test('未由用户选择画幅时分镜不能编译/保存；已明确比例传入实际请求',async t=>{
+  const s=exampleStory();delete s.creative.request.ratio;
+  assert.throws(()=>compile(s),/RATIO_CHOICE_REQUIRED/);
+  const dir=await mkdtemp(join(tmpdir(),'film-ratio-gate-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const service=createVideoService({store:createStore(dir),configSource:()=>cfg()});
+  await assert.rejects(service.prepare({...s,previewDigest:'0'.repeat(64)},owner),/RATIO_CHOICE_REQUIRED/);
+  assert.equal((await service.list(owner)).length,0);
+  s.creative.request.ratio='9:16';const vertical=compile(s);
+  assert.equal(storyboardPreview(vertical).ratio,'9:16');
+  assert.equal(buildBody(vertical.spec,'seg1',cfg().route).ratio,'9:16');
+  const saved=await service.prepare({...s,previewDigest:vertical.digest},owner);
+  assert.equal(saved.ratio,'9:16');
+});
 test('镜头时间、未知角色或场景、缺少摄影设计均拦截',()=>{
   for(const [mutate,pattern] of [
     [s=>{s.storyboard.shots[1].startMs=4000},/时间轴/],

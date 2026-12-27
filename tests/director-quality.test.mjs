@@ -122,11 +122,12 @@ test('已成功段用户反馈映射计划镜头，不读媒体、不改记录�
 test('旧版已保存方案按原冻结摘要保留，可读取而不被新门禁重新编译',async t=>{
   const tmp=await mkdtemp(join(tmpdir(),'film-legacy-quality-'));t.after(()=>rm(tmp,{recursive:true,force:true}));
   const store=createStore(tmp),compiled=compile(lambStory());
-  const spec=structuredClone(compiled.spec);spec.resolution='720p';spec.creative.decision.resolution='720p';delete spec.quality;delete spec.storyboard.editorial;spec.storyboard.shots.forEach(s=>delete s.beat);spec.compilerVersion='seedance-storyboard-v1';
+  const spec=structuredClone(compiled.spec);spec.resolution='720p';spec.creative.decision.resolution='720p';delete spec.creative.request.ratio;spec.creative.sources.ratio='director_proposed';delete spec.quality;delete spec.storyboard.editorial;spec.storyboard.shots.forEach(s=>delete s.beat);spec.compilerVersion='seedance-storyboard-v1';
   const fingerprint=productionDigest(spec,cfg.route),id=hash(owner+':'+fingerprint);
   await store.write({schemaVersion:1,id,owner,binding:cfg.binding,route:cfg.route,digest:fingerprint,spec,review:{digest:fingerprint},jobs:{seg1:{state:'draft',taskId:null}},createdAt:'2026-01-01',updatedAt:'2026-01-01'});
   const service=createVideoService({store,configSource:()=>cfg,ask:async()=>({approved:false})});
-  const result=await service.read(id,owner);assert.equal(result.compilerVersion,'seedance-storyboard-v1');assert.equal(result.status,'reviewed');assert.equal(result.resolution,'720p');assert.equal(result.quality,undefined);
+  const result=await service.read(id,owner);assert.equal(result.compilerVersion,'seedance-storyboard-v1');assert.equal(result.status,'reviewed');assert.equal(result.resolution,'720p');assert.equal(result.ratio,'16:9');assert.equal(result.quality,undefined);
+  await assert.rejects(service.reviseShot({action:'preview',projectId:id,shotId:'s2',changes:{action:'厨师将羊排轻放在砧板上'}},owner),/原方案未记录用户选择的画幅/);
   const denied=await service.submit(id,'seg1',owner,exec);assert.match(denied.reason,/未获得本段费用授权/);
 });
 
