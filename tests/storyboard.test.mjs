@@ -141,7 +141,7 @@ test('准备时重新编译校验冻结摘要；同一输入复用项目，无�
   await assert.rejects(service.prepare(s,owner),/previewDigest/);
   await assert.rejects(service.prepare({...s,previewDigest:'0'.repeat(64)},owner),/已变化/);
   const p=await service.prepare({...s,previewDigest:preview.digest},owner);
-  assert.equal(p.status,'draft');assert.equal(p.storyboard.shots.length,3);assert.equal(p.compilerVersion,'seedance-storyboard-v7');
+  assert.equal(p.status,'draft');assert.equal(p.storyboard.shots.length,3);assert.equal(p.compilerVersion,'seedance-storyboard-v8');
   assert.equal((await service.prepare({...s,previewDigest:preview.digest},owner)).projectId,p.projectId);
   await assert.rejects(service.submit(p.projectId,'seg1',owner,exec),/审核/);
   await service.review(p.projectId,owner,exec);assert.equal(posts,0);
@@ -224,4 +224,36 @@ test('无图时省略 references 与空数组等价，错误类型或悬空引�
   delete source.storyboard.references;
   source.storyboard.visualBible.subjects[0].referenceIds=['missing'];
   assert.throws(()=>compile(source));
+});
+
+test('视觉一致性档案结构错误给出精确路径，工具返回可修订结果但不会生成或保存',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'cgi-layout-test-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const store=createStore(dir),tools=new Map(makeTools({}, {}, {store,configSource:()=>cfg(),clientFactory:()=>{throw Error('不得调用渠道');}}).map(x=>[x.name,x]));
+ const invoke=(name,input)=>tools.get(name).execute(input,exec);
+ const good=exampleStory(),preview=invoke('cgi_director_compile',good);
+ for(const [mutate,path,actual] of [
+  [s=>{delete s.storyboard.visualBible},'storyboard.visualBible','missing'],
+  [s=>{s.storyboard.visualBible='secret-example-data'},'storyboard.visualBible','string'],
+  [s=>{s.storyboard.visualBible=[]},'storyboard.visualBible','array'],
+  [s=>{s.storyboard.visualBible.style=[]},'storyboard.visualBible.style','array'],
+  [s=>{delete s.storyboard.visualBible.style.palette},'storyboard.visualBible.style.palette','missing'],
+  [s=>{s.storyboard.visualBible.subjects={}},'storyboard.visualBible.subjects','object'],
+  [s=>{s.storyboard.visualBible.locations=[]},'storyboard.visualBible.locations','array'],
+  [s=>{s.storyboard.visualBible.subjects[0].appearance=89},'storyboard.visualBible.subjects[0].appearance','number'],
+  [s=>{s.storyboard.visualBible['secret-example-data']='secret-example-data'},'storyboard.visualBible','object'],
+ ]){
+  const source=structuredClone(good);mutate(source);
+  const result=invoke('cgi_director_compile',source);
+  assert.equal(result.status,'needs_revision');assert.equal(result.canPrepare,false);assert.equal(result.quality.readyForReview,false);
+  assert.equal(result.previewDigest,undefined);assert.ok(result.quality.issues.some(i=>i.path===path&&i.actualType===actual));
+  assert.doesNotMatch(JSON.stringify(result),/secret-example-data/);
+  if(source.storyboard){
+   const result=await invoke('cgi_video_prepare',{...source,previewDigest:preview.previewDigest});
+   assert.equal(result.status,'needs_revision');assert.equal(result.projectId,undefined);
+  }
+ }
+ const repaired=structuredClone(good);repaired.storyboard.visualBible.editorial=repaired.storyboard.editorial;delete repaired.storyboard.editorial;
+ const completed=invoke('cgi_director_compile',repaired);
+ assert.equal(completed.previewDigest,preview.previewDigest);assert.deepEqual(completed.layoutRepairs,[{from:'storyboard.visualBible.editorial',to:'storyboard.editorial'}]);
+ assert.equal((await createVideoService({store,configSource:()=>cfg()}).list(owner)).length,0);
 });

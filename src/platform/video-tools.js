@@ -7,6 +7,7 @@ import {visualEvidenceOutput} from './visual-host.js';
 import {createVideoService} from '../businesses/video/service.js';
 import {planDurations} from '../businesses/video/planning.js';
 import {directorPrepareSchema,shotRevisionSchema,shotsRevisionSchema} from '../businesses/director/storyboard-schema.js';
+import {storyboardLayoutFailure} from '../businesses/director/storyboard-layout.js';
 import {FEEDBACK_GUIDANCE} from '../businesses/director/result-feedback.js';
 import {presentPlan,splitPromptVisibility,promptVisibilitySchema} from './plan-presentation.js';
 
@@ -57,7 +58,8 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
     async execute(args,exec){
       guard(exec,ctx);
       const {source,includePrompts}=explicitlyInspectable.has(name)?splitPromptVisibility(args):{source:args??{},includePrompts:false};
-      return presentPlan(await handler(source,exec),includePrompts);
+      try{return presentPlan(await handler(source,exec),includePrompts);}
+      catch(error){return storyboardLayoutFailure(error);}
     }
   });
   const owner=sessionOwner;
