@@ -1,3 +1,4 @@
+import {CAMPAIGN_TYPES,CAMPAIGN_EVIDENCE,LOCATION_CONTEXTS} from './creative-engine.js';
 import {creativeSchema} from './schema.js';
 
 export const SHOT_SIZES=Object.freeze({extreme_wide:'大远景',wide:'远景',full:'全景',medium:'中景',medium_close:'中近景',close:'近景',extreme_close:'特写',macro:'微距'});
@@ -23,7 +24,7 @@ const subject=object({
   id:str,kind:enumOf(['character','product','object','animal']),name:str,appearance:str,lockedDetails:str,
   basis,referenceIds:arr(str,9),voice:str,productFidelity:productProfile,
 },['id','kind','name','appearance','lockedDetails','basis']);
-const location=object({id:str,name:str,description:str,lockedDetails:str,basis,referenceIds:arr(str,9)},['id','name','description','lockedDetails']);
+const location=object({id:str,name:str,description:str,lockedDetails:str,basis,referenceIds:arr(str,9),contextKind:enumOf(LOCATION_CONTEXTS)},['id','name','description','lockedDetails']);
 const dialogue=object({speakerId:str,line:str,delivery:str},['speakerId','line']);
 export const editorialSchema=object({
   intent:enumOf(EDITORIAL_INTENTS),visualMotif:str,emotionArc:str,rhythm:enumOf(RHYTHMS),focusSubjectIds:arr(str,12),openingReason:str,
@@ -38,11 +39,12 @@ export const directorShotSchema=object({
   transitionIn:enumOf(Object.keys(TRANSITIONS)),transitionDetail:str,entryState:str,exitState:str,
   light:str,sound:str,dialogue:arr(dialogue,30),beat:beatSchema,
 },['id','startMs','endMs','purpose','subjectIds','locationId','action','camera','transitionIn','entryState','exitState']);
-const reference=object({id:str,kind:enumOf(['image']),role:enumOf(['first_frame','last_frame','reference_image']),url:str},['id','kind','role','url']);
+const reference=object({id:str,kind:enumOf(['image']),role:enumOf(['first_frame','last_frame','reference_image']),url:str,source:enumOf(['user_provided','user_confirmed','unverified']),scope:enumOf(['product_exterior','product_interior','product_full','scene','style'])},['id','kind','role','url']);
 const group=object({id:str,shotIds:arr(str,120),referenceIds:arr(str,9),reason:str},['id','shotIds','referenceIds']);
+const campaign=object({type:enumOf(CAMPAIGN_TYPES),concept:str,differentiation:str,shift:object({fromShotId:str,toShotId:str,visualChange:str},['fromShotId','toShotId','visualChange']),evidence:arr(object({shotId:str,kind:enumOf(CAMPAIGN_EVIDENCE),observation:str},['shotId','kind','observation']),12),heroShotId:str},['type','concept','differentiation','shift','evidence','heroShotId']);
 export const storyboardSchema=object({
   visualBible:object({style,subjects:arr(subject,12),locations:arr(location,12)},['style','subjects','locations']),
-  shots:arr(directorShotSchema,120),references:arr(reference,9),groups:arr(group,75),editorial:editorialSchema,
+  shots:arr(directorShotSchema,120),references:arr(reference,9),groups:arr(group,75),editorial:editorialSchema,campaign,
 },['visualBible','shots','references']);
 export const directorSourceSchema=object({title:str,creative:creativeSchema,storyboard:storyboardSchema},['title','creative','storyboard']);
 export const directorPrepareSchema=object({title:str,creative:creativeSchema,storyboard:storyboardSchema,previewDigest:str},['title','creative','storyboard','previewDigest']);

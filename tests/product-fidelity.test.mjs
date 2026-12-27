@@ -40,8 +40,8 @@ const compile=(s,referenceImages=false)=>compileDirectorSource(s,cfg(referenceIm
 const codes=r=>r.spec.quality.issues.filter(i=>i.severity==='error').map(i=>i.code);
 function bind(s){
   s.storyboard.references=[
-    {id:'fruitPhoto',kind:'image',role:'reference_image',url:'https://mock.example.test/fruit.png'},
-    {id:'greenhousePhoto',kind:'image',role:'reference_image',url:'https://mock.example.test/greenhouse.png'},
+    {id:'fruitPhoto',kind:'image',role:'reference_image',source:'user_confirmed',scope:'product_exterior',url:'https://mock.example.test/fruit.png'},
+    {id:'greenhousePhoto',kind:'image',role:'reference_image',source:'user_confirmed',scope:'scene',url:'https://mock.example.test/greenhouse.png'},
   ];
   Object.assign(s.storyboard.visualBible.subjects[0],{basis:'reference',referenceIds:['fruitPhoto']});
   Object.assign(s.storyboard.visualBible.locations[0],{basis:'reference',referenceIds:['greenhousePhoto']});

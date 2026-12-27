@@ -80,8 +80,8 @@ test('实际保存重算质量门禁，失败不创建项目、不调用付费�
   const good=lambStory(),a=compile(good);
   await assert.rejects(service.prepare({...good,previewDigest:r.digest},owner),/已变化/);
   const p=await service.prepare({...good,previewDigest:a.digest},owner);
-  assert.equal(p.quality.readyForReview,true);assert.equal(p.compilerVersion,'seedance-storyboard-v3');assert.equal(p.status,'draft');
-  assert.equal((await service.read(p.projectId,owner)).quality.version,'director-quality-v2');
+  assert.equal(p.quality.readyForReview,true);assert.equal(p.compilerVersion,'seedance-storyboard-v4');assert.equal(p.status,'draft');
+  assert.equal((await service.read(p.projectId,owner)).quality.version,'director-quality-v3');
   await assert.rejects(service.submit(p.projectId,'seg1',owner,exec),/审核/);assert.equal(calls,0);
   const changes={beat:{roles:['atmosphere']}};
   const prev=await service.reviseShot({action:'preview',projectId:p.projectId,shotId:'s4',changes},owner);

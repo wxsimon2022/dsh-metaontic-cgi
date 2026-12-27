@@ -1,10 +1,11 @@
 import {SHOT_SIZES,ANGLES,MOVEMENTS,TRANSITIONS,EDITORIAL_INTENTS,RHYTHMS,BEAT_ROLES,SUBJECT_MOTIONS} from './storyboard-schema.js';
+import {CAMPAIGN_TYPES,CAMPAIGN_EVIDENCE,LOCATION_CONTEXTS} from './creative-engine.js';
 import {assessDirectorQuality} from './quality.js';
 import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,validateHttps} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v3';
+export const COMPILER_VERSION='seedance-storyboard-v4';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
 const object=(v,keys,label)=>{
@@ -48,9 +49,9 @@ const subset=(values,valid,label)=>{
   for(const v of values)resolve(valid,v,label);
 };
 function normalizedReference(r){
-  object(r,['id','kind','role','url'],'参考素材');
+  object(r,['id','kind','role','url','source','scope'],'参考素材');
   return {id:id(r.id,'参考素材'),kind:choice(r.kind,['image'],'参考类型'),
-    role:choice(r.role,['first_frame','last_frame','reference_image'],'参考用途'),url:validateHttps(r.url)};
+    role:choice(r.role,['first_frame','last_frame','reference_image'],'参考用途'),url:validateHttps(r.url),...(r.source!==undefined?{source:choice(r.source,['user_provided','user_confirmed','unverified'],'素材来源声明')}:{}),...(r.scope!==undefined?{scope:choice(r.scope,['product_exterior','product_interior','product_full','scene','style'],'素材可见范围')}:{})};
 }
 function normalizeBible(value,refs){
   object(value,['style','subjects','locations'],'视觉一致性档案');
@@ -74,8 +75,9 @@ function normalizeBible(value,refs){
   });
   uniq(subjects.map(s=>s.id),'主体档案');uniq(subjects.map(s=>s.name),'主体档案');
   const locations=arr(value.locations,12,'场景档案',1).map(l=>{
-    object(l,['id','name','description','lockedDetails','basis','referenceIds'],'场景档案');
+    object(l,['id','name','description','lockedDetails','basis','referenceIds','contextKind'],'场景档案');
     const location={id:id(l.id,'场景'),name:text(l.name,80,'场景名称'),description:text(l.description,400,'场景描述'),lockedDetails:text(l.lockedDetails,300,'场景锁定细节')};
+    if(l.contextKind!==undefined)location.contextKind=choice(l.contextKind,LOCATION_CONTEXTS,'场景传播语境');
     if(l.basis!==undefined||l.referenceIds!==undefined){
       location.basis=choice(l.basis,['user_description','creative_design','reference'],'场景依据');
       location.referenceIds=ids(l.referenceIds??[],9,'场景参考素材');
@@ -225,15 +227,30 @@ function verifyIdentity(bible,shots,groups){
     }
   }
 }
+function normalizeCampaign(value,shots){
+  if(value===undefined)return undefined;
+  object(value,['type','concept','differentiation','shift','evidence','heroShotId'],'创意引擎方案');
+  const byShot=mapBy(shots);
+  const shotId=(v,label)=>{const k=id(v,label);resolve(byShot,k,label);return k;};
+  object(value.shift,['fromShotId','toShotId','visualChange'],'视觉递进');
+  const evidence=arr(value.evidence,12,'广告证据').map(e=>{
+    object(e,['shotId','kind','observation'],'广告证据');
+    return {shotId:shotId(e.shotId,'证据镜头'),kind:choice(e.kind,CAMPAIGN_EVIDENCE,'证据类型'),observation:text(e.observation,250,'可见证据')};
+  });
+  uniq(evidence.map(e=>e.shotId+':'+e.kind),'广告证据');
+  return {type:choice(value.type,CAMPAIGN_TYPES,'传播类型'),concept:text(value.concept,250,'创意概念'),differentiation:text(value.differentiation,250,'商品/地域差异点'),
+    shift:{fromShotId:shotId(value.shift.fromShotId,'视觉递进起点'),toShotId:shotId(value.shift.toShotId,'视觉递进终点'),visualChange:text(value.shift.visualChange,250,'具体视觉变化')},evidence,heroShotId:shotId(value.heroShotId,'主视觉镜头')};
+}
 function normalizeStoryboard(input,brief,route){
-  object(input,['visualBible','shots','references','groups','editorial'],'专业分镜');
+  object(input,['visualBible','shots','references','groups','editorial','campaign'],'专业分镜');
   const references=arr(input.references,9,'参考素材').map(normalizedReference);uniq(references.map(r=>r.id),'参考素材');
   const refs=mapBy(references),bible=normalizeBible(input.visualBible,refs);
   const shots=normalizeShots(input.shots,bible,brief.decision.durationSeconds*1000,brief.decision.generateAudio);
   const groups=normalizeGroups(input.groups,shots,refs,route);
   verifyDialogue(brief.request,shots,bible);verifyIdentity(bible,shots,groups);
   const editorial=normalizeEditorial(input.editorial,bible);
-  return {visualBible:bible,shots,references,groups,...(editorial?{editorial}:{})};
+  const campaign=normalizeCampaign(input.campaign,shots);
+  return {visualBible:bible,shots,references,groups,...(editorial?{editorial}:{}),...(campaign?{campaign}:{})};
 }
 
 const sec=ms=>String(ms/1000);
@@ -249,6 +266,11 @@ function compileSegment(group,storyboard,brief,treatment){
     '全片核心表达（仅作为本段主题，不新增镜头或主体）：'+treatment.coreMessage+'。',
     '视觉风格：'+[style.mood,style.palette,style.lighting,style.texture].join('；')+'。'];
   if(storyboard.editorial)lines.push('本段整体节奏：'+({restrained:'克制、给信息留出时间',balanced:'自然推进、动作变化清晰',energetic:'利落、有明确节拍但动作可读'}[storyboard.editorial.rhythm])+'；统一视觉意象：'+storyboard.editorial.visualMotif+'（只在本段已设计内容中体现）。');
+  if(storyboard.campaign){
+    lines.push('广告视觉概念（只约束本段安排，不增添未安排画面）：'+storyboard.campaign.concept+'。');
+    const shift=storyboard.campaign.shift;
+    if(group.shotIds.includes(shift.fromShotId)&&group.shotIds.includes(shift.toShotId))lines.push('本段视觉递进：'+shift.visualChange+'。');
+  }
   // Only actual references in the current request receive local ordinals.
   for(const [i,k] of group.referenceIds.entries()){
     const ref=byRef.get(k),label='@图片'+(i+1);
@@ -258,13 +280,16 @@ function compileSegment(group,storyboard,brief,treatment){
       const names=usedSubjects.filter(s=>s.referenceIds.includes(k)).map(s=>s.name);
       const locations=usedLocations.filter(l=>l.referenceIds?.includes(k)).map(l=>l.name);
       const uses=[...(names.length?[names.join('、')+' 的身份与外观']:[]),...(locations.length?[locations.join('、')+' 的真实空间及场景外观']:[])];
-      lines.push(label+(uses.length?' 作为 '+uses.join('；')+'参考。':' 作为本段视觉参考，按已确认的场景与风格使用。'));
+      lines.push(label+(uses.length?' 作为 '+uses.join('；')+'参考。':' 仅作为本段光色与构图倾向参考，不复制其中的商品身份、产地、品牌或标志。'));
+      if(names.length&&ref.scope==='product_interior')lines.push(label+' 只保留图中可见切面/内部结构；不得据此推断或重构未展示的整品外观、生长环境。');
+      if(names.length&&ref.scope==='product_exterior')lines.push(label+' 仅锁定图中可见整品外观，不推断未展示的切面或内部结构。');
+      if(names.length&&ref.scope==='product_full')lines.push(label+' 仅锁定该图已展示的整品与内部可见部分，不补造未显示细节。');
     }
   }
   for(const s of usedSubjects)lines.push('主体「'+s.name+'」：'+s.appearance+'；保持 '+s.lockedDetails+'。'+(brief.decision.generateAudio&&s.voice&&shots.some(shot=>shot.dialogue.some(d=>d.speakerId===s.id))?'说话声音倾向：'+s.voice+'。':''));
   for(const s of usedSubjects){
     const f=s.productFidelity;if(!f)continue;
-    lines.push('商品「'+s.name+'」实物外观约束（优先于美术光效）：形态与比例：'+f.form+'；表面与纹理：'+f.surface+'；材质与光学质感：'+f.material+'；内部/切面：'+f.interior+'；跨镜状态与连续性：'+f.continuity+'；避免：'+f.avoid+'。'+(s.basis==='reference'?'以已绑定的商品参考图为外观依据，不改造成其他品种或款式。':'依照已明确外观表现合理的类型示意，不自造特定实物身份、包装或认证。'));
+    lines.push('商品「'+s.name+'」实物外观约束（优先于美术光效）：形态与比例：'+f.form+'；表面与纹理：'+f.surface+'；材质与光学质感：'+f.material+'；内部/切面：'+f.interior+'；跨镜状态与连续性：'+f.continuity+'；避免：'+f.avoid+'。'+(s.basis==='reference'?'以已绑定商品参考实际覆盖的可见维度为依据，不改造成其他品种或款式，也不猜测未展示特征。':'依照已明确外观表现合理的类型示意，不自造特定实物身份、包装或认证。'));
   }
   for(const l of usedLocations)lines.push('场景「'+l.name+'」：'+l.description+'；保持 '+l.lockedDetails+'。'+(l.basis==='creative_design'?'此环境为创意示意，不引入未经确认的产地地貌、生产方式或地标。':l.basis==='reference'?'保持绑定场景参考的可见空间、植株或陈设。':l.basis==='user_description'?'按用户实际提供的环境信息呈现，不扩写未确认的产地特征。':''));
   // User-stated constraints are kept in the source and applied in every segment.
@@ -275,6 +300,11 @@ function compileSegment(group,storyboard,brief,treatment){
     const names=s.subjectIds.map(k=>bySubject.get(k).name);
     lines.push(sec(s.startMs-base)+'–'+sec(s.endMs-base)+'秒｜'+transition+'｜场景「'+byLocation.get(s.locationId).name+'」'+(names.length?'｜主体「'+names.join('、')+'」':'｜环境镜头')+
       '。镜头意图：'+s.purpose+'。入镜：'+s.entryState+'。动作：'+s.action+'。摄影：'+SHOT_SIZES[c.size]+'、'+ANGLES[c.angle]+'、'+MOVEMENTS[c.movement]+'（'+c.path+'）；构图：'+c.composition+'；焦点：'+c.focus+'。'+(c.lens?'镜头与景深倾向：'+c.lens+'。':'')+(s.light?'光线：'+s.light+'。':'')+'结束：'+s.exitState+'。');
+    if(storyboard.campaign){
+      const campaign=storyboard.campaign;
+      for(const e of campaign.evidence.filter(x=>x.shotId===s.id))lines.push('本镜需可见：'+e.observation+'。');
+      if(campaign.heroShotId===s.id)lines.push('本镜为收束主视觉，清晰呈现已指定主体，不新增商品或文字。');
+    }
     if(s.beat){
       const b=s.beat;
       lines.push('本镜叙事职能：'+b.roles.map(r=>BEAT_ROLES[r]).join('、')+'；可见目标：'+b.viewerEffect+'；情绪：'+b.emotion+'。'+
@@ -306,7 +336,7 @@ export function compileDirectorSource(input,route){
   const plan={
     totalDurationMs:brief.decision.durationSeconds*1000,modelFamily:route.family,
     shots:story.shots.map(({id,startMs,endMs,purpose})=>({id,startMs,endMs,purpose})),
-    segments:story.groups.map(g=>compileSegment(g,story,brief,treatment)),references:story.references
+    segments:story.groups.map(g=>compileSegment(g,story,brief,treatment)),references:story.references.map(({source,scope,...reference})=>reference)
   };
   const spec=normalizeSpec({title:input.title,ratio:brief.decision.ratio,resolution:brief.decision.resolution,
     generateAudio:brief.decision.generateAudio,creative:{request:brief.request,treatment},plan},route);
@@ -318,7 +348,7 @@ export function compileDirectorSource(input,route){
   return {spec,digest:productionDigest(spec,route),warnings};
 }
 export function publicStoryboard(storyboard){
-  return {...storyboard,references:storyboard.references.map(r=>({id:r.id,kind:r.kind,role:r.role,host:new URL(r.url).hostname}))};
+  return {...storyboard,references:storyboard.references.map(r=>({id:r.id,kind:r.kind,role:r.role,...(r.source?{source:r.source}:{}),...(r.scope?{scope:r.scope}:{}),host:new URL(r.url).hostname}))};
 }
 export function storyboardPreview(result){
   const {spec,digest,warnings}=result;
