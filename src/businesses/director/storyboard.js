@@ -330,3 +330,17 @@ export function reviseShotSource(spec,shotId,changes){
   storyboard.shots=storyboard.shots.map(s=>s.id===shotId?next:s);
   return {title:spec.title,creative:{request:spec.creative.request,treatment:spec.creative.treatment},storyboard};
 }
+
+// Apply multiple local edits to one source before compiling. Adjacent entry/exit
+// states may need to change together; never save partially valid intermediates.
+export function reviseShotsSource(spec,edits){
+  arr(edits,12,'联合镜头修改',1);
+  for(const e of edits)object(e,['shotId','changes'],'联合镜头修改项');
+  uniq(edits.map(e=>id(e.shotId,'待修改镜头')),'待修改镜头');
+  let source,current=spec;
+  for(const e of edits){
+    source=reviseShotSource(current,e.shotId,e.changes);
+    current={...current,storyboard:source.storyboard};
+  }
+  return source;
+}
