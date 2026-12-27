@@ -5,6 +5,7 @@ import {buildBody,normalizeSpec,productionDigest} from './spec.js';
 import {downloadVideo} from './download.js';
 import {creativeReviewSummary} from '../director/brief.js';
 import {compileDirectorSource,publicStoryboard,storyboardPreview,reviseShotSource} from '../director/storyboard.js';
+import {mapResultFeedback} from '../director/result-feedback.js';
 const active=new Set(['queued','running']);
 const terminal=new Set(['succeeded','failed','cancelled','expired']);
 const now=()=>new Date().toISOString();
@@ -27,7 +28,7 @@ export function viewProject(p,{includePlan=false}={}){
         taskId:j.taskId??null,resultAvailable:!!j.videoUrl,localPath:j.localPath??null,bytes:j.bytes??null,
         error:j.error??null,queryError:j.queryError??null,...(includePlan?{prompt:s.prompt,referenceIds:s.referenceIds}:{})};
     }),
-    ...(includePlan?{shots:p.spec.plan.shots,references:p.spec.plan.references.map(r=>({id:r.id,kind:r.kind,role:r.role,host:new URL(r.url).hostname})),digest:p.digest,...(p.spec.creative?{creative:p.spec.creative}:{}),...(p.spec.storyboard?{storyboard:publicStoryboard(p.spec.storyboard),compilerVersion:p.spec.compilerVersion}:{})}:{}),
+    ...(includePlan?{shots:p.spec.plan.shots,references:p.spec.plan.references.map(r=>({id:r.id,kind:r.kind,role:r.role,host:new URL(r.url).hostname})),digest:p.digest,...(p.spec.creative?{creative:p.spec.creative}:{}),...(p.spec.storyboard?{storyboard:publicStoryboard(p.spec.storyboard),compilerVersion:p.spec.compilerVersion}:{}),...(p.spec.quality?{quality:p.spec.quality}:{})}:{}),
     costEstimate:null,costNotice:'暂不能可靠估价，按真实渠道实际用量计费；每段单独取得制作授权。',
     // Succeeded segments are not equivalent to a merged long video.
     deliveryNotice:p.spec.plan.segments.length>1?'独立片段生成；尚未自动合成或续拍。':'单段成功后可下载本地 MP4。'};
@@ -51,6 +52,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       const {previewDigest,...source}=input;
       const compiled=compileDirectorSource(source,cfg.route);
       if(compiled.digest!==previewDigest)throw Error('分镜、规格、参考或渠道已变化，请重新编译预览后审核');
+      if(!compiled.spec.quality.readyForReview)throw Error('导演创意质量规则未通过，请按预览 quality.issues 整改并重新编译：'+compiled.spec.quality.issues.filter(x=>x.severity==='error').map(x=>x.code).join('、'));
       spec=compiled.spec;fingerprint=compiled.digest;
     }else{
       // Internal compatibility for P0–P2 spec fixtures and saved projects.
@@ -81,12 +83,17 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     if(input.previewDigest!==compiled.digest)throw Error('局部改稿已变化，必须先预览后保存');
     return prepare({...source,previewDigest:compiled.digest},owner);
   }
+  async function resultFeedback(input,owner){
+    const p=await get(input?.projectId,owner);
+    if(productionDigest(p.spec,p.route)!==p.digest)throw Error('方案内容已发生变化，无法对应原镜头');
+    return mapResultFeedback(p,input);
+  }
   async function review(id,owner,exec){
     return store.lock(id,async()=>{
       const p=await get(id,owner);verifyProject(p);
       if(p.review?.digest===p.digest)return viewProject(p,{includePlan:true});
       const summary=p.spec.plan.segments.map(s=>s.id+' '+(s.startMs/1000)+'–'+(s.endMs/1000)+'秒').join('；');
-      const question='审核本次保存的视频方案：'+p.spec.title+'；'+p.spec.plan.totalDurationMs/1000+'秒，'+p.spec.ratio+'，'+p.spec.resolution+'，'+p.route.model+'；'+summary+creativeReviewSummary(p.spec.creative)+(p.spec.storyboard?'；'+p.spec.storyboard.shots.length+' 个专业镜头，'+p.spec.plan.segments.length+' 个生成段；请核对已展示的视觉档案、镜头衔接及编译提示词':'')+'。请核对刚展示的完整剧本、参考素材与执行提示词。本次审核不提交任务、不扣费；制作费用另确认。';
+      const question='审核本次保存的视频方案：'+p.spec.title+'；'+p.spec.plan.totalDurationMs/1000+'秒，'+p.spec.ratio+'，'+p.spec.resolution+'，'+p.route.model+'；'+summary+creativeReviewSummary(p.spec.creative)+(p.spec.storyboard?'；'+p.spec.storyboard.shots.length+' 个专业镜头，'+p.spec.plan.segments.length+' 个生成段；请核对已展示的视觉档案、镜头衔接及编译提示词':'')+(p.spec.quality?'；创意设计规则通过，'+p.spec.quality.issues.length+' 项编辑建议（非实际成片审核）':'')+'。请核对刚展示的完整剧本、参考素材与执行提示词。本次审核不提交任务、不扣费；制作费用另确认。';
       const result=await ask(exec,{id:'film_review',header:'视频方案审核',question,approveLabel:'方案通过',rejectLabel:'需要修改'});
       if(!result?.approved||exec?.signal?.aborted)return {...viewProject(p),feedback:result?.feedback??null,reason:'未获得方案审核通过'};
       verifyProject(p);p.review={digest:p.digest,at:now()};await save(p);
@@ -184,7 +191,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       return viewProject(p);
     });
   }
-  return {config:()=>publicConfig(getConfig()),prepare,reviseShot,review,submit,status,downloadResult,bindExisting,
+  return {config:()=>publicConfig(getConfig()),prepare,reviseShot,resultFeedback,review,submit,status,downloadResult,bindExisting,
     read:async(id,owner)=>viewProject(await get(id,owner),{includePlan:true}),
     list:async owner=>(await store.list(owner)).map(x=>viewProject(x))};
 }

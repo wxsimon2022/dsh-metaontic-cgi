@@ -42,14 +42,15 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'film_director_compile',
-      description:'只读预览专业分镜：输入 title、简报 creative、视觉一致性档案和结构化镜头 storyboard。按真实渠道配置自动分组或校验显式分组、原始台词、首尾状态和素材绑定，编译为每段从0秒开始的 Seedance 提示词，返回 previewDigest。不会保存、提交、收费或评估实际成片。无密钥时仍可预览合法配置。',
+      description:'只读预览专业分镜：输入 title、简报 creative、视觉一致性档案和结构化镜头 storyboard。按真实渠道配置自动分组或校验显式分组、原始台词、首尾状态和素材绑定，增加全片 editorial 与逐镜 beat，返回导演质量规则 quality（错误须整改、警告需核对），编译每段 Seedance 提示词并返回 previewDigest。不会保存、提交、收费或评估实际成片。无密钥时仍可预览合法配置。',
       parameters:directorSourceSchema,
       execute(args,exec){
         guard(exec,ctx);
         let resolved;
         try{resolved=(dependencies.configSource??(()=>resolveConfig(config)))();}
         catch{throw Error('当前渠道配置不可读，请先提供文字草案或修复设置');}
-        return {...storyboardPreview(compileDirectorSource(args,resolved.route)),configured:resolved.configured===true};
+        const preview=storyboardPreview(compileDirectorSource(args,resolved.route));
+        return {...preview,configured:resolved.configured===true,canPrepare:resolved.configured===true&&preview.quality.readyForReview};
       },
     },
     {

@@ -1,4 +1,4 @@
-# 制作逻辑（P1 + P2 + P3）
+# 制作逻辑（P1 + P2 + P3 + P4）
 
 ## 生产配置
 配置优先使用 DSH 插件设置页写入的宿主 config，其次读取 DSH 进程环境。默认界面只要求 API 密钥，高级设置支持渠道、模型 ID、系列。设置页使用宿主配置表单的修订号进行原子保存，拒绝只读和冲突；切换渠道必须输入新密钥。保存后每次制作工具读取 volatile 配置的当前值。UI 尚未实机验证，不声称宿主加密存储。
@@ -22,7 +22,7 @@ UI 未保存密钥时仍支持兼容的环境变量和直接宿主配置；显�
 - 默认推荐单段约15秒（受当前配置上限约束）、720p、按信息流用途9:16否则16:9；原生音频根据内容与配置能力推荐。明确用户选择优先，不支持的规格集中返回 blockers，不静默替换。无法读取合法渠道配置仍允许设计草案，不能提交制作。
 - 返回 request、decision、sources（user_stated / director_proposed）、模型/能力、分段建议和警告。sources 表示 Agent 提取或工具推荐的来源，不是从聊天独立证实的授权。canPrepare 仅说明配置与简报允许保存草案，不代表渠道已探活或用户已审核。
 - film_video_prepare 新方案必需 title、creative:{request,treatment}、storyboard 及 previewDigest（P3 编译预览摘要），六项 treatment 为核心表达、开场、发展、结尾、视觉风格及声音设计。实际规格按当前 route 重新推荐并校验一致性；source 与 decision 由服务端计算。未决冲突不保存，台词按原文及顺序检查（说话人文本须明确出现在相应台词前；不等同于真实音色/口型审核）。台词时长仅作粗略提示。
-- 方案摘要包含导演核心表达及推荐规格，Agent 先展示完整方案及提示词，再通过 film_video_review 一次确认内容和规格；film_video_submit 仍单独取得本段费用授权。新简报及创意归入生产 digest，改稿不会沿用旧审核。P1 已保存项目继续支持查询、审核和提交，新制作须按 P3 契约。
+- 方案摘要包含导演核心表达及推荐规格，Agent 先展示完整方案及提示词，再通过 film_video_review 一次确认内容和规格；film_video_submit 仍单独取得本段费用授权。新简报及创意归入生产 digest，改稿不会沿用旧审核。P1 已保存项目继续支持查询、审核和提交，新制作须按 P4 契约。
 - 当前仅生成独立片段，长片无法保证合成；只写剧本/分镜/提示词时不触发视频生成。
 
 ## P3 专业分镜与镜头编译
@@ -31,6 +31,16 @@ UI 未保存密钥时仍支持兼容的环境变量和直接宿主配置；显�
 - previewDigest 绑定实际规格、简报、视觉档案、分镜及生成提示词。预览不请求生成、不保存制作项目，素材 URL 预览仅展示标识、角色及主机名。准备项目时重新编译完整源数据，拒绝旧摘要或自行修改的提示词。
 - film_video_revise_shot 指定已有项目及单镜，先 preview 再 prepare（提供匹配的新摘要），可修改动作、摄影、光色、声音、首尾状态或转场细节；不改变镜头时间、角色身份、素材、原始台词或其他镜头。返回受影响生成段，新计划保持独立，不继承旧审核、生成任务或下载结果。
 - 视觉一致性是提示词及结构约束，不保证实际模型身份保持、物理运动、表演、对白音色或真实成片质量；当前不做自动视频理解、连续续拍或自动拼接。
+
+## P4 创意质量关卡与成片反馈
+- 仍是唯一 Agent。所有题材读取创意导演规则；商业、美食、农业进一步适配产品识别、真实可见卖点、动作变化和结尾记忆点，不强制固定镜头数或风景/对白使用商业结构。
+- storyboard.editorial 描述 intent、visualMotif、emotionArc、rhythm、focusSubjectIds，以及有意延迟揭示的 openingReason；每镜 beat 描述 roles、subjectMotion、visibleChange、viewerEffect、emotion，以及需要时的 physicalGuard 和 holdReason。
+- 编译器 v2 将全片核心表达、统一视觉意象及局部目标、可见变化、物理状态约束落实到本段真实提交提示词。主题仅作为当前段创作约束，不把其余镜头或主体添加到该段。
+- 预览返回 quality.version、readyForReview、issues（code、severity、shotIds、message、recommendation）及边界提示；商业缺钩子/证据/收尾、过迟的核心主体、无具体切镜依据、无目的停留、缺少重要产品状态约束等可阻止制作。过短/过密镜头、重复动作、疑似无状态变化等提供编辑建议。阈值是可解释启发式，不是模型限制；合理延迟展示、静物及长镜头可保留。
+- 准备项目时重新计算质量结果与预览摘要；任何 error 阻止保存及后续付费。warning 由 Agent 结合用户意图调整或在集中审核中说明，不自动新增付费段。规则检查不是语义评分或真实成片质检。
+- 旧的未保存预览需要补齐新字段、重新编译；已持久化 P1/P2/P3 项目按冻结摘要继续查询与制作，不静默重写旧计划。局部改稿可编辑 beat，若旧项目缺少全片创意结构或需改时间/核心表达，则完整重新规划。
+- film_video_result_feedback 仅接受当前会话已成功生成的项目和段，以及用户实际描述的 1–20 条观察（本段起点毫秒、终点毫秒、问题分类、描述）。按计划时间区间定位可能相关的镜头，并指出整改方向，不读取视频、不保存反馈或改稿、不自动重拍。实际剪辑时点可能偏离计划；没有真实观察不作画面/声音判断。
+- 局部问题先预览修订；涉及主题、节奏/时长或跨镜头结构的反馈需整体重编。重新准备的新方案仍需真实用户审核及独立费用确认。尚未实现实际视觉模型自动审片、已生成片段复用式重拍。
 
 ## HTTP 合同
 MetaOntic AI: POST https://ai.bileego.com/doubao/api/v3/contents/generations/tasks；
@@ -49,10 +59,11 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 ## 工具
 - film_director_brief：只读需求简报、规格推荐及冲突检查
 - film_director_rules / film_director_validate：本地导演知识、时间轴校验
-- film_director_compile：结构化分镜校验、编译及只读预览
+- film_director_compile：结构化分镜校验、编译、创意质量报告及只读预览
 - film_video_config / film_video_plan：读取配置、计算合法生成段
 - film_video_prepare / film_video_review：重新编译校验摘要、保存与真实方案审核
 - film_video_revise_shot：局部镜头改稿预览与新草案
+- film_video_result_feedback：只读匹配用户成片反馈与计划镜头
 - film_video_submit：本段费用授权、先保存提交意图、提交一次
 - film_video_status：查询已有任务，不重发
 - film_video_download：按原任务明确的 HTTPS 结果下载；固定目录、最大512MiB、检查MP4头及大小，失败不丢远端任务

@@ -40,7 +40,7 @@ test('镜头时间、未知角色或场景、缺少摄影设计均拦截',()=>{
     [s=>{s.storyboard.shots[0].locationId='unknown'},/不存在/],
     [s=>{delete s.storyboard.shots[0].camera.focus},/焦点设计/],
     [s=>{s.storyboard.shots[1].camera.movement='unknown'},/主运镜/],
-    [s=>{s.storyboard.shots[1].transitionIn='match_cut'},/匹配剪辑/],
+    [s=>{s.storyboard.shots[1].transitionIn='match_cut';delete s.storyboard.shots[1].transitionDetail},/匹配剪辑/],
     [s=>{s.storyboard.shots[1].action='采用@图片1'},/手写素材编号/],
   ]){const s=exampleStory();mutate(s);assert.throws(()=>compile(s),pattern);}
 });
@@ -124,7 +124,7 @@ test('准备时重新编译校验冻结摘要；同一输入复用项目，无�
   await assert.rejects(service.prepare(s,owner),/previewDigest/);
   await assert.rejects(service.prepare({...s,previewDigest:'0'.repeat(64)},owner),/已变化/);
   const p=await service.prepare({...s,previewDigest:preview.digest},owner);
-  assert.equal(p.status,'draft');assert.equal(p.storyboard.shots.length,3);assert.equal(p.compilerVersion,'seedance-storyboard-v1');
+  assert.equal(p.status,'draft');assert.equal(p.storyboard.shots.length,3);assert.equal(p.compilerVersion,'seedance-storyboard-v2');
   assert.equal((await service.prepare({...s,previewDigest:preview.digest},owner)).projectId,p.projectId);
   await assert.rejects(service.submit(p.projectId,'seg1',owner,exec),/审核/);
   await service.review(p.projectId,owner,exec);assert.equal(posts,0);
