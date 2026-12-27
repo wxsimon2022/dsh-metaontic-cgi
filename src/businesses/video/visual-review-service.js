@@ -27,6 +27,7 @@ function planContext(project,segment,shots){
       ...(shotIds.has(visual.climaxShotId)?{climaxShotId:visual.climaxShotId,mechanism:idea.mechanism,climaxType:idea.climaxType,climaxResult:idea.climaxResult}:{}),
       ...(shotIds.has(visual.heroShotId)?{heroShotId:visual.heroShotId,heroResult:idea.heroResult}:{}),
       effects:visual.effects.filter(e=>shotIds.has(e.shotId)),
+      ...(visual.motionDesign?{motionDesign:{art:visual.motionDesign.art,events:visual.motionDesign.events.filter(e=>shotIds.has(e.shotId)),notice:'对照实际多个样本判断事件、尺度、节奏、图形空间和视觉交接；实际速度、完整因果或转场无法从样本核实时标记 uncertain。'}}:{}),
       ...(production?{productionDesign:{art:production.art,
         ...(shotIds.has(project.spec.storyboard.shots[0].id)?{openingImage:production.openingImage}:{}),
         ...(shotIds.has(visual.climaxShotId)?{peak:production.peak}:{}),

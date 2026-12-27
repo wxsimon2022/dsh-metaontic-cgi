@@ -4,7 +4,7 @@ export const AGENT_ID = 'metaontic-cgi-director';
 export const TASKS = Object.freeze(['creative','script','storyboard','prompt','revision','review']);
 export const SCENES = Object.freeze(['general','commercial','product','food','agriculture','tourism','corporate','documentary','dialogue','action','animation']);
 export const MODELS = Object.freeze(['seedance-2.0','seedance-2.5','unknown']);
-export const KNOWLEDGE = Object.freeze(['creative-direction','creative-engine','commercial-visual','cgi-effects','product-cgi-idea','cgi-production-design','keyframe-design','product-introduction','product-knowledge','product-fidelity','storytelling','cinematography','composition','lighting','editing','continuity','performance','sound','review']);
+export const KNOWLEDGE = Object.freeze(['creative-direction','creative-engine','commercial-visual','cgi-effects','product-cgi-idea','cgi-production-design','motion-design','keyframe-design','product-introduction','product-knowledge','product-fidelity','storytelling','cinematography','composition','lighting','editing','continuity','performance','sound','review']);
 const taskRules = {
   creative: ['creative-direction','storytelling','composition','lighting','review'],
   script: ['creative-direction','storytelling','performance','editing','review'],
@@ -43,6 +43,7 @@ export function routeRules({scene='general', task='prompt', modelFamily='unknown
   const required=new Set([...taskRules[task],...scenes.flatMap(s=>sceneRules[s]),...(campaignType==='product_intro'?['creative-engine','product-introduction','product-knowledge','product-fidelity','sound']:[])]);
   if(['cgi_tvc','hybrid_tvc','motion_graphics','surreal','food_sensory'].includes(visualApproach))for(const k of ['commercial-visual','cgi-effects','creative-engine','product-cgi-idea'])required.add(k);
   if(visualApproach==='cgi_tvc')required.add('cgi-production-design');
+  if(['cgi_tvc','motion_graphics'].includes(visualApproach))required.add('motion-design');
   const optional=[...new Set(extras)].filter(k=>!required.has(k));
   const keys=[...required,...optional.slice(0,3)];
   return Object.freeze({scene,task,modelFamily,...(campaignType?{campaignType}:{}),...(visualApproach?{visualApproach}:{}),modules:Object.freeze([

@@ -69,3 +69,8 @@ tests/                      路由、校验与模拟宿主生命周期
 
 ### 关键帧版本驱动视频
 `businesses/keyframe/service.js` 创建单帧版本草案，沿用异步任务、费用授权及原图存储。`workflow.js` 冻结同源每镜唯一资产选择，使用同一 DSH 视觉模型实际接收图像的宿主凭据与四维报告；无可靠视觉证据仅保留人工确认路径。确认后复制原 spec 并添加独立的 keyframeBinding 合同、构造新内容摘要及未审核视频草案。`binding.js` 校验源摘要、参考能力、资产和图像尺寸，从原图存储读出不可变内容，编译实际生成图参考编号及连接指令；`video/spec.js` 在原真实参考之后发送生成图，`video/service.js` 仍执行原审批后取图与实际提交。没有新增视觉 Agent 或模型供应商，不自动调用付费生成。
+
+### CGI Motion Design / 参考片原创迁移
+- `platform/reference-video.js`：仅当前会话真实 user/message 通用文件附件，通过 DSH 官方 `attachments.readFileStream(ref, signal)` 流式读取，临时文件限128 MiB，复用 MP4/MOV 元数据解析、FFmpeg 实际 PTS、多图宿主投递凭据；同一视觉 Agent 报告七项手法与抽样时间阶段，证据不足标记 uncertain。参考原片只用于观察，不发送给 Seedance，不作为新商品身份参考。会话内有限内存报告，已准备草案冻结真实报告摘要，重启后未保存报告需重析。
+- `businesses/director/motion-design.js`：统一 art、逐镜事件（运动载体、可见状态、轨迹、速度、交接）及可选 typographyPlan；参考迁移限定已观察手法和对应实际镜头。编译使用当前段相对时序、明确独立段边界；新增质量关卡与运动提示，不新增请求/Agent。真实商品依据、画幅选择和费用授权仍优先。
+- 复用专业关键帧与设计预演：高潮中间状态静态锚点，与原主视觉/真实参考共同编译；旧方案使用旧锚点。实际成片视觉检查携带动态事件上下文；抽帧不证明连续动作或听音。

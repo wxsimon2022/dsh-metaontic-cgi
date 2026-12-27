@@ -37,7 +37,7 @@ export function viewProject(p,{includePlan=false}={}){
     // Succeeded segments are not equivalent to a merged long video.
     deliveryNotice:p.spec.plan.segments.length>1?'独立片段生成；尚未自动合成或续拍。':'单段成功后可下载本地 MP4。'};
 }
-export function createVideoService({store,configSource,clientFactory=createSeedanceClient,ask=async()=>({approved:false}),download=downloadVideo,pause=sleep,researchLookup=()=>null,materials=null}){
+export function createVideoService({store,configSource,clientFactory=createSeedanceClient,ask=async()=>({approved:false}),download=downloadVideo,pause=sleep,researchLookup=()=>null,referenceLookup=()=>null,materials=null}){
   async function get(id,owner){const p=await store.read(id,owner);if(!p)throw Error('当前会话找不到该项目，请核对项目 ID');return p;}
   async function save(p){p.updatedAt=now();await store.write(p);}
   function requireSegment(p,id){const job=p.jobs[id];if(!Object.hasOwn(p.jobs,id)||!job)throw Error('生成段不存在');return job;}
@@ -46,9 +46,9 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     if(productionDigest(p.spec,p.route)!==p.digest)throw Error('方案内容已发生变化，不能继续旧项目');
     const config=getConfig();assertConfig(config,p);return config;
   }
-  const lookupFor=(owner,frozen=[],attachmentLookup=()=>null)=>({attachmentLookup,researchLookup:(id,subject)=>frozen.find(r=>r.receiptId===id&&r.subject===subject)??researchLookup(owner,id,subject)});
+  const lookupFor=(owner,frozen=[],attachmentLookup=()=>null,frozenProfile=null)=>({attachmentLookup,referenceLookup:id=>frozenProfile?.profileId===id?frozenProfile:referenceLookup(owner,id),researchLookup:(id,subject)=>frozen.find(r=>r.receiptId===id&&r.subject===subject)??researchLookup(owner,id,subject)});
   const materialLookup=async(references,exec)=>Array.isArray(references)&&references.some(r=>r?.attachmentId)?await materials?.lookup(exec):undefined;
-  async function prepare(input,owner,frozen=[],exec){
+  async function prepare(input,owner,frozen=[],exec,frozenProfile=null){
     const cfg=getConfig();assertConfig(cfg);
     let spec,fingerprint;
     if(input&&Object.hasOwn(input,'storyboard')){
@@ -56,7 +56,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       // caller cannot inject a segment prompt, approval or changed parameters.
       if(typeof input.previewDigest!=='string'||!/^[a-f0-9]{64}$/.test(input.previewDigest))throw Error('需先预览编译专业分镜并传入 previewDigest');
       const {previewDigest,...source}=input;
-      const compiled=compileDirectorSource(source,cfg.route,lookupFor(owner,frozen,await materialLookup(source.storyboard.references,exec)));
+      const compiled=compileDirectorSource(source,cfg.route,lookupFor(owner,frozen,await materialLookup(source.storyboard.references,exec),frozenProfile));
       if(compiled.digest!==previewDigest)throw Error('分镜、规格、参考或渠道已变化，请重新编译预览后审核');
       if(!compiled.spec.quality.readyForReview)throw Error('导演创意质量规则未通过，请按预览 quality.issues 整改并重新编译：'+compiled.spec.quality.issues.filter(x=>x.severity==='error').map(x=>x.code).join('、'));
       spec=compiled.spec;fingerprint=compiled.digest;
@@ -86,7 +86,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     if(p.spec.keyframeBinding)throw Error('已绑定关键帧的方案不可直接改稿；请修改原分镜，再重新规划和审核关键帧，原版本保留');
     const source=reviseShotsSource(p.spec,input.edits);
     if(!source.creative.request.ratio)throw Error('原方案未记录用户选择的画幅；请先确认原画幅 '+p.spec.ratio+' 或选择新画幅，再重新编译完整方案并审核');
-    const compiled=compileDirectorSource(source,cfg.route,lookupFor(owner,p.spec.researchEvidence??[],await materialLookup(source.storyboard.references,exec)));
+    const compiled=compileDirectorSource(source,cfg.route,lookupFor(owner,p.spec.researchEvidence??[],await materialLookup(source.storyboard.references,exec),p.spec.referenceProfile));
     // A changed global default must not silently alter every segment in a local edit.
     if(compiled.spec.resolution!==p.spec.resolution)throw Error('当前默认清晰度已变化，局部改稿不能同时修改全片规格；请明确保留原清晰度或选择新清晰度，再重新编译完整方案并审核');
     if(input.action==='preview'){
@@ -95,7 +95,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
         revisionNotice:'一次联合修改指定镜头并重新校验全片；原项目与视频保留，尚未迁移其他已生成片段或自动重拍。'};
     }
     if(input.previewDigest!==compiled.digest)throw Error('局部改稿已变化，必须先预览后保存');
-    return prepare({...source,previewDigest:compiled.digest},owner,p.spec.researchEvidence??[],exec);
+    return prepare({...source,previewDigest:compiled.digest},owner,p.spec.researchEvidence??[],exec,p.spec.referenceProfile);
   }
   async function retake(input,owner){
     if(!input||Object.keys(input).some(k=>k!=='projectId'))throw Error('重拍只接受原项目 ID，不接受审批、提示词或规格覆盖');

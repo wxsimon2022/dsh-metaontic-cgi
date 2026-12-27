@@ -41,5 +41,15 @@ export function cgiStory({subject='天水花牛苹果',scene='agriculture',origi
  };
  const peak=s.storyboard.visualDesign.productionDesign.peak;
  peak.start=s.storyboard.shots[2].entryState;peak.end=s.storyboard.shots[2].exitState;
+ applyMotionFixture(s);
+ return s;
+}
+
+
+// Synthetic structured motion design for existing planning regression fixtures.
+export function applyMotionFixture(s){
+ const d=s.storyboard.visualDesign;
+ d.motionDesign={art:{motif:'从该产品已有外形边界提取原创弧形图案',graphicSpace:'几何曲面由侧边向中轴推进，统一虚拟色面',depth:'前景单层几何边缘绕开商品，中景真实商品，远处透视色面',typographyZone:'主体上方保留干净区域，后期排版不由模型填写'},
+ events:s.storyboard.shots.map((shot,i,all)=>({shotId:shot.id,kind:i===0?'graphic':i===1?'scale':i===all.length-1?'hold':'reveal',carrier:i===0?'graphic':i===1?'feature':'product',element:'可见的'+shot.purpose,trajectory:'沿该镜头规划的运动路径推进：'+shot.camera.path,tempo:i===0?'accelerate':i===all.length-1?'hold':i===1?'steady':'burst_release',midState:shot.beat.visibleChange,...(i?{handoff:{via:'shape',connection:shot.transitionDetail}}:{})}))};
  return s;
 }

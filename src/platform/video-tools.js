@@ -51,7 +51,7 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
     ask:createQuestionAdapter(ctx),
     download:dependencies.download,
     pause:dependencies.pause,
-    researchLookup:dependencies.researchLookup,materials:dependencies.materials,
+    referenceLookup:dependencies.referenceLookup,researchLookup:dependencies.researchLookup,materials:dependencies.materials,
   });
   const explicitlyInspectable=new Set(['cgi_video_revise_shot','cgi_video_revise_shots','cgi_video_projects']);
   const tool=(name,description,parameters,handler,timeoutMs=90000)=>({
