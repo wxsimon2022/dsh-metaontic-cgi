@@ -74,5 +74,5 @@ export function createStore(root=join(homedir(),'.dsh','metaontic-film')){
       return bytesRead===12&&header.toString('ascii',4,8)==='ftyp';
     }catch{return false;}finally{if(handle)await handle.close().catch(()=>{});}
   }
-  return {root,read,write,lock,list,outputPath,hasOutput};
+  return {root,read,write,lock,list,outputPath,hasOutput,previewPath:(id,key)=>join(root,'outputs',valid(id),'reference-preview-'+valid(key).slice(0,24)+'.html')};
 }

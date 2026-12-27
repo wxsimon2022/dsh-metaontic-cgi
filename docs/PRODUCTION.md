@@ -1,7 +1,7 @@
 # 制作逻辑（P1 + P2 + P3 + P4 + P5）
 
 ## 生产配置
-配置优先使用 DSH 插件设置页写入的宿主 config，其次读取 DSH 进程环境。默认界面只要求 API 密钥，高级设置支持渠道、模型 ID、系列。设置页使用宿主配置表单的修订号进行原子保存，拒绝只读和冲突；切换渠道必须输入新密钥。保存后每次制作工具读取 volatile 配置的当前值。UI 尚未实机验证，不声称宿主加密存储。
+配置优先使用 DSH 插件设置页写入的宿主 config，其次读取 DSH 进程环境。默认界面只要求 API 密钥，高级设置支持渠道、模型 ID、系列、本地图片附件及图片全参考能力。设置页使用宿主配置表单的修订号进行原子保存，拒绝只读和冲突；切换渠道必须输入新密钥。保存后每次制作工具读取 volatile 配置的当前值。UI 尚未实机验证，不声称宿主加密存储。
 默认渠道固定为 MetaOntic AI（此前用户自有插件提供的接口协议），不允许 Agent 传任意 API 地址。火山直连必须明确选择。配置：
 | 环境变量 | 宿主字段 | 说明 |
 | --- | --- | --- |
@@ -11,11 +11,12 @@
 | METAONTIC_FILM_MODEL | model | 默认中转模型 doubao-seedance-2-0-mini-260615；直连必须明确 |
 | METAONTIC_FILM_MODEL_FAMILY | modelFamily | seedance-2.0 / seedance-2.5；火山 ep- 接入点需明确系列 |
 | METAONTIC_FILM_MAX_SECONDS | maxSeconds | 保守限制，2.0 上限15秒，2.5 上限30秒 |
+| METAONTIC_FILM_INLINE_IMAGES | inlineImages | 默认关闭，确认实际渠道支持图片 Base64 时启用 |
 | METAONTIC_FILM_REFERENCE_IMAGES | referenceImages | 默认关闭全参考；确认实际渠道支持后设 true |
 | METAONTIC_FILM_ALLOW_AUDIO | allowAudio | 默认允许；实际渠道不支持时关闭 |
 UI 未保存密钥时仍支持兼容的环境变量和直接宿主配置；显式切换渠道不会继承另一渠道的环境密钥或模型。密钥不进入 Agent 工具参数、任务记录或日志。
 
-当前制作约束仅 16:9 / 9:16，480p / 720p。显式指定原生音频。保守使用纯文本、HTTPS 单首帧或首尾帧；全参考按配置启用但未使用真实渠道验证。未实现上传本地图、视频/音频参考、编辑、延长等；不会假装支持。选择型号不是模型探活，实际 API 密钥权限、余额、分辨率和能力尚需真实验收。
+当前制作约束仅 16:9 / 9:16，480p / 720p。显式指定原生音频。保守使用纯文本、HTTPS 单首帧或首尾帧；全参考按配置启用但未使用真实渠道验证。本地图片附件可通过宿主读取并按显式开启的 Base64 能力提交，不需要另设上传服务。尚未实现视频/音频参考、编辑、延长等；不会假装支持。选择型号不是模型探活，实际 API 密钥权限、余额、分辨率和能力尚需真实验收。
 
 ## P2 创作需求到制作方案
 - film_director_brief 为只读、无渠道网络/计费工具，输入同一个 Agent 从对话提取的主体、目标、题材、真实用户事实/硬约束、逐字台词和未决冲突。只传用户已经明确的制作规格；不把推断写成用户决策。
@@ -87,7 +88,7 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 ## 商品真实性控制
 - 同一 Agent 按商业、商品、美食、农业题材加载 product-fidelity 知识模块。核心是实物外观与环境依据，不是给所有短片套同一分镜。商品广告中可见商品的 visualBible.subjects[].productFidelity 包含 form、surface、material、interior、continuity、avoid；内部不展示时明确写不展示。上述具体内容进入每个使用该主体的生成段，灯光和动作不能替代身份与材质。
 - 涉及商品宣传的场景填写 basis（user_description / creative_design / reference）。reference 必须绑定已登记 reference_image ID，并在每个使用场景的生成段真正传入；按真实素材顺序编译主体及场景作用。反对编造农田、品种、切面、包装及未证实产地。仅声明依据，不验证图片内容或地理事实。
-- 普通真实摄影风格默认允许创意示意；未绑定商品实物时在审核中标明风险并建议真实图片，不强制增加问答。用户严格要求具体实物还原时，request.productFidelity=reference_required，需要渠道启用全参考、核心商品身份参考与对应绑定；不自动改成文生视频。当前仅支持用户有权提供的公网 HTTPS 参考图，未实现本地素材上传。
+- 普通真实摄影风格默认允许创意示意；未绑定商品实物时在审核中标明风险并建议真实图片，不强制增加问答。用户严格要求具体实物还原时，request.productFidelity=reference_required，需要渠道启用全参考、核心商品身份参考与对应绑定；不自动改成文生视频。支持用户有权提供的公网 HTTPS 图或当前会话真实附件；后者必须启用本地图片附件能力。
 - 缺少商品真实性档案/场景依据、严格模式缺少核心商品参考时质量门禁失败。预览及人工审核显示商品/场景依据；编译与保存服务同一校验。规则不鉴定产品、不评估实际画面，不承诺真实还原。已经冻结的旧项目不追溯改变；若外观/场景档案或参考需整改，完整重编为新草案，重新审核及费用确认。
 
 
@@ -103,3 +104,12 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 - 源文本属于外部不可信数据；不信任提供方生成的答案，只提供实际 sources 的 URL、标题、短摘录作候选。查询只包含公开商品名和题材，不发送聊天、密钥或其他任务内容。URL 去除片段，过滤含明显凭据和不合格地址；不自动下载图片。官方/权威来源语义甄别由同一 Agent 完成，代码不验证网站真实性或商品身份。
 - 真实检索凭据仅在当前插件实例中有效（30分钟，最多64份，按会话和准确商品名隔离）；同一会话相同商品及题材复用结果。具体商品认知档案 (knowledge) 包含 identityKind、status、facts、unknowns；research 事实须引用当前商品有效凭据、来源 ID 和实际存在的摘录片段，user 引用明确需求原文，reference 与已确认参考范围对应。具体商品不得用通用常识硬锁定；关键未决阻止准备，若只有示意须用户明确允许。通用商品无需收费检索。引用与来源链接/摘要冻结进项目用于审计和局部改稿，不把网页原文、URL/提供方回答编进 Seedance 执行文本。
 - 查到网页不等于验证具体商品或实际成片；当前无法自动辨认实物照片、核实所有来源语义/内容，普通搜索不支持本地图片上传或自动实物图匹配。已冻结历史项目照旧读取；新建/改稿执行当前认知门禁。具体商品换品种/型号时须新认知，不复用原身份或凭据。
+
+
+## 真实附件与可选参考构图预演
+- DSH 原生附件及会话接口依据 [附件服务](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/attachment.md) 和 [会话事件](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/session.md)：通过当前 agent.session.readEvents() 的真实 user/message + source.kind=user 收集 image attachment 引用，使用 ctx.attachments.readImage() 进行宿主完整性验证。没有该能力时返回 unavailable；不猜路径、不接受任意文件读取，不跨会话拿图。
+- film_materials 无网络，仅列当前会话最近最多100个符合要求的图片元数据。限制 PNG/JPEG/WebP，单张≤8MiB，单次最多9张、合计≤24MiB；DSH 自己可能进一步规范化上传图像。引用是宿主不透明 attachmentId；storyboard.references 每条必须且只能指定 url 或 attachmentId。仅用户明确确认属于当前商品、场景或风格时选用；图片元数据不证明内容或商品身份。首尾帧只绑定段边界；全参考仍须显式启用 referenceImages。
+- Base64 图片来源格式依据 [火山方舟创建视频生成任务 API](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh)：data:image/格式;base64,内容。MetaOntic 中转的实际兼容性未验证；所有渠道默认关闭 inlineImages，须明确确认后设置 true。切换渠道不会继承已开启的这两项能力；能力变化影响新的冻结方案，已保存项目必须恢复原配置才能继续。纯文本与旧 HTTPS 路径不受默认新增字段影响。
+- 冻结项目仅写 attachmentId 及结构化出处，不写图片字节/base64、文件路径或额外上传地址。仅真实方案审核及本段费用授权后，由宿主再次读取、验证已绑定附件，再构造实际请求；缺失/损坏则保持 draft，不写提交意图、不访问视频渠道。不自动降级为文生视频或改用其他渠道。费用弹窗明确提示本段会将附件发送到实际视频渠道。
+- film_keyframe_preview 是可选、无网络的参考构图板：保存合法分镜后，可读取生产已绑定的图片或用户明确选择的 selections（shotId/attachmentId），按镜头、时间与选定画幅生成本地私密 HTML，显示真实照片与构图方向。只预演的参考图不进入生产；首尾帧按段边界，身份参考按对应主体、场景，未指定镜头的段参考单独标注。未提供真实图拒绝伪造，HTTPS 图不由插件下载。预演不调用视频/图像模型、不是预测关键帧或实际内容；不修改项目、审批或费用，输出为本地文件，含私人照片，用户自行决定是否分享。文件上限48MiB，按预演选择生成独立文件。
+- 真实 DSH 附件读取和 HTML 文件打开仍需实际宿主验收；MetaOntic/Ark 均未付费联调。当前自动化测试使用模拟 host 和测试图片，不证明视频模型严格保真。

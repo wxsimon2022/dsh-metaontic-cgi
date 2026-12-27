@@ -3,7 +3,7 @@ import {CAMPAIGN_TYPES,CAMPAIGN_EVIDENCE,LOCATION_CONTEXTS} from './creative-eng
 import {IDENTITY_KINDS,KNOWLEDGE_STATES,KNOWLEDGE_ASPECTS,KNOWLEDGE_BASES} from './product-knowledge.js';
 import {assessDirectorQuality} from './quality.js';
 import {recommendBrief,normalizeTreatment} from './brief.js';
-import {normalizeSpec,productionDigest,validateHttps} from '../video/spec.js';
+import {normalizeSpec,productionDigest,normalizeReferenceLocator,publicReferenceLocator} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
 export const COMPILER_VERSION='seedance-storyboard-v5';
@@ -49,10 +49,10 @@ const resolve=(map,k,label)=>{
 const subset=(values,valid,label)=>{
   for(const v of values)resolve(valid,v,label);
 };
-function normalizedReference(r){
-  object(r,['id','kind','role','url','source','scope'],'参考素材');
+function normalizedReference(r,route,attachmentLookup){
+  object(r,['id','kind','role','url','attachmentId','source','scope'],'参考素材');
   return {id:id(r.id,'参考素材'),kind:choice(r.kind,['image'],'参考类型'),
-    role:choice(r.role,['first_frame','last_frame','reference_image'],'参考用途'),url:validateHttps(r.url),...(r.source!==undefined?{source:choice(r.source,['user_provided','user_confirmed','unverified'],'素材来源声明')}:{}),...(r.scope!==undefined?{scope:choice(r.scope,['product_exterior','product_interior','product_full','scene','style'],'素材可见范围')}:{})};
+    role:choice(r.role,['first_frame','last_frame','reference_image'],'参考用途'),...normalizeReferenceLocator(r,route,attachmentLookup),...(r.attachmentId?{source:'user_provided'}:r.source!==undefined?{source:choice(r.source,['user_provided','user_confirmed','unverified'],'素材来源声明')}:{}),...(r.scope!==undefined?{scope:choice(r.scope,['product_exterior','product_interior','product_full','scene','style'],'素材可见范围')}:{})};
 }
 function normalizeBible(value,refs){
   object(value,['style','subjects','locations'],'视觉一致性档案');
@@ -256,9 +256,9 @@ function normalizeCampaign(value,shots){
   return {type:choice(value.type,CAMPAIGN_TYPES,'传播类型'),concept:text(value.concept,250,'创意概念'),differentiation:text(value.differentiation,250,'商品/地域差异点'),
     shift:{fromShotId:shotId(value.shift.fromShotId,'视觉递进起点'),toShotId:shotId(value.shift.toShotId,'视觉递进终点'),visualChange:text(value.shift.visualChange,250,'具体视觉变化')},evidence,heroShotId:shotId(value.heroShotId,'主视觉镜头')};
 }
-function normalizeStoryboard(input,brief,route){
+function normalizeStoryboard(input,brief,route,attachmentLookup){
   object(input,['visualBible','shots','references','groups','editorial','campaign'],'专业分镜');
-  const references=arr(input.references,9,'参考素材').map(normalizedReference);uniq(references.map(r=>r.id),'参考素材');
+  const references=arr(input.references,9,'参考素材').map(r=>normalizedReference(r,route,attachmentLookup));uniq(references.map(r=>r.id),'参考素材');
   const refs=mapBy(references),bible=normalizeBible(input.visualBible,refs);
   const shots=normalizeShots(input.shots,bible,brief.decision.durationSeconds*1000,brief.decision.generateAudio);
   const groups=normalizeGroups(input.groups,shots,refs,route);
@@ -344,7 +344,7 @@ function compileSegment(group,storyboard,brief,treatment){
 }
 
 // Used identically by preview and by prepare. No network, no task mutation.
-export function compileDirectorSource(input,route,{researchLookup=()=>null}={}){
+export function compileDirectorSource(input,route,{researchLookup=()=>null,attachmentLookup=()=>null}={}){
   object(input,['title','creative','storyboard'],'导演制作方案');
   if(!route||!['seedance-2.0','seedance-2.5'].includes(route.family))throw Error('当前渠道模型配置未知，只能设计草案');
   object(input.creative,['request','treatment'],'导演简报');
@@ -352,14 +352,14 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null}={}){
   if(brief.blockers.length)throw Error('导演简报尚有需要确认的内容：'+brief.blockers.map(x=>x.code).join('、'));
   const treatment=normalizeTreatment(input.creative.treatment);
   text(treatment.coreMessage,500,'导演核心表达');
-  const story=normalizeStoryboard(input.storyboard,brief,route);
+  const story=normalizeStoryboard(input.storyboard,brief,route,attachmentLookup);
   const plan={
     totalDurationMs:brief.decision.durationSeconds*1000,modelFamily:route.family,
     shots:story.shots.map(({id,startMs,endMs,purpose})=>({id,startMs,endMs,purpose})),
     segments:story.groups.map(g=>compileSegment(g,story,brief,treatment)),references:story.references.map(({source,scope,...reference})=>reference)
   };
   const spec=normalizeSpec({title:input.title,ratio:brief.decision.ratio,resolution:brief.decision.resolution,
-    generateAudio:brief.decision.generateAudio,creative:{request:brief.request,treatment},plan},route);
+    generateAudio:brief.decision.generateAudio,creative:{request:brief.request,treatment},plan},route,{attachmentLookup});
   spec.storyboard=story;spec.compilerVersion=COMPILER_VERSION;
   const researchEvidence=[];
   for(const s of story.visualBible.subjects){
@@ -375,7 +375,7 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null}={}){
   return {spec,digest:productionDigest(spec,route),warnings};
 }
 export function publicStoryboard(storyboard){
-  return {...storyboard,references:storyboard.references.map(r=>({id:r.id,kind:r.kind,role:r.role,...(r.source?{source:r.source}:{}),...(r.scope?{scope:r.scope}:{}),host:new URL(r.url).hostname}))};
+  return {...storyboard,references:storyboard.references.map(r=>({id:r.id,kind:r.kind,role:r.role,...(r.source?{source:r.source}:{}),...(r.scope?{scope:r.scope}:{}),...publicReferenceLocator(r)}))};
 }
 export function storyboardPreview(result){
   const {spec,digest,warnings}=result;

@@ -42,7 +42,7 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
     ask:createQuestionAdapter(ctx),
     download:dependencies.download,
     pause:dependencies.pause,
-    researchLookup:dependencies.researchLookup,
+    researchLookup:dependencies.researchLookup,materials:dependencies.materials,
   });
   const explicitlyInspectable=new Set(['film_video_revise_shot','film_video_revise_shots','film_video_projects']);
   const tool=(name,description,parameters,handler,timeoutMs=90000)=>({
@@ -59,13 +59,14 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
     tool('film_video_plan','只读计算目标时长的合法生成段，尽量减少请求数并优先匹配用户给定的切点；不生成、不计费。',object({durationSeconds:{type:'integer',minimum:4,maximum:300},preferredCutsSeconds:{type:'array',items:{type:'integer'}}},['durationSeconds']),(a)=>planDurations(a.durationSeconds,{...configSource().route,preferredCutsSeconds:a.preferredCutsSeconds??[]})),
     tool('film_video_prepare','保存专业分镜制作计划：必须先 film_director_compile，然后使用同一 title、creative、storyboard 和 previewDigest。服务端重新编译并强制通过导演质量规则，拒绝自行传入提示词、质量结果或规格覆盖；未审核不提交、不扣费。',directorPrepareSchema,(a,e)=>{
       if(!a.creative||!a.storyboard)throw Error('新方案需要导演简报及专业分镜，请先调用 film_director_compile');
-      return service.prepare(a,owner(e));
+      return service.prepare(a,owner(e),[],e);
     }),
-    tool('film_video_revise_shot','仅局部修改当前会话既有专业分镜中的一个镜头，不改时长、人物身份、真实素材或原始台词。先 action=preview 返回编译预览与受影响生成段，再 action=prepare 加相同 previewDigest 保存新草案。旧任务不变，不自动复用片段、不重拍、不提交或收费。默认省略完整执行提示词，仅用户主动要求查看时传 includePrompts=true。',shotRevisionSchema,(a,e)=>service.reviseShot(a,owner(e))),
-    tool('film_video_revise_shots','一次联合修改当前会话已有方案的1–12个指定镜头，可同步调整相邻状态与转场。使用 edits（shotId、changes），先 preview 返回新质量报告与受影响段，再以相同 edits 和 previewDigest prepare 新草案。不改变时长、身份、素材、原话，不创建中间草案，不提交或收费。默认省略完整执行提示词，仅用户主动要求查看时传 includePrompts=true。',shotsRevisionSchema,(a,e)=>service.reviseShots(a,owner(e))),
+    tool('film_video_revise_shot','仅局部修改当前会话既有专业分镜中的一个镜头，不改时长、人物身份、真实素材或原始台词。先 action=preview 返回编译预览与受影响生成段，再 action=prepare 加相同 previewDigest 保存新草案。旧任务不变，不自动复用片段、不重拍、不提交或收费。默认省略完整执行提示词，仅用户主动要求查看时传 includePrompts=true。',shotRevisionSchema,(a,e)=>service.reviseShot(a,owner(e),e)),
+    tool('film_video_revise_shots','一次联合修改当前会话已有方案的1–12个指定镜头，可同步调整相邻状态与转场。使用 edits（shotId、changes），先 preview 返回新质量报告与受影响段，再以相同 edits 和 previewDigest prepare 新草案。不改变时长、身份、素材、原话，不创建中间草案，不提交或收费。默认省略完整执行提示词，仅用户主动要求查看时传 includePrompts=true。',shotsRevisionSchema,(a,e)=>service.reviseShots(a,owner(e),e)),
     tool('film_video_result_feedback','只读将用户明确描述的已成功生成段反馈按本段时间映射到计划镜头。仅传用户确实提供的观察；没有时间则使用整段区间，不能虚构观察。本工具不读取视频或音频、不自动审片、不保存、不提交。',object({...idFields,
       observations:{type:'array',minItems:1,maxItems:20,items:object({startMs:int,endMs:int,category:{type:'string',enum:Object.keys(FEEDBACK_GUIDANCE)},description:str},['startMs','endMs','category','description'])}},['projectId','segmentId','observations']),(a,e)=>service.resultFeedback(a,owner(e))),
     tool('film_video_retake','仅在用户明确要求保持原方案再拍一次时，为当前会话已确认终态的单段项目创建或取回独立下一版草案。原镜头、规格、提示词全部保留；不复制旧审批、结果或费用授权，不提交、不计费。修改内容应使用改稿或重新编译，而不是同方案重拍。',object({projectId:str},['projectId']),(a,e)=>service.retake(a,owner(e))),
+    tool('film_keyframe_preview','仅在用户选择视觉预演或明确要求参考构图时使用。基于已保存专业分镜，将真实上传且绑定的照片以及用户明确选择的镜头参考图片生成离线 HTML 构图板。selections 可选（shotId、attachmentId），未绑定图仅用于预演，不影响制作。无真实图不伪造预演。返回真实本地文件路径；不是AI生成关键帧、模型输出预测或实际成片，不联网、不计费、不审核。',object({projectId:str,selections:{type:'array',maxItems:9,items:object({shotId:str,attachmentId:str},['shotId','attachmentId'])}},['projectId']),(a,e)=>service.keyframePreview(a,owner(e),e)),
     tool('film_video_review','展示完整面向用户的保存方案（规格、镜头、台词、素材用途）后通过宿主弹窗审核，无需重复展示完整执行提示词。只有真实用户答复允许后才标记已审核，不接受 approved 参数，不会生成。',object({projectId:str},['projectId']),(a,e)=>service.review(a.projectId,owner(e),e),300000),
     tool('film_video_submit','仅使用已审核项目ID和生成段ID，宿主弹窗取得本段付费授权后提交真实 Seedance 任务。立即返回任务记录，不自动重试。',object(idFields,['projectId','segmentId']),(a,e)=>service.submit(a.projectId,a.segmentId,owner(e),e),360000),
     tool('film_video_status','查询原任务状态；waitSeconds=0单次查询，最大180秒等待。超时保留任务；不会重复提交或新增生成费用。',object({...idFields,waitSeconds:{type:'integer',minimum:0,maximum:180}},['projectId','segmentId']),(a,e)=>service.status(a.projectId,a.segmentId,owner(e),e,{waitSeconds:a.waitSeconds??0}),300000),
