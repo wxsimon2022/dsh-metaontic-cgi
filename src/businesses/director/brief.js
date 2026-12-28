@@ -85,6 +85,21 @@ export function explicitGoalDuration(goal){
   const n=Number(matches[0][1]);return Number.isSafeInteger(n)?n:null;
 }
 
+// Popup options favor short single-request ads. Any explicit legal total duration
+// (including a multi-segment total) can still be supplied by the user.
+export function durationSupported(seconds,route=null){
+  if(!Number.isSafeInteger(seconds)||seconds<4||seconds>300)return false;
+  if(!route)return true;
+  try{planDurations(seconds,route);return true;}catch{return false;}
+}
+export function recommendDurationOptions(route=null){
+  const min=route?.minSeconds??4,max=route?.maxSeconds??15;
+  const candidates=[5,10,15,30].filter(n=>n>=min&&n<=max);
+  if(!candidates.length&&Number.isSafeInteger(min)&&min<=max)candidates.push(min);
+  if(Number.isSafeInteger(max)&&!candidates.includes(max))candidates.push(max);
+  return [...new Set(candidates)].filter(n=>durationSupported(n,route)).sort((a,b)=>a-b);
+}
+
 // The conversational agent extracts only user-stated requirements. Defaults are
 // selected here, not represented as if the user had already agreed to them.
 export function recommendBrief(input,route=null){
@@ -92,7 +107,7 @@ export function recommendBrief(input,route=null){
   const explicit=explicitGoalDuration(request.goal);
   if(explicit!==null&&!own(request,'durationSeconds'))request.durationSeconds=explicit;
   const defaults={
-    durationSeconds:route?Math.max(route.minSeconds,Math.min(15,route.maxSeconds)):15,
+    durationSeconds:null, // explicit user preference, never a director default
     ratio:null, // a creative composition decision reserved for the user
     resolution:'480p',
     generateAudio:!!request.narration||request.dialogue.length>0||request.scene==='dialogue'||route?.allowAudio===true,
@@ -104,7 +119,7 @@ export function recommendBrief(input,route=null){
   for(const key of Object.keys(defaults)){
     const specified=own(request,key);
     decision[key]=specified?request[key]:defaults[key];
-    sources[key]=specified?'user_stated':key==='ratio'?'user_choice_required':'director_proposed';
+    sources[key]=specified?'user_stated':['ratio','durationSeconds'].includes(key)?'user_choice_required':'director_proposed';
   }
   const blockers=request.unresolved.map(message=>({code:'NEEDS_CLARIFICATION',message}));
   const block=(code,message,options)=>blockers.push({code,message,...(options?{options}:{})});
@@ -114,13 +129,15 @@ export function recommendBrief(input,route=null){
   const ratioOptions=route?route.ratios.filter(r=>VIDEO_RATIOS.includes(r)):[...VIDEO_RATIOS];
   if(decision.ratio===null)block('RATIO_CHOICE_REQUIRED','请先由用户选择视频画幅，不能按发布用途自动决定。',ratioOptions);
   else if(!ratioOptions.includes(decision.ratio))block('UNSUPPORTED_RATIO','当前制作层不支持所选画幅，请由用户确认替代画幅。',ratioOptions);
+  const durationOptions=recommendDurationOptions(route);
+  if(decision.durationSeconds===null)block('DURATION_CHOICE_REQUIRED','请先由用户选择视频时长，不能默认15秒。',durationOptions);
   // Unsupported explicit settings stay visible. No automatic substitution.
   let windows=null;
   if(request.productFidelity==='reference_required'&&route&&!route.referenceImages)block('PRODUCT_REFERENCE_UNSUPPORTED','严格还原实物需要启用且核实渠道的图片全参考能力；不能擅自降级为文生视频。');
   if(route){
     if(!route.resolutions.includes(decision.resolution))block('UNSUPPORTED_RESOLUTION','当前渠道配置不支持所选清晰度，请确认替代清晰度。',route.resolutions);
     if(decision.generateAudio&&!route.allowAudio)block('AUDIO_UNSUPPORTED','当前渠道配置未启用原生音频；请确认无声方案或重新配置支持音频的渠道。');
-    try{
+    if(decision.durationSeconds!==null)try{
       windows=planDurations(decision.durationSeconds,route);
       if(windows.requestCount>1)warnings.push('当前需生成 '+windows.requestCount+' 个独立片段，尚不支持自动合成或连续续拍；不能承诺输出一条完整成片。');
     }catch{
@@ -136,13 +153,13 @@ export function recommendBrief(input,route=null){
     const latin=(line.match(/[A-Za-z0-9]+(?:['-][A-Za-z0-9]+)*/g)??[]).length;
     return sum+cjk/4+latin/2.5+0.25;
   },0)):null;
-  if(speechBudget!==null&&speechBudget>decision.durationSeconds)warnings.push('原始台词粗略预算约 '+speechBudget+' 秒（不含表演停顿；非实际语速测量），超过目标片长。先集中确认延长或经用户同意修改原文，不能默默删词。');
+  if(speechBudget!==null&&decision.durationSeconds!==null&&speechBudget>decision.durationSeconds)warnings.push('原始台词粗略预算约 '+speechBudget+' 秒（不含表演停顿；非实际语速测量），超过目标片长。先集中确认延长或经用户同意修改原文，不能默默删词。');
   if((request.dialogue.length||request.narration)&&!decision.generateAudio)block('DIALOGUE_AUDIO_CONFLICT','有用户原始台词却选择无原生音频；需明确是否取消台词、启用原生音频，或仅交付后期方案（插件当前不会自动配音/字幕）。');
-  if(!route&&(!Number.isSafeInteger(decision.durationSeconds)||decision.durationSeconds<4||decision.durationSeconds>300))block('UNSUPPORTED_DURATION','片长超出当前制作层4–300秒范围。');
+  if(!route&&decision.durationSeconds!==null&&!durationSupported(decision.durationSeconds))block('UNSUPPORTED_DURATION','片长超出当前制作层4–300秒范围。');
   const creativeDirection=recommendCreativeDirection(request);
   const visualDirection=recommendVisualDirection(request,creativeDirection.type),cgiCreativeRoutes=recommendCgiRoutes(request,visualDirection),qualityProfile=recommendCgiQualityProfile(request,visualDirection);
   const productCognition=recommendProductCognition(request);
-  return {request,decision,sources,ratioOptions,creativeDirection,visualDirection,...(productCognition?{productCognition}:{}),...(visualDirection.approach==='cgi_tvc'?{industryVisualGuidance:recommendCgiIndustry(request)}:{}),...(cgiCreativeRoutes?{cgiCreativeRoutes}:{}),...(qualityProfile?{qualityProfile}:{}),modelFamily:route?.family??'unknown',model:route?.model??null,
+  return {request,decision,sources,ratioOptions,durationOptions,creativeDirection,visualDirection,...(productCognition?{productCognition}:{}),...(visualDirection.approach==='cgi_tvc'?{industryVisualGuidance:recommendCgiIndustry(request)}:{}),...(cgiCreativeRoutes?{cgiCreativeRoutes}:{}),...(qualityProfile?{qualityProfile}:{}),modelFamily:route?.family??'unknown',model:route?.model??null,
     plannedRequestCount:windows?.requestCount??null,windows:windows?.windows??null,speechBudgetSeconds:speechBudget,blockers,warnings,
     notice:'推荐值不是用户授权；实际制作时必须集中展示并通过方案审核，之后仍独立确认费用。'};
 }
