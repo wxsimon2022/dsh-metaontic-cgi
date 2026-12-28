@@ -20,7 +20,7 @@ import {recommendBrief} from '../businesses/director/brief.js';
 import {resolveConfig} from '../providers/seedance/config.js';
 import {askVideoRatio} from './ratio-question.js';
 import {presentPlan,splitPromptVisibility,promptVisibilitySchema} from './plan-presentation.js';
-import {createDirectorDrafts,directorDraftSchema,draftCompileSchema} from './director-drafts.js';
+import {createDirectorDrafts,directorDraftSchema,draftCompileSchema,directorDraftOpenSchema,directorDraftPatchSchema} from './director-drafts.js';
 import {createDirectorIntent,currentTurn} from './director-intent.js';
 
 export function selectedPreset(context,ctx) {
@@ -105,8 +105,20 @@ export function makeTools(ctx,config={},dependencies={}) {
       },
     },
     {
+      name:'cgi_director_draft_open',
+      description:'新版正式制作入口：先完成 cgi_director_brief、选择比例并解决阻塞，再仅传短标题 title（不重传 creative 或 request）。自动复用当前会话简报原文和规格，返回 draftId。随后用 cgi_director_draft_patch 短字段逐步写入。无生成、无计费。',
+      parameters:directorDraftOpenSchema,
+      execute(args,exec){guard(exec,ctx);return drafts.open(args,intent.draftRequest(exec),sessionOwner(exec));},
+    },
+    {
+      name:'cgi_director_draft_patch',
+      description:'新版唯一推荐写入方式，必须使用真实 draftId。section 选模块，subject/location/shot/reference/group/effect/motionEvent 必须给 entryId（effect/motionEvent 为对应 shotId，其他为条目 id）。fields 每次最多5个短字段，单次 JSON 不超过900字符/1800 UTF-8字节；优先2至3个小字段，每次 text 最多240字符，长段独立发。path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。失败先 status 核对 unfinished/nextChunk，仅重试失败字段。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
+      parameters:directorDraftPatchSchema,
+      execute(args,exec){guard(exec,ctx);return drafts.patch(args,sessionOwner(exec));},
+    },
+    {
       name:'cgi_director_draft',
-      description:'正式制作优先使用本工具分块暂存草稿，避免长 JSON 解析失败。start 仅传 title 和 creative，返回 draftId；write 传 draftId 与 part，每次只有一个字段：style、subject、location、shot（每次一镜）、reference、group、editorial、campaign、visualDesign（先主设计，含 productIdea/productionDesign，不含 effects/motionDesign）、effect（每次一镜）、motionArt、motionEvent（每次一镜）、typographyPlan 或 referenceTransfer。相同 ID 的条目完整替换，不重复追加。status 仅返回已经写入的模块和 ID。全部写完再调用 cgi_director_compile_draft；不裁剪完整内容、不提交、不计费，草稿仅限当前会话且临时保留一小时。',
+      description:'旧版兼容入口。新创作禁止 action=start/write 传整镜或整模块；用 cgi_director_draft_open / cgi_director_draft_patch。action=status 只传 draftId，核对已经建立的条目和未完成的文本片段（unfinished、nextChunk）。不返回长草稿原文，不生成、不计费。',
       parameters:directorDraftSchema,
       execute(args,exec){guard(exec,ctx);if(args?.action==='start'){let route;try{route=(dependencies.configSource??(()=>resolveConfig(config)))().route;}catch{} intent.assertSource(exec,args,route);}return drafts.execute(args,sessionOwner(exec));},
     },
@@ -118,7 +130,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_compile',
-      description:'兼容短小的完整结构输入；复杂 CGI 不要使用此入口，改为 cgi_director_draft 与 cgi_director_compile_draft。只读预览专业分镜：输入 title、简报 creative、视觉一致性档案和结构化镜头 storyboard。visualBible 仅包含 style、subjects、locations；editorial、campaign、visualDesign 是 storyboard 同级字段。格式错误返回 needs_revision 与具体字段路径，Agent 内部修复再编译。按真实渠道配置自动分组或校验显式分组、原始台词、首尾状态和素材绑定，增加全片 editorial 与逐镜 beat，返回导演质量规则 quality（含 CGI Motion Design 动态事件与视觉交接、商业视觉契约、商品介绍及宣传大片创意契约、商品真实性档案、场景和素材依据；错误须整改、警告需核对），编译每段 Seedance 提示词并返回 previewDigest。默认只返回供用户审核的方案/镜头/规格，不返回完整执行提示词；只有用户主动要求查看才传 includePrompts=true。不会保存、提交、收费或评估实际成片。无密钥时仍可预览合法配置。',
+      description:'兼容短小的完整结构输入；复杂 CGI 不要使用此入口，改为 cgi_director_draft_open / cgi_director_draft_patch 与 cgi_director_compile_draft。只读预览专业分镜：输入 title、简报 creative、视觉一致性档案和结构化镜头 storyboard。visualBible 仅包含 style、subjects、locations；editorial、campaign、visualDesign 是 storyboard 同级字段。格式错误返回 needs_revision 与具体字段路径，Agent 内部修复再编译。按真实渠道配置自动分组或校验显式分组、原始台词、首尾状态和素材绑定，增加全片 editorial 与逐镜 beat，返回导演质量规则 quality（含 CGI Motion Design 动态事件与视觉交接、商业视觉契约、商品介绍及宣传大片创意契约、商品真实性档案、场景和素材依据；错误须整改、警告需核对），编译每段 Seedance 提示词并返回 previewDigest。默认只返回供用户审核的方案/镜头/规格，不返回完整执行提示词；只有用户主动要求查看才传 includePrompts=true。不会保存、提交、收费或评估实际成片。无密钥时仍可预览合法配置。',
       parameters:promptVisibilitySchema(directorSourceSchema),
       execute(args,exec){
         guard(exec,ctx);

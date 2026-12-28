@@ -1,7 +1,7 @@
 // Short, typed calls stage director source without repeating a giant JSON payload.
 // Drafts are session-local, bounded and ephemeral, never production projects.
 import {randomUUID} from 'node:crypto';
-import {creativeSchema} from '../businesses/director/schema.js';
+import {creativeSchema,treatmentSchema} from '../businesses/director/schema.js';
 import {directorShotSchema,storyboardSchema,visualBibleSchema,visualDesignSchema} from '../businesses/director/storyboard-schema.js';
 const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
 const str={type:'string'},sb=storyboardSchema.properties,vb=visualBibleSchema.properties,vd=visualDesignSchema.properties,md=vd.motionDesign.properties;
@@ -17,6 +17,22 @@ export const directorDraftSchema=object({
   action:{type:'string',enum:['start','write','status']},draftId:str,title:str,creative:creativeSchema,
   part:object(parts,[])
 },['action']);
+// Small tool contracts: no model-generated nested storyboard JSON in the
+// production path. Paths are resolved against the existing canonical schemas.
+const patchSections={treatment:treatmentSchema,...parts};
+const fieldSchema=object({
+  path:{type:'string',maxLength:120,description:'字段相对路径，如 action、camera.path、knowledge.facts.0.statement；数组从 0 开始，根数组用空路径。'},
+  text:{type:'string',maxLength:240},number:{type:'integer'},flag:{type:'boolean'},
+  texts:{type:'array',items:{type:'string',maxLength:240},maxItems:12},empty:{type:'boolean'},
+  chunk:{type:'integer',minimum:0,description:'仅长文本分段使用，从 0 开始依次递增。'},
+  more:{type:'boolean',description:'分段文本还有后续时填 true；最后一段省略或 false。'}
+},['path']);
+export const directorDraftOpenSchema=object({title:{type:'string',maxLength:80}},['title']);
+export const directorDraftPatchSchema=object({
+  draftId:str,section:{type:'string',enum:Object.keys(patchSections)},entryId:{type:'string',maxLength:80},
+  fields:{type:'array',minItems:1,maxItems:5,items:fieldSchema}
+},['draftId','section','fields']);
+export const draftPacketLimits=Object.freeze({characters:900,bytes:1800,text:240,fields:5});
 export const draftCompileSchema=object({draftId:str},['draftId']);
 export const draftPrepareSchema=object({draftId:str,previewDigest:str},['draftId','previewDigest']);
 const maxPart=9000,maxDraft=600000,ttl=60*60*1000,maxDrafts=48;
@@ -35,7 +51,121 @@ function summarize(id,source){
   const s=source.storyboard,v=s.visualBible,m=s.visualDesign?.motionDesign;
   return {draftId:id,status:'staging',title:source.title,
     sections:{style:!!v.style,subjects:v.subjects.map(x=>x.id),locations:v.locations.map(x=>x.id),shots:s.shots.map(x=>x.id),references:s.references?.map(x=>x.id)??[],groups:s.groups?.map(x=>x.id)??[],editorial:!!s.editorial,campaign:!!s.campaign,visualDesign:!!s.visualDesign,effects:s.visualDesign?.effects?.map(x=>x.shotId)??[],motionArt:!!m?.art,motionEvents:m?.events?.map(x=>x.shotId)??[],typographyPlan:!!m?.typographyPlan,referenceTransfer:!!m?.referenceTransfer},
-    notice:'仅暂存导演源字段，不是已编译方案或制作授权。全部模块写完后用 cgi_director_compile_draft；已有条目按 ID 完整替换。'};
+    notice:'仅暂存导演源字段，不是已编译方案或制作授权。全部短字段及模块写完后用 cgi_director_compile_draft；新版 patch 按路径局部更新，旧版 write 按 ID 完整替换。'};
+}
+const listSections={subject:['id',12],location:['id',12],shot:['id',120],reference:['id',9],group:['id',75],effect:['shotId',120],motionEvent:['shotId',120]};
+function validatePacket(input){
+  checkKeys(input,['draftId','section','entryId','fields']);
+  const serialized=JSON.stringify(input),l=draftPacketLimits;
+  if(serialized.length>l.characters||Buffer.byteLength(serialized,'utf8')>l.bytes)
+    throw Error('短字段草稿单次参数超限；减少字段数或拆分长文本，不删减内容');
+  if(!own(patchSections,input.section)||!Array.isArray(input.fields)||!input.fields.length||input.fields.length>l.fields)throw Error('短字段草稿模块或字段数无效');
+  if(own(listSections,input.section)){
+    if(typeof input.entryId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(input.entryId))throw Error('重复模块需要有效 entryId；保持同一条目 ID');
+  }else if(own(input,'entryId'))throw Error('此模块不使用 entryId');
+}
+function sectionTarget(source,section,entryId){
+  const s=source.storyboard,v=s.visualBible;
+  let parent,key,list;
+  switch(section){
+    case 'treatment':parent=source.creative;key='treatment';break;
+    case 'style':parent=v;key='style';break;
+    case 'subject':list=v.subjects;break;
+    case 'location':list=v.locations;break;
+    case 'shot':list=s.shots;break;
+    case 'reference':list=s.references??=[];break;
+    case 'group':list=s.groups??=[];break;
+    case 'editorial':case 'campaign':parent=s;key=section;break;
+    case 'visualDesign':s.visualDesign??={effects:[]};parent=s;key=section;break;
+    default:{
+      const design=s.visualDesign??={effects:[]};
+      if(section==='effect')list=design.effects;
+      else{
+        const motion=design.motionDesign??={events:[]};
+        if(section==='motionEvent')list=motion.events;
+        else{parent=motion;key=section==='motionArt'?'art':section;}
+      }
+    }
+  }
+  if(list){
+    const [idKey,max]=listSections[section];
+    let i=list.findIndex(x=>x[idKey]===entryId);
+    if(i<0){
+      if(list.length>=max)throw Error('导演草稿条目数超限');
+      i=list.length;list.push({[idKey]:entryId});
+    }
+    return [list,i];
+  }
+  parent[key]??=patchSections[section].type==='array'?[]:{};
+  return [parent,key];
+}
+function leafTarget(parent,key,schema,path,identity){
+  if(typeof path!=='string'||path.length>120)throw Error('短字段路径无效');
+  const tokens=path===''?[]:path.split('.');
+  if(tokens.length>12||tokens.some(x=>!x||['__proto__','prototype','constructor'].includes(x))||identity&&tokens[0]===identity)
+    throw Error('短字段路径无效；条目 ID 固定');
+  for(const token of tokens){
+    let next,index;
+    const container=parent[key];
+    if(schema.type==='object'&&own(schema.properties,token)&&isObject(container)){next=schema.properties[token];index=token;}
+    else if(schema.type==='array'&&Array.isArray(container)&&/^(0|[1-9][0-9]*)$/.test(token)){
+      index=Number(token);
+      if(!Number.isSafeInteger(index)||index>= (schema.maxItems??120)||index>container.length)throw Error('数组索引无效；请按顺序写入，不允许跳项');
+      next=schema.items;
+    }else throw Error('短字段不属于导演规范：'+path);
+    parent=container;key=index;schema=next;
+    if(!own(parent,key)&&(schema.type==='object'||schema.type==='array'))parent[key]=schema.type==='object'?{}:[];
+  }
+  return {parent,key,schema};
+}
+const shortText=x=>typeof x==='string'&&[...x].length<=draftPacketLimits.text;
+function validString(schema,value){
+  if(typeof value!=='string'||schema.enum&&!schema.enum.includes(value)||schema.maxLength!==undefined&&value.length>schema.maxLength)throw Error('导演草稿文本或枚举不符合字段规范');
+}
+function writeField(target,op,fragments,fragmentKey){
+  checkKeys(op,Object.keys(fieldSchema.properties));
+  const {parent,key,schema}=target;
+  const types=['text','number','flag','texts','empty'].filter(k=>own(op,k));
+  if(types.length!==1)throw Error('每个短字段必须恰有一种值');
+  const type=types[0],chunked=own(op,'chunk');
+  if(own(op,'more')&&(!chunked||typeof op.more!=='boolean'))throw Error('more 仅用于分段文本');
+  if(chunked){
+    if(type!=='text'||schema.type!=='string'||schema.enum||!shortText(op.text)||!op.text||!Number.isSafeInteger(op.chunk)||op.chunk<0||op.chunk>=120)
+      throw Error('长文本分段格式无效');
+    let state=fragments.get(fragmentKey);
+    if(!state){if(op.chunk!==0)throw Error('缺少前序文本片段，从 chunk=0 开始');state={chunks:[],done:false};}
+    if(op.chunk<state.chunks.length){
+      const old=state.chunks[op.chunk];
+      if(old.text!==op.text||old.more!==(op.more===true))throw Error('分段重试内容不一致；如需改稿，先直接替换字段再分段');
+      return;
+    }
+    if(state.done||op.chunk!==state.chunks.length)throw Error('文本分段顺序无效；请核对 status 的 nextChunk');
+    const value=state.chunks.map(c=>c.text).join('')+op.text;
+    validString(schema,value);
+    state.chunks.push({text:op.text,more:op.more===true});state.done=op.more!==true;
+    fragments.set(fragmentKey,state);parent[key]=value;return;
+  }
+  let value=op[type];
+  if(type==='text'&&schema.type==='string'&&shortText(value))validString(schema,value);
+  else if(type==='number'&&schema.type==='integer'&&Number.isSafeInteger(value)){}
+  else if(type==='flag'&&schema.type==='boolean'&&typeof value==='boolean'){}
+  else if(type==='texts'&&schema.type==='array'&&schema.items.type==='string'&&Array.isArray(value)&&value.length<=(schema.maxItems??120)&&value.length<=12&&value.every(shortText)){
+    for(const item of value)validString(schema.items,item);
+  }else if(type==='empty'&&schema.type==='array'&&value===true)value=[];
+  else throw Error('短字段值类型或长度不符合导演规范');
+  if(schema.type==='array'&&value.length<(schema.minItems??0))throw Error('导演草稿数组元素不足');
+  // Replacing an array also replaces the text fragments of its descendants.
+  const prefix=JSON.parse(fragmentKey);
+  for(const k of fragments.keys()){
+    const p=JSON.parse(k);
+    if(p[0]===prefix[0]&&p[1]===prefix[1]&&(p[2]===prefix[2]||schema.type==='array'&&(prefix[2]===''||p[2].startsWith(prefix[2]+'.'))))fragments.delete(k);
+  }
+  parent[key]=structuredClone(value);
+}
+function unfinished(fragments){
+  return [...fragments].filter(([,state])=>!state.done).map(([k,state])=>{
+    const [section,entryId,path]=JSON.parse(k);return {section,...(entryId?{entryId}:{}),path,nextChunk:state.chunks.length};
+  });
 }
 export function createDirectorDrafts({now=Date.now}={}){
   const drafts=new Map();
@@ -55,11 +185,11 @@ export function createDirectorDrafts({now=Date.now}={}){
         if(typeof input.title!=='string'||!input.title.trim()||!isObject(input.creative)||!isObject(input.creative.request)||!isObject(input.creative.treatment))throw Error('导演草稿需要标题及完整 creative');
         prune();if(drafts.size>=maxDrafts)throw Error('临时导演草稿容量已满，请稍后重试');
         const id=randomUUID(),source=structuredClone({title:input.title,creative:input.creative,storyboard:{visualBible:{subjects:[],locations:[]},shots:[]}});
-        drafts.set(id,{owner,source,touched:now()});return summarize(id,source);
+        drafts.set(id,{owner,source,fragments:new Map(),touched:now()});return summarize(id,source);
       }
       case 'status':{
         checkKeys(input,['action','draftId']);
-        const d=get(input.draftId,owner);return summarize(input.draftId,d.source);
+        const d=get(input.draftId,owner);return {...summarize(input.draftId,d.source),unfinished:unfinished(d.fragments).slice(0,20),unfinishedCount:unfinished(d.fragments).length};
       }
       case 'write':{
         checkKeys(input,['action','draftId','part']);
@@ -90,13 +220,43 @@ export function createDirectorDrafts({now=Date.now}={}){
           }
         }
         if(JSON.stringify(source).length>maxDraft)throw Error('导演草稿容量超限，请精简冗余文字但保留创意及约束');
+        // Legacy whole-entry replacement must not leave orphaned fragment state.
+        for(const k of d.fragments.keys()){
+          const [section,entryId]=JSON.parse(k);
+          if(section===key&&(!own(listSections,key)||entryId===value[listSections[key][0]]))d.fragments.delete(k);
+        }
         d.source=source;return summarize(input.draftId,source);
       }
       default:throw Error('导演草稿动作无效');
     }
   }
+  function open(input,request,owner){
+    checkKeys(input,['title']);
+    if(typeof input.title!=='string'||!input.title.trim()||input.title.length>80||!isObject(request))throw Error('请先完成导演简报，再用短标题建立草稿');
+    if(typeof owner!=='string'||!owner)throw Error('导演草稿需要可识别的会话');
+    const source=structuredClone({title:input.title,creative:{request,treatment:{}},storyboard:{visualBible:{subjects:[],locations:[]},shots:[]}});
+    if(JSON.stringify(source).length>maxDraft)throw Error('导演草稿容量超限');
+    prune();if(drafts.size>=maxDrafts)throw Error('临时导演草稿容量已满，请稍后重试');
+    const id=randomUUID();drafts.set(id,{owner,source,fragments:new Map(),touched:now()});
+    return summarize(id,source);
+  }
+  function patch(input,owner){
+    validatePacket(input);
+    const d=get(input.draftId,owner),source=structuredClone(d.source),fragments=structuredClone(d.fragments);
+    const [root,key]=sectionTarget(source,input.section,input.entryId);
+    for(const op of input.fields){
+      const target=leafTarget(root,key,patchSections[input.section],op?.path,listSections[input.section]?.[0]);
+      writeField(target,op,fragments,JSON.stringify([input.section,input.entryId??'',op.path]));
+    }
+    if(JSON.stringify(source).length>maxDraft||JSON.stringify([...fragments]).length>maxDraft*2)throw Error('导演草稿容量超限，请精简冗余文字但保留创意及约束');
+    d.source=source;d.fragments=fragments;
+    const pending=unfinished(fragments);
+    return {draftId:input.draftId,status:'written',section:input.section,...(input.entryId?{entryId:input.entryId}:{}),written:input.fields.map(f=>f.path),unfinished:pending.filter(p=>p.section===input.section&&p.entryId===input.entryId).slice(0,10),unfinishedCount:pending.length};
+  }
   function read(id,owner){
-    const source=structuredClone(get(id,owner).source);
+    const d=get(id,owner),pending=unfinished(d.fragments);
+    if(pending.length)throw Error('导演草稿有未完成文本片段；请先用 status 核对并续写：'+JSON.stringify(pending.slice(0,5)));
+    const source=structuredClone(d.source);
     // Shots and motion events may be written in any order; canonical timeline
     // is identical to the original compiler contract.
     const s=source.storyboard;
@@ -105,5 +265,5 @@ export function createDirectorDrafts({now=Date.now}={}){
     if(m)m.events.sort((a,b)=>s.shots.findIndex(x=>x.id===a.shotId)-s.shots.findIndex(x=>x.id===b.shotId));
     return source;
   }
-  return {execute,read,clear:()=>drafts.clear()};
+  return {execute,open,patch,read,clear:()=>drafts.clear()};
 }
