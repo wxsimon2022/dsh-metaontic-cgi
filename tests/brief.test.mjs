@@ -12,7 +12,7 @@ import {normalizeSpec,productionDigest} from '../src/businesses/video/spec.js';
 
 const key='mock-brief-key-not-real';
 const cfg=(overrides={})=>resolveConfig({apiKey:key,...overrides},{});
-const request=(overrides={})=>({scene:'commercial',subject:'民勤白兰瓜',goal:'产地与产品宣传',ratio:'16:9',...overrides});
+const request=(overrides={})=>({scene:'commercial',subject:'民勤白兰瓜',goal:'产地与产品宣传',ratio:'16:9',durationSeconds:15,...overrides});
 const treatment=(overrides={})=>({coreMessage:'真实产地与瓜果质感',hook:'日出时的瓜田',development:'自然生长与切开果肉',ending:'产品定格',visualStyle:'暖色自然光，真实摄影质感',soundDesign:'环境声与真实动作声',...overrides});
 const execution={agent:{session:{id:'brief-session',header:{agentPreset:'metaontic-cgi-director'}}}};
 const owner=sessionOwner(execution);
@@ -28,17 +28,18 @@ const makeSpec=(r=request(),t=treatment(),config=cfg())=>{
   };
 };
 
-test('一句创意推荐15秒、480p但不代选画幅，等待用户选择',()=>{
-  const missing={...request()};delete missing.ratio;
+test('一句创意不代选时长及画幅，480p仍推荐，等待真实选择',()=>{
+  const missing={...request()};delete missing.ratio;delete missing.durationSeconds;
   const b=recommendBrief(missing,cfg().route);
-  assert.deepEqual(b.decision,{durationSeconds:15,ratio:null,resolution:'480p',generateAudio:true});
-  assert.equal(b.plannedRequestCount,1);assert.equal(b.sources.ratio,'user_choice_required');
-  assert.equal(b.blockers[0].code,'RATIO_CHOICE_REQUIRED');
-  assert.deepEqual(b.ratioOptions,['16:9','9:16']);
+  assert.deepEqual(b.decision,{durationSeconds:null,ratio:null,resolution:'480p',generateAudio:true});
+  assert.equal(b.plannedRequestCount,null);assert.equal(b.sources.ratio,'user_choice_required');assert.equal(b.sources.durationSeconds,'user_choice_required');
+  assert.deepEqual(b.blockers.map(x=>x.code),['RATIO_CHOICE_REQUIRED','DURATION_CHOICE_REQUIRED']);
+  assert.deepEqual(b.ratioOptions,['16:9','9:16']);assert.deepEqual(b.durationOptions,[5,10,15]);
   assert.equal(recommendBrief({...missing,platform:'short_feed'},cfg().route).decision.ratio,null);
   assert.equal(recommendBrief({...missing,platform:'widescreen'},cfg().route).decision.ratio,null);
   assert.equal(recommendBrief({...missing,platform:'short_feed',ratio:'16:9'},cfg().route).decision.ratio,'16:9');
-  assert.equal(recommendBrief(missing,cfg({maxSeconds:10}).route).decision.durationSeconds,10);
+  assert.deepEqual(recommendBrief(missing,cfg({maxSeconds:10}).route).durationOptions,[5,10]);
+  assert.equal(recommendBrief(missing,cfg({maxSeconds:10}).route).decision.durationSeconds,null);
 });
 test('用户明确规格优先，不被推断默认覆盖，保留事实、禁项及原话',()=>{
   const original=request({durationSeconds:12,ratio:'16:9',resolution:'720p',generateAudio:false,platform:'short_feed',
@@ -144,7 +145,7 @@ test('取消、无宿主或无效画幅选择均阻塞，不替用户选中宽�
   const aborted=await run(host({answers:[{id:'cgi_ratio',selected:['16:9 横屏']}]}),{...execution,signal:AbortSignal.abort()});
   assert.equal(aborted.ratioSelection.status,'cancelled');assert.equal(aborted.canPrepare,false);
 });
-test('完整新流程：简报默认值→方案持久化→一次规格与创意审核→独立费用授权→一次提交',async t=>{
+test('完整新流程：简报确认规格→方案持久化→一次规格与创意审核→独立费用授权→一次提交',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'film-brief-test-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   const store=createStore(dir);let posts=0;
   const answers=[false,true,false,true]; const questions=[];
@@ -224,7 +225,7 @@ test('并行简报只发出一次真实画幅问答，所有同一创作复用�
   const tool=makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='cgi_director_brief');
   const args=request();delete args.ratio;
   const run=a=>tool.execute(a,{agent:{session:{...execution.agent.session,readEvents:async()=>[{type:'turn/start',seq:12}]}}});
-  const first=run(args),second=run({...args,briefMode:'new',durationSeconds:10});
+  const first=run(args),second=run({...args,briefMode:'new'});
   await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,1);
   answer({answers:[{id:'cgi_ratio',selected:['9:16 竖屏']}]});
   const [a,b]=await Promise.all([first,second]);
@@ -274,4 +275,91 @@ test('真实文字画幅优先于未完成问答，迟到弹窗答案不能覆�
   assert.equal(direct.decision.ratio,'9:16');
   assert.equal((await tool.execute(args,execution)).decision.ratio,'9:16');
   assert.equal(calls,1);
+});
+
+test('时长和画幅均缺失合并为一次真实弹窗；指定任一项只询问另一项，指定两项不询问',async()=>{
+ const asked=[];
+ const ctx={get:n=>n==='userQuestions'?{ask:async({questions})=>{
+   asked.push(questions.map(q=>q.id));
+   const duration=questions.find(q=>q.id==='cgi_duration');
+   if(duration)assert.deepEqual(duration.options.map(o=>o.label),['5 秒','10 秒','15 秒']);
+   return {answers:questions.map(q=>({id:q.id,selected:[q.id==='cgi_ratio'?'9:16 竖屏':'10 秒']}))};
+ }}:null};
+ const tool=makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='cgi_director_brief');
+ const args=request();delete args.ratio;delete args.durationSeconds;
+ const run=a=>tool.execute({...args,...a,briefMode:'new'},execution);
+ const both=await run({});
+ assert.equal(both.canPrepare,true);assert.equal(both.request.ratio,'9:16');assert.equal(both.request.durationSeconds,10);
+ assert.equal(both.durationSelection.status,'selected');assert.equal(both.plannedRequestCount,1);
+ assert.equal((await run({ratio:'16:9'})).decision.durationSeconds,10);
+ assert.equal((await run({durationSeconds:5})).decision.ratio,'9:16');
+ const explicit=await run({ratio:'16:9',durationSeconds:12});
+ assert.equal(explicit.request.durationSeconds,12);assert.equal(explicit.durationSelection.status,'user_stated');
+ assert.deepEqual(asked,[['cgi_ratio','cgi_duration'],['cgi_duration'],['cgi_ratio']]);
+});
+
+test('未确认片长不可编译/保存；取消、缺失、无效、冲突或无宿主均不代选',async()=>{
+ const args=request();delete args.durationSeconds;
+ const contexts=[{},...[
+  undefined,{answers:[]},{answers:[{id:'cgi_duration',selected:['未知选项']}]},
+  {answers:[{id:'cgi_duration',selected:['5 秒','10 秒']}]},
+  {answers:[{id:'cgi_duration',custom:'你决定'}]},
+  {answers:[{id:'cgi_duration',custom:'7.5秒'}]},
+  {answers:[{id:'cgi_duration',selected:['5 秒'],custom:'10秒'}]}
+ ].map(answer=>({get:n=>n==='userQuestions'?{ask:async()=>answer}:null}))];
+ for(const ctx of contexts){
+   const tools=makeTools(ctx,{}, {configSource:()=>cfg()});
+   const r=await tools.find(t=>t.name==='cgi_director_brief').execute(args,execution);
+   assert.equal(r.decision.durationSeconds,null);assert.equal(r.canPrepare,false);
+   assert.ok(r.blockers.some(b=>b.code==='DURATION_CHOICE_REQUIRED'));
+   assert.throws(()=>tools.find(t=>t.name==='cgi_director_draft_open').execute({title:'未确认'},execution),/阻塞项/);
+ }
+ const {exampleStory}=await import('./fixtures/storyboard.mjs');
+ const {compileDirectorSource}=await import('../src/businesses/director/storyboard.js');
+ const story=exampleStory();delete story.creative.request.durationSeconds;
+ assert.throws(()=>compileDirectorSource(story,cfg().route),/DURATION_CHOICE_REQUIRED/);
+ const host=answer=>({get:n=>n==='userQuestions'?{ask:async()=>answer}:null});
+ const custom=async value=>makeTools(host({answers:[{id:'cgi_duration',custom:value,selected:[]}]}),{}, {configSource:()=>cfg()}).find(t=>t.name==='cgi_director_brief').execute(args,execution);
+ const seven=await custom('７秒');assert.equal(seven.request.durationSeconds,7);assert.equal(seven.canPrepare,true);
+ const long=await custom('20');assert.equal(long.plannedRequestCount,2);assert.match(long.warnings.join(''),/不支持自动合成/);
+ const invalid=await custom('3秒');assert.equal(invalid.durationSelection.status,'unsupported');assert.equal(invalid.canPrepare,false);
+ assert.ok(invalid.blockers.some(b=>b.code==='UNSUPPORTED_DURATION'));
+ const original=await makeTools({}, {}, {configSource:()=>cfg()}).find(t=>t.name==='cgi_director_brief').execute({...args,goal:'生成10S的蜜瓜宣传大片'},execution);
+ assert.equal(original.request.durationSeconds,10);assert.equal(original.canPrepare,true);
+});
+
+test('继续创作复用已选时长，部分取消可文字补齐；单项重选只重问该项，独立新片清空',async()=>{
+ let seq=1;const asked=[];
+ const ctx={get:n=>n==='userQuestions'?{ask:async({questions})=>{
+  asked.push(questions.map(q=>q.id));
+  return {answers:questions.filter(q=>seq!==1||q.id==='cgi_ratio').map(q=>({id:q.id,selected:[q.id==='cgi_ratio'?'9:16 竖屏':'5 秒']}))};
+ }}:null};
+ const tool=makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='cgi_director_brief');
+ const args=request();delete args.ratio;delete args.durationSeconds;
+ const run=a=>tool.execute({...args,...a},{agent:{session:{...execution.agent.session,readEvents:async()=>[{type:'turn/start',seq}]}}});
+ const partial=await run({briefMode:'new'});assert.equal(partial.decision.ratio,'9:16');assert.equal(partial.decision.durationSeconds,null);
+ seq++;const continued=await run({briefMode:'continue',durationSeconds:10});assert.equal(continued.canPrepare,true);
+ seq++;const reused=await run({briefMode:'continue',goal:'当前创作补商品资料'});assert.equal(reused.durationSelection.reused,true);assert.equal(reused.decision.durationSeconds,10);
+ seq++;const reselect=await run({briefMode:'reselect_duration'});assert.equal(reselect.decision.ratio,'9:16');assert.equal(reselect.decision.durationSeconds,5);
+ seq++;const ratio=await run({briefMode:'reselect'});assert.equal(ratio.decision.durationSeconds,5);
+ seq++;await run({briefMode:'new'});
+ assert.deepEqual(asked,[['cgi_ratio','cgi_duration'],['cgi_duration'],['cgi_ratio'],['cgi_ratio','cgi_duration']]);
+});
+
+test('并发的两项规格只问一次，新的明确时长使旧弹窗失效，不覆盖当前草稿',async()=>{
+ let answer;const pending=new Promise(resolve=>{answer=resolve;});let calls=0;
+ const ctx={get:n=>n==='userQuestions'?{ask:()=>{calls++;return pending;}}:null};
+ const tools=makeTools(ctx,{}, {configSource:()=>cfg()});
+ const tool=tools.find(t=>t.name==='cgi_director_brief');
+ const args=request();delete args.ratio;delete args.durationSeconds;
+ const run=a=>tool.execute({...args,...a},execution);
+ const old=run({}),joined=run({briefMode:'continue'});
+ await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,1);
+ const direct=await run({briefMode:'continue',durationSeconds:12,ratio:'16:9'});
+ assert.equal(direct.decision.durationSeconds,12);
+ answer({answers:[{id:'cgi_duration',selected:['5 秒']},{id:'cgi_ratio',selected:['9:16 竖屏']}]});
+ const previous=await Promise.all([old,joined]);
+ assert.ok(previous.every(r=>r.durationSelection.status==='superseded'&&!r.canPrepare));
+ const current=await run({briefMode:'continue'});
+ assert.equal(current.decision.durationSeconds,12);assert.equal(current.decision.ratio,'16:9');assert.equal(calls,1);
 });

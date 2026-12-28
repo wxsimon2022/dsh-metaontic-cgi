@@ -17,10 +17,10 @@ import {createVisualHost} from './visual-host.js';
 import {createMaterials} from './materials.js';
 import {createStore,sessionOwner} from '../businesses/video/store.js';
 import {registerVideoPlayback} from './video-playback.js';
-import {recommendBrief} from '../businesses/director/brief.js';
+import {recommendBrief,durationSupported} from '../businesses/director/brief.js';
 import {resolveConfig} from '../providers/seedance/config.js';
-import {askVideoRatio} from './ratio-question.js';
-import {createRatioSelection} from './ratio-selection.js';
+import {askVideoSpecs} from './brief-question.js';
+import {createBriefSelection} from './brief-selection.js';
 import {presentPlan,splitPromptVisibility,promptVisibilitySchema} from './plan-presentation.js';
 import {createDirectorDrafts,directorDraftSchema,draftCompileSchema,directorDraftOpenSchema,directorDraftPatchSchema} from './director-drafts.js';
 import {createDirectorIntent,currentTurn} from './director-intent.js';
@@ -41,7 +41,7 @@ const str={type:'string'}, int={type:'integer'};
 const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
 function guard(exec,ctx){if(!isDirector(exec,ctx))throw new Error('请切换至 CGI广告导演预设再使用该工具。');}
 export function makeTools(ctx,config={},dependencies={}) {
-  const ratios=dependencies.ratios??createRatioSelection((exec,options)=>askVideoRatio(ctx,exec,options));
+  const selections=dependencies.selections??createBriefSelection((exec,options)=>askVideoSpecs(ctx,exec,options));
   const research=dependencies.research??createProductResearch(dependencies.getWebService??(exec=>exec?.agent?.ctx?.get?.('web')??ctx.get?.('web')));
   const materials=dependencies.materials??createMaterials(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
   const keyframeHost=dependencies.keyframeHost??createKeyframeHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
@@ -89,9 +89,9 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_brief',
-      description:'生成结构化导演简报。画幅仅在首次缺失时弹窗；同一创作补资料、重试、跨轮继续、改稿请传 briefMode=continue，沿用真实已确认比例，不重复询问。真正开始独立新片传 new，用户主动要求重新选择但没说具体比例才传 reselect。用户明确比例直接传 ratio，不需要弹窗；无有效选择等待文字答复，不猜测。其他缺失规格由工具推荐，商品简报返回 productCognition 非阻塞认知策略，分别返回传播目的 creativeDirection 与视觉表现 visualDirection（商品宣传大片/广告默认 CGI 商业广告，真实产地品牌可混合实景；明确纪实或介绍等优先对应意图）。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
+      description:'生成结构化导演简报。画幅与时长首次缺失时合并弹窗；同一创作补资料、重试、跨轮继续、改稿请传 briefMode=continue，沿用真实已确认规格，不重复询问。真正开始独立新片传 new；用户主动要求未明确值的重新选择时，画幅 reselect、时长 reselect_duration、两者 reselect_both。明确时长和比例直接传 durationSeconds/ratio，不需要弹窗；无有效选择等待文字答复，不猜测。其他缺失规格由工具推荐，商品简报返回 productCognition 非阻塞认知策略，分别返回传播目的 creativeDirection 与视觉表现 visualDirection（商品宣传大片/广告默认 CGI 商业广告，真实产地品牌可混合实景；明确纪实或介绍等优先对应意图）。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
       timeoutMs:300000,
-      parameters:object({...requestSchema.properties,briefMode:{type:'string',enum:['new','continue','reselect'],description:'新独立创作=new；当前方案继续、补充资料或修改=continue；用户明确要求重新选择画幅且未给比例=reselect。默认识别同一当前创作。'}},requestSchema.required),
+      parameters:object({...requestSchema.properties,briefMode:{type:'string',enum:['new','continue','reselect','reselect_duration','reselect_both'],description:'新独立创作=new；继续=continue；明确要求重新选择画幅=reselect、时长=reselect_duration、两者=reselect_both（未给具体值时）。默认识别同一当前创作。'}},requestSchema.required),
       async execute(args,exec){
         guard(exec,ctx);
         let resolved=null;
@@ -102,23 +102,28 @@ export function makeTools(ctx,config={},dependencies={}) {
         // transient host session wrapper or an exact wording of the brief.
         const turn=await currentTurn(exec);
         let brief=recommendBrief(intent.inheritReferenceStyle(exec,request,briefMode),route??null);
-        const ratioSelection=await ratios.resolve({owner:sessionOwner(exec),request:brief.request,options:brief.ratioOptions,turn,mode:briefMode,exec});
-        if(ratioSelection.ratio!==undefined&&ratioSelection.ratio!==brief.request.ratio)
-          brief=recommendBrief({...brief.request,ratio:ratioSelection.ratio},route??null);
+        const {ratio:ratioSelection,durationSeconds:durationSelection}=await selections.resolve({owner:sessionOwner(exec),request:brief.request,
+          ratioOptions:brief.ratioOptions,durationOptions:brief.durationOptions,durationSupported:n=>durationSupported(n,route??null),turn,mode:briefMode,exec});
+        const confirmed={...(ratioSelection.ratio!==undefined?{ratio:ratioSelection.ratio}:{}),
+          ...(durationSelection.durationSeconds!==undefined?{durationSeconds:durationSelection.durationSeconds}:{})};
+        if(Object.keys(confirmed).some(k=>confirmed[k]!==brief.request[k]))
+          brief=recommendBrief({...brief.request,...confirmed},route??null);
         const referenceStyleProfile=brief.request.referenceStyleProfileId?referenceAnalysis.lookup(sessionOwner(exec),brief.request.referenceStyleProfileId):null;
         if(brief.request.referenceStyleProfileId&&!referenceStyleProfile)
           brief.blockers.push({code:'REFERENCE_STYLE_PROFILE_UNAVAILABLE',message:'当前会话无法核实参考风格档案，请重新解析用户选定的参考视频。'});
         // A superseded or aborted popup must not replace another active brief.
         if(['superseded','cancelled'].includes(ratioSelection.status)&&!brief.blockers.some(b=>b.code==='RATIO_CHOICE_REQUIRED'))
           brief.blockers.push({code:'RATIO_SELECTION_INTERRUPTED',message:'画幅确认已取消或当前简报已变化；请继续最新有效简报。'});
-        if(ratioSelection.status!=='superseded'&&!exec.signal?.aborted)intent.capture(exec,brief,turn);
+        if(['superseded','cancelled'].includes(durationSelection.status)&&!brief.blockers.some(b=>b.code==='DURATION_CHOICE_REQUIRED'))
+          brief.blockers.push({code:'DURATION_SELECTION_INTERRUPTED',message:'时长确认已取消或当前简报已变化；请继续最新有效简报。'});
+        if(![ratioSelection,durationSelection].some(s=>s.status==='superseded')&&!exec.signal?.aborted)intent.capture(exec,brief,turn);
         const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,inlineImages:route.inlineImages===true,allowAudio:route.allowAudio}:null;
-        return {...brief,...(referenceStyleProfile?{referenceStyleProfile}:{}),ratioSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
+        return {...brief,...(referenceStyleProfile?{referenceStyleProfile}:{}),ratioSelection,durationSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
       },
     },
     {
       name:'cgi_director_draft_open',
-      description:'新版正式制作入口：先完成 cgi_director_brief、选择比例并解决阻塞，再仅传短标题 title（不重传 creative 或 request）。自动复用当前会话简报原文和规格，返回 draftId。随后用 cgi_director_draft_patch 短字段逐步写入。无生成、无计费。',
+      description:'新版正式制作入口：先完成 cgi_director_brief、选择比例与时长并解决阻塞，再仅传短标题 title（不重传 creative 或 request）。自动复用当前会话简报原文和规格，返回 draftId。随后用 cgi_director_draft_patch 短字段逐步写入。无生成、无计费。',
       parameters:directorDraftOpenSchema,
       execute(args,exec){guard(exec,ctx);return drafts.open(args,intent.draftRequest(exec),sessionOwner(exec));},
     },
@@ -219,9 +224,9 @@ export function mount(ctx,config={},dependencies={}) {
     add(()=>referenceAnalysis.clear());
     const drafts=dependencies.drafts??createDirectorDrafts();
     const intent=dependencies.intent??createDirectorIntent();
-    const ratios=dependencies.ratios??createRatioSelection((exec,options)=>askVideoRatio(ctx,exec,options));
-    add(()=>{drafts.clear();intent.clear();ratios.clear();});
-    for(const tool of makeTools(ctx,config,{...dependencies,drafts,intent,ratios,store,materials,visualHost,keyframeHost,referenceAnalysis,research:dependencies.research??research})) {
+    const selections=dependencies.selections??createBriefSelection((exec,options)=>askVideoSpecs(ctx,exec,options));
+    add(()=>{drafts.clear();intent.clear();selections.clear();});
+    for(const tool of makeTools(ctx,config,{...dependencies,drafts,intent,selections,store,materials,visualHost,keyframeHost,referenceAnalysis,research:dependencies.research??research})) {
       add(ctx.tools.register({
         output:{
           schema:{type:'object'},
