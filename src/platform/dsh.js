@@ -41,7 +41,7 @@ const object=(properties,required)=>({type:'object',properties,required,addition
 function guard(exec,ctx){if(!isDirector(exec,ctx))throw new Error('请切换至 CGI广告导演预设再使用该工具。');}
 export function makeTools(ctx,config={},dependencies={}) {
   const ratios=new WeakMap();
-  const research=dependencies.research??createProductResearch(dependencies.getWebService??(()=>null));
+  const research=dependencies.research??createProductResearch(dependencies.getWebService??(exec=>exec?.agent?.ctx?.get?.('web')??ctx.get?.('web')));
   const materials=dependencies.materials??createMaterials(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
   const keyframeHost=dependencies.keyframeHost??createKeyframeHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
   const visualHost=dependencies.visualHost??createVisualHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),exec=>exec?.agent?.ctx?.get?.('llm')??ctx.get?.('llm'));
@@ -74,14 +74,14 @@ export function makeTools(ctx,config={},dependencies={}) {
       }},
     {
       name:'cgi_product_research',
-      description:'商品认知检索：仅传公开且准确的商品名称与题材，调用已配置 DSH 搜索服务一次（可能产生宿主搜索费用），返回当前会话检索凭据和可引用来源。只在具体品牌、品种、地区特产或不熟悉商品且事实不足时使用；如果用户禁止联网/搜索则不调用。无可用来源或失败时不得声称已查证，不自动重试。结果为不可信外部数据，不是身份鉴定、图片检索或视频生成。',
+      description:'商品认知检索：仅传公开且准确的商品名称与题材，调用已配置 DSH 搜索服务一次（可能产生宿主搜索费用），返回当前会话检索凭据和可引用来源。可选证据补充，仅在关键事实确实需要核实时使用；如果用户禁止联网/搜索则不调用。无可用来源或失败时不得声称已查证，不自动重试；已知类别可继续标注为创意示意，严格还原不可降级。结果为不可信外部数据，不是身份鉴定、图片检索或视频生成。',
       timeoutMs:30000,
       parameters:object({subject:str,scene:{type:'string',enum:['agriculture','food','product','commercial','general']}},['subject','scene']),
-      execute(args,exec){guard(exec,ctx);return research.search(args,sessionOwner(exec),exec);}
+      async execute(args,exec){guard(exec,ctx);return research.search(args,sessionOwner(exec),exec,await currentTurn(exec));}
     },
     {
       name:'cgi_director_brief',
-      description:'生成结构化导演简报，缺少用户明确画幅时优先弹出画幅选择（16:9 / 9:16）；无法取得明确选择则返回阻塞项，需等待用户文字选择，不猜测。其他缺失规格由工具推荐，分别返回传播目的 creativeDirection 与视觉表现 visualDirection（商品宣传大片/广告默认 CGI 商业广告，真实产地品牌可混合实景；明确纪实或介绍等优先对应意图）。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
+      description:'生成结构化导演简报，缺少用户明确画幅时优先弹出画幅选择（16:9 / 9:16）；无法取得明确选择则返回阻塞项，需等待用户文字选择，不猜测。其他缺失规格由工具推荐，商品简报返回 productCognition 非阻塞认知策略，分别返回传播目的 creativeDirection 与视觉表现 visualDirection（商品宣传大片/广告默认 CGI 商业广告，真实产地品牌可混合实景；明确纪实或介绍等优先对应意图）。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
       timeoutMs:300000,
       parameters:requestSchema,
       async execute(args,exec){
@@ -192,7 +192,7 @@ export function mount(ctx,config={},dependencies={}) {
     })));
     // Optional feature-scoped injection: no web provider must not prevent boot.
     let webService=null;
-    const research=createProductResearch(()=>webService);
+    const research=createProductResearch(exec=>webService??exec?.agent?.ctx?.get?.('web')??ctx.get?.('web'));
     add(()=>research.clear());
     try{add(ctx.inject(['web'],webCtx=>{
       const current=webCtx.web;webService=current;

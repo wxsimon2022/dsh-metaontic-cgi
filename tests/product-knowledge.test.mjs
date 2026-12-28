@@ -47,7 +47,7 @@ test('未配置、无来源、检索失败：没有虚构来源或凭据，不�
     [createProductResearch(()=>({search:async()=>({content:'想象的内容',sources:[]})})),'empty'],
     [createProductResearch(()=>({search:async()=>{throw Object.assign(Error('sensitive details'),{code:'WEB_PROVIDER_UNAVAILABLE'});}})),'failed'],
   ]){
-    const result=await r.search(args,owner,exec);assert.equal(result.status,status);assert.deepEqual(result.sources,[]);assert.ok(!Object.hasOwn(result,'receiptId'));assert.doesNotMatch(JSON.stringify(result),/sensitive details|想象的内容/);
+    const result=await r.search(args,owner,exec);assert.equal(result.status,status);assert.equal(result.researchRequired,false);assert.equal(result.nextAction,'use_available_evidence_or_illustrate');assert.deepEqual(result.sources,[]);assert.ok(!Object.hasOwn(result,'receiptId'));assert.doesNotMatch(JSON.stringify(result),/sensitive details|想象的内容/);
   }
 });
 test('同一商品实际来源进入冻结证据；不编译网页摘录、URL或原始回答；重启局部改稿可复用已冻结的同一证据',async t=>{
@@ -76,7 +76,7 @@ test('同一商品实际来源进入冻结证据；不编译网页摘录、URL�
 test('具体商品不准用通用常识伪装事实；名称不证明外观；明确示意才可继续；通用商品无需检索',()=>{
   const src=exampleStory(),p=src.storyboard.visualBible.subjects[0];
   delete src.creative.request.productFidelity;
-  const compile=s=>compileDirectorSource(s,cfg().route).spec.quality;
+  const compile=s=>compileDirectorSource(s,resolveConfig({apiKey:"mock-knowledge-key",referenceImages:true},{}).route).spec.quality;
   p.knowledge={identityKind:'specific',status:'grounded',facts:[{aspect:'exterior',basis:'general',statement:'凭想象给商品添加条纹'}],unknowns:[]};
   assert.ok(compile(src).issues.some(i=>i.code==='PRODUCT_SPECIFIC_GUESS'));
   p.knowledge.facts=[{aspect:'exterior',basis:'user',statement:'未知外观',evidence:src.creative.request.subject}];
@@ -93,7 +93,11 @@ test('具体商品不准用通用常识伪装事实；名称不证明外观；�
   assert.match(errors[0].message,/facts\[1\].*origin/);
   assert.match(errors[0].recommendation,/identity.*unknowns/);
   p.knowledge={identityKind:'specific',status:'illustrative',facts:[],unknowns:['整品照片未知']};
-  assert.ok(compile(src).issues.some(i=>i.code==='PRODUCT_ILLUSTRATION_NOT_CONFIRMED'));
+  assert.ok(compile(src).issues.some(i=>i.code==='PRODUCT_ILLUSTRATION_REVIEW_REQUIRED'&&i.severity==='warning'));
+  assert.equal(compile(src).readyForReview,true);
+  assert.equal(compile(src).productKnowledge.illustrationApprovalRequired,true);
+  src.creative.request.productFidelity='reference_required';
+  assert.ok(compile(src).issues.some(i=>i.code==='PRODUCT_STRICT_ILLUSTRATION_FORBIDDEN'));
   src.creative.request.productFidelity='creative_allowed';assert.equal(compile(src).readyForReview,true);
   p.knowledge={identityKind:'generic',status:'grounded',facts:[{aspect:'exterior',basis:'general',statement:'通用水果的自然轮廓'}],unknowns:[]};
   assert.equal(compile(src).readyForReview,true);
@@ -122,4 +126,74 @@ test('搜索服务未响应时离线返回，不下发凭据或重复请求',asy
   const result=await r.search({subject:'测试商品',scene:'food'},owner,exec);
   assert.equal(result.code,'WEB_SEARCH_TIMEOUT');assert.equal(result.offline,true);
   assert.equal(calls,1);assert.equal(result.receiptId,undefined);
+});
+
+test('实际检索无来源时同一轮不重复查询，新一轮允许主动重新检索；取消优先于缓存',async()=>{
+  let calls=0;
+  const r=createProductResearch(()=>({search:async()=>{calls++;return {sources:[]};}}));
+  const args={subject:'民勤金红宝蜜瓜',scene:'agriculture'};
+  assert.equal((await r.search(args,owner,exec,10)).status,'empty');
+  assert.equal((await r.search(args,owner,exec,10)).cached,true);
+  assert.equal(calls,1);
+  const abort=new AbortController();abort.abort();
+  assert.equal((await r.search(args,owner,{...exec,signal:abort.signal},10)).nextAction,'stop_cancelled');
+  await r.search(args,owner,exec,11);assert.equal(calls,2);
+});
+
+test('检索缺失仍可制作具体商品创意草案；必须独立真实确认示意审核和费用才提交',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'film-cognition-fallback-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const {cgiStory,applyCreativeLabFixture}=await import('./fixtures/cgi-story.mjs');
+  const {createVideoService}=await import('../src/businesses/video/service.js');
+  const {planKeyframes}=await import('../src/businesses/keyframe/planner.js');
+  const {imageCostQuestion}=await import('../src/businesses/keyframe/service.js');
+  const {recommendBrief}=await import('../src/businesses/director/brief.js');
+  const {createDirectorIntent}=await import('../src/platform/director-intent.js');
+  const s=cgiStory(),p=s.storyboard.visualBible.subjects[0],d=s.storyboard.visualDesign;
+  delete s.creative.request.productFidelity;s.creative.request.facts=[];
+  p.appearance='按苹果类别设计的整果自然轮廓，仅创意示意';
+  p.basis='creative_design';p.lockedDetails='保持示意整果轮廓，不虚构切面或包装';
+  p.knowledge={identityKind:'specific',status:'illustrative',facts:[{aspect:'identity',basis:'user',statement:p.name,evidence:p.name}],unknowns:['实际品种外观和内部未知']};
+  d.productIdea.feature={aspect:'exterior',basis:'illustrative',statement:p.appearance};
+  d.productIdea.mechanism='以示意整果轮廓引导空间运动';d.productIdea.climaxResult='同一示意整果完整落位';
+  s.storyboard.campaign.evidence[0].observation=p.appearance;
+  applyCreativeLabFixture(s);
+  const brief=recommendBrief(s.creative.request,cfg().route);
+  assert.equal(brief.productCognition.researchPolicy,'optional');assert.equal(brief.blockers.length,0);
+  const unavailable=await createProductResearch(()=>null).search({subject:p.name,scene:'agriculture'},owner,exec);
+  assert.equal(unavailable.status,'unavailable');assert.deepEqual(unavailable.sources,[]);
+  const compiled=compileDirectorSource(s,cfg().route);
+  assert.equal(compiled.spec.quality.readyForReview,true,JSON.stringify(compiled.spec.quality.issues));
+  assert.equal(compiled.spec.quality.productKnowledge.illustrationApprovalRequired,true);
+  assert.match(compiled.spec.plan.segments[0].prompt,/外观仅为创意示意/);
+  assert.equal(compiled.spec.resolution,'480p');assert.equal(compiled.spec.plan.totalDurationMs,10000);
+  const strict=structuredClone(s);strict.creative.request.productFidelity='reference_required';
+  const strictRoute=resolveConfig({apiKey:'mock-knowledge-key',referenceImages:true},{}).route;
+  const strictBrief=recommendBrief(strict.creative.request,strictRoute);
+  assert.equal(strictBrief.productCognition.mode,'reference_required');
+  assert.ok(compileDirectorSource(strict,strictRoute).spec.quality.issues.some(i=>i.code==='PRODUCT_STRICT_ILLUSTRATION_FORBIDDEN'));
+  const intent=createDirectorIntent();intent.capture(exec,strictBrief,1);
+  assert.throws(()=>intent.assertSource(exec,s,strictRoute),/严格实物还原要求降级/);
+  assert.throws(()=>intent.capture(exec,brief,1),/严格实物还原要求降级/);
+  intent.capture(exec,brief,2);intent.assertSource(exec,s,cfg().route);
+  const unknown=structuredClone(s);unknown.storyboard.visualBible.subjects[0].knowledge.status='unresolved';
+  assert.equal(compileDirectorSource(unknown,cfg().route).spec.quality.readyForReview,false);
+  const store=createStore(dir),questions=[],answers=[false,true,false,true];let posts=0;
+  const service=createVideoService({store,configSource:cfg,ask:async(_,q)=>{questions.push(q);return {approved:answers.shift()===true};},
+    clientFactory:()=>({submit:async()=>{posts++;return {taskId:'mock-creative-video'};}})});
+  const saved=await service.prepare({...s,previewDigest:compiled.digest},owner,[],exec);
+  const id=saved.projectId,seg=saved.segments[0].segmentId;
+  const record=await store.read(id,owner),{plan}=planKeyframes(record,{mode:'independent'});
+  assert.equal(plan.illustrationApprovalRequired,true);assert.match(plan.frames[0].prompt,/外观仅为创意示意/);
+  const imageQuestion=imageCostQuestion({plan},plan.frames);
+  assert.equal(imageQuestion.approveLabel,'确认示意并付费出图');assert.match(imageQuestion.question,/具体商品外观未核实/);
+  // A legacy digest-only review cannot authorize the new illustration contract.
+  record.review={digest:record.digest,at:new Date().toISOString()};await store.write(record);
+  await assert.rejects(service.submit(id,seg,owner,exec),/真实用户审核/);
+  assert.equal((await service.review(id,owner,exec)).status,'draft');assert.equal(posts,0);
+  assert.equal(questions[0].approveLabel,'确认创意示意方案');assert.match(questions[0].question,/不承诺实物还原/);
+  assert.equal((await service.review(id,owner,exec)).status,'reviewed');
+  assert.equal((await store.read(id,owner)).review.illustrationAccepted,true);
+  await service.submit(id,seg,owner,exec);assert.equal(posts,0);
+  assert.match(questions[2].question,/已确认的创意示意/);
+  await service.submit(id,seg,owner,exec);assert.equal(posts,1);
 });

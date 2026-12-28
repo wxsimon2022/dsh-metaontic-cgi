@@ -2,7 +2,7 @@
 只针对商业动效中的实际商品；没有商品的地域/服务创意、用户明确实拍、商品介绍、演示和纪实保留对应规则。不要新增风格/卖点问卷或额外模型调用。
 
 ## 先设计创意而不是先选特效
-1. 从已认知的具体商品中选一个最值得被看见的特征（真实形态、表面、材质、内部或使用）。先核对用户事实、已确认参考、实际检索证据；只有明确允许示意时才作外观示意。判断什么能在画面中证明，什么只能作为联想，不把 CGI 当实拍或功效证据。
+1. 从已认知的具体商品中选一个最值得被看见的特征（真实形态、表面、材质、内部或使用）。先核对用户事实、已确认参考、实际检索证据；类别明确但具体外观未核实时可先作明确标记的外观示意，生成前实际确认，严格还原除外。判断什么能在画面中证明，什么只能作为联想，不把 CGI 当实拍或功效证据。
 2. 在内部比较两三种视觉机制，选一种真正与这个特征有关的：放大/改变尺度、运动/受力、真实结构/切面揭示、感官状态、产品与空间关系、已证实使用动作。**替换测试**：若把商品换成另一类而画面、特效与故事几乎不变，就重做。只向用户交付一个最佳方案，不展示内部评分或思考记录。
 3. 开场建立立刻可见的产品或悬念；证据镜头可读；高潮必须让商品自身的状态、特征或真实用途成为有信息增量的视觉事件；最后用能识别的商品和与特征呼应的简洁定格收束。不要将五六秒普通微距与长时间光环循环当作高潮。10–15秒通常 3–4 个功能节拍而不是强制镜数；单一长镜可同时承担多种职能，只要动作阶段真实可见。
 4. 一个主机制贯穿全片；特效由商品特征产生或服务于其揭示，不是无关装饰。高潮尽早留出充分的可读时间，主体与摄影机主运动分工，背景辅助。不要堆水花、光环、粒子、漂浮、爆炸等模板，不强制深色背景、金色、高速环绕或切开商品。纯 CGI 默认不接受只有环境图形聚合的高潮；用户明确要抽象/几何光效或非纯 CGI 时可以采用有产品关联的空间隐喻。
@@ -17,7 +17,7 @@
 ## 结构化制作字段（visualDesign 内部）
 商品商业视觉方案必须填 storyboard.visualDesign.productIdea：
 - subjectId：editorial.focusSubjectIds 中实际出现的核心商品 ID。
-- feature：{aspect, basis, statement}。aspect=exterior/material/interior/usage；basis=known_feature 时 statement 必须与该主体 knowledge.facts 内同 aspect 的 statement 原样一致（不是新广告口号）；basis=illustrative 仅用于 knowledge.status=illustrative 的外观/材质示意，statement 原样复制主体 appearance；具体商品示意仍需已有用户授权。
+- feature：{aspect, basis, statement}。aspect=exterior/material/interior/usage；basis=known_feature 时 statement 必须与该主体 knowledge.facts 内同 aspect 的 statement 原样一致（不是新广告口号）；basis=illustrative 仅用于 knowledge.status=illustrative 的外观/材质示意，statement 原样复制主体 appearance；具体商品示意可先设计，生成前通过实际宿主弹窗确认。
 - proofShotId：实际商品出现、beat.roles 有 evidence 的镜头，先于或等于高潮；若有 campaign，绑定同一非产地证据。
 - mechanism：从该特征推导出的具体特效与商品关系。
 - climaxType：product_motion（实际商品主动作，beat.subjectMotion=subject）；feature_reveal（动态揭示外形/材质）；interior_reveal（仅已知内部事实）；use_reveal（仅已知使用事实）；sensory_reveal（已知可见感官特征）；context_metaphor（仅非默认纯 CGI 或明确抽象目的）。在高潮动作和主效果中真正表现所选机制，背景光效不能冒充商品运动。

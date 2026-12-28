@@ -20,10 +20,11 @@ export function imageCostQuestion(board,frames,master=null){
   return {id:'cgi_keyframe_cost',header:'确认关键帧费用',
     question:['《'+labelTitle(board.plan.title)+'》',frames.length+' 张 · '+board.plan.ratio+' · 1K · Seedream 5.5',
       frames.map(f=>f.label).join('、')+(revision?' · 重绘第 '+revision.number+' 版':''),count?'将发送 '+count+' 张已确认参考图至 MetaOntic AI（可能在不同请求复用）。':'无真实用户图片参考，按分镜文字设计 AI 示意。',
+      ...(board.plan.illustrationApprovalRequired?['具体商品外观未核实，本批仅创意示意，不承诺实物还原。']:[]),
       ...(master?['另发送已确认 AI 主视觉母版 v'+master.version+'（'+master.boardId.slice(0,6)+'），仅作统一美术参考；实物原图优先。']:[]),
       ...(revision?.parentImage?['另发送上一版 AI 关键帧，仅作构图与连续性参考。']:[]),
       '每张独立计费，暂无可靠报价。本次不生成视频。'].join('\n'),
-    approveLabel:'付费生成图片',rejectLabel:'暂不生成'};
+    approveLabel:board.plan.illustrationApprovalRequired?'确认示意并付费出图':'付费生成图片',rejectLabel:'暂不生成'};
 }
 export function viewBoard(board,{includePrompts=false}={}){
   const {plan}=board;

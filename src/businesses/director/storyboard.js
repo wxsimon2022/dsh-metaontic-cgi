@@ -13,7 +13,7 @@ import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,normalizeReferenceLocator,publicReferenceLocator} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v14';
+export const COMPILER_VERSION='seedance-storyboard-v15';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
 const object=(v,keys,label)=>{
@@ -387,6 +387,7 @@ function compileSegment(group,storyboard,brief,treatment){
   for(const s of usedSubjects){
     const k=s.knowledge;
     if(k){
+      if(k.status==='illustrative')lines.push('商品「'+s.name+'」外观仅为创意示意；保持类别与跨镜视觉一致，不宣称具体实物还原。');
       const facts=k.facts.filter(f=>!modernCgi||f.basis!=='user'||!brief.request.facts.includes(f.statement)||f.statement!==s.appearance);
       if(facts.length)lines.push('商品「'+s.name+'」已声明认知信息（仅用实际可见特征）：'+facts.map(f=>f.statement).join('；')+'。');
       if(k.unknowns.length)lines.push('尚未确认：'+k.unknowns.join('；')+'。不得猜测或作为真实商品事实展示。');
