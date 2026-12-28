@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {nextVersion,validateRelease,planReleaseVersion,validatePreflight,validateRegistryMetadata,checkRegistry,validatePack,verifyPublished,validatePublishRuntime,validateDistTagRuntime,planLatest,readLatestPlan,waitForRegistry} from '../scripts/npm-release.mjs';
+import {nextVersion,validateRelease,releaseFromTag,prepareRelease,validatePrepareContext,validateTagHistory,planReleaseVersion,validatePreflight,validateRegistryMetadata,checkRegistry,validatePack,verifyPublished,validatePublishRuntime,validateDistTagRuntime,planLatest,readLatestPlan,waitForRegistry} from '../scripts/npm-release.mjs';
 const pkg=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
 const lock=JSON.parse(await readFile(new URL('../package-lock.json',import.meta.url),'utf8'));
 const release=validateRelease('v'+pkg.version,pkg,lock);
@@ -32,7 +32,7 @@ test('registry 查询失败关闭，找不到既有包就停止，允许未发�
  await assert.rejects(checkRegistry(release,{fetchImpl:async()=>({ok:true,json:async()=>({})})}),/异常/);
 });
 test('检查实际打包清单与发布后的完整性',async()=>{
- const paths=['package.json','dist/index.js','dist/client.js','dist/settings/schema.js','dist/prompts/system-prompt.md','dist/presets/cgi-director.js','cordis.patch.yml','icon.svg','presets/icons/cgi-director.svg','locale/zh.json','README.md','plugin-detail.md','docs/RELEASE.md','THIRD_PARTY_NOTICES.md'];
+ const paths=['package.json','dist/index.js','dist/client.js','dist/build-info.json','dist/settings/schema.js','dist/prompts/system-prompt.md','dist/presets/cgi-director.js','cordis.patch.yml','icon.svg','presets/icons/cgi-director.svg','locale/zh.json','README.md','plugin-detail.md','docs/RELEASE.md','THIRD_PARTY_NOTICES.md'];
  const item={name:release.name,version:release.version,filename:release.tarball,integrity:'sha512-AAAA',files:paths.map(path=>({path}))};
  assert.equal(validatePack(release,[item]).files,paths.length);
  assert.throws(()=>validatePack(release,[{...item,files:item.files.slice(1)}]),/缺少/);
@@ -140,17 +140,58 @@ test('发版收尾独立于 publish、只允许已验证版本的 latest 修复�
 });
 
 
-test('发版前按真实 Git 标签及 npm 正式版本避开历史失败标签，准备版不重复进位',()=>{
+test('发版前仅按真实 Git 标签及 npm 正式版本避开历史失败标签',()=>{
  const p={...pkg,version:'0.0.8'},l={...lock,version:'0.0.8',packages:{...lock.packages,'':{...lock.packages[''],version:'0.0.8'}}};
  const npm={name:pkg.name,versions:{'0.0.8':{}}},snapshot={branch:'master',head:'current',remoteHead:'current',clean:true};
  assert.equal(planReleaseVersion(p,l,['v0.0.8','v0.0.9'],npm),'0.0.10');
  assert.equal(planReleaseVersion(p,l,['v0.9.99'],npm),'1.0.0');
  assert.equal(planReleaseVersion(p,l,['v0.0.7'],{...npm,versions:{'0.0.6':{}}}),'0.0.8');
- assert.throws(()=>validatePreflight('v0.0.9',p,l,['v0.0.9'],npm,snapshot),/tag=0.0.9.*package="0.0.8"/);
+ const future=prepareRelease('v2.0.0',p,l);assert.equal(planReleaseVersion(future.pkg,future.lock,['v0.0.7'],{...npm,versions:{'0.0.6':{}}}),'0.0.8');
+ assert.throws(()=>validatePreflight('v0.0.9',p,l,['v0.0.9'],npm,snapshot),/下一可用版本：0.0.10/);
  assert.throws(()=>validatePreflight('v0.0.8',p,l,['v0.0.9'],npm,snapshot),/下一可用版本：0.0.10/);
  const p2={...p,version:'0.0.10'},l2={...l,version:'0.0.10',packages:{...l.packages,'':{...l.packages[''],version:'0.0.10'}}};
+ assert.equal(validatePreflight('v0.0.10',p,l,['v0.0.9'],npm,snapshot).version,'0.0.10');
  assert.equal(validatePreflight('v0.0.10',p2,l2,['v0.0.9'],npm,snapshot).version,'0.0.10');
  for(const changed of [{clean:false},{remoteHead:'newer'},{branch:'other'}])assert.throws(()=>validatePreflight('v0.0.10',p2,l2,['v0.0.9'],npm,{...snapshot,...changed}),/干净工作树/);
  assert.throws(()=>planReleaseVersion(p,l,[],{name:pkg.name,versions:{}}),/停止预检/);
  assert.throws(()=>validatePreflight('v0.0.10',p2,l2,['v0.0.10'],npm,snapshot),/下一可用版本：0.0.11/);
+});
+
+test('v0.1.21/v0.1.22 失败回归：旧开发版本不阻断新标签，打包时仅改三个版本字段',()=>{
+ const source=prepareRelease('v0.1.20',pkg,lock);
+ for(const tag of ['v0.1.21','v0.1.22','v0.1.23']){
+   const prepared=prepareRelease(tag,source.pkg,source.lock);
+   assert.equal(releaseFromTag(tag,source.pkg,source.lock).version,tag.slice(1));
+   assert.equal(validateRelease(tag,prepared.pkg,prepared.lock).version,tag.slice(1));
+   assert.deepEqual({...prepared.pkg,version:source.pkg.version},source.pkg);
+   assert.deepEqual({...prepared.lock,version:source.lock.version,packages:{...prepared.lock.packages,'':{...prepared.lock.packages[''],version:source.lock.packages[''].version}}},source.lock);
+   assert.equal(source.pkg.version,'0.1.20');
+   assert.equal(source.lock.packages[''].version,'0.1.20');
+ }
+ const metadata={name:pkg.name,versions:{'0.1.20':{}}};
+ const snapshot={branch:'master',head:'same',remoteHead:'same',clean:true};
+ assert.equal(planReleaseVersion(source.pkg,source.lock,['v0.1.21','v0.1.22'],metadata),'0.1.23');
+ assert.equal(validatePreflight('v0.1.23',source.pkg,source.lock,['v0.1.21','v0.1.22'],metadata,snapshot).version,'0.1.23');
+ assert.throws(()=>validatePreflight('v0.1.22',source.pkg,source.lock,['v0.1.21','v0.1.22'],metadata,snapshot),/0.1.23/);
+ assert.throws(()=>prepareRelease('v0.1.23',{...source.pkg,name:'wrong'},source.lock),/固定标识/);
+ assert.throws(()=>prepareRelease('v0.1.23',source.pkg,{...source.lock,version:'1.0.0'}),/锁文件/);
+ for(const tag of ['v0.1.100','v0.10.1','v0.1.23-rc.1','0.1.23'])assert.throws(()=>prepareRelease(tag,source.pkg,source.lock));
+});
+test('仅正式 GitHub tag 事件允许修改 CI 打包版本；已存在更高标签时拒绝回退',()=>{
+ const tag='v0.1.23',env={GITHUB_ACTIONS:'true',GITHUB_EVENT_NAME:'push',GITHUB_REF_TYPE:'tag',GITHUB_REF_NAME:tag,GITHUB_REF:'refs/tags/'+tag,GITHUB_REPOSITORY:'wxsimon2022/dsh-metaontic-cgi'};
+ assert.doesNotThrow(()=>validatePrepareContext(tag,env));
+ for(const patch of [{GITHUB_ACTIONS:'false'},{GITHUB_EVENT_NAME:'workflow_dispatch'},{GITHUB_REF_TYPE:'branch'},{GITHUB_REF_NAME:'v0.1.22'},{GITHUB_REPOSITORY:'other/repo'},{GITHUB_REF:'refs/heads/master'}])assert.throws(()=>validatePrepareContext(tag,{...env,...patch}),/只允许/);
+ assert.doesNotThrow(()=>validateTagHistory(tag,['v0.1.21','v0.1.22',tag]));
+ assert.throws(()=>validateTagHistory(tag,['v0.1.22']),/无法核实/);
+ assert.throws(()=>validateTagHistory(tag,[tag,'v0.1.24']),/禁止回退/);
+});
+test('verify 必须先按 tag 同步再安装构建；后续只校验并发布同一产物，不更新源码',async()=>{
+ const workflow=await readFile(new URL('../.github/workflows/npm-publish.yml',import.meta.url),'utf8');
+ const [verify,rest]=workflow.split('\n  publish:');
+ assert.ok(verify.indexOf('npm-release.mjs registry')<verify.indexOf('npm-release.mjs prepare'));
+ assert.ok(verify.indexOf('npm-release.mjs prepare')<verify.indexOf('npm-release.mjs validate'));
+ assert.ok(verify.indexOf('npm-release.mjs validate')<verify.indexOf('npm ci'));
+ assert.ok(verify.indexOf('npm ci')<verify.indexOf('npm run check'));
+ assert.doesNotMatch(rest,/npm-release\.mjs prepare/);
+ assert.doesNotMatch(workflow,/git (?:push|tag|commit)\b|contents: write|npm version/);
 });

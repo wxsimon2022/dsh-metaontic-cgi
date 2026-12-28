@@ -49,7 +49,7 @@ Workflow filename 只填文件名，不能填写 `.github/workflows/npm-publish.
 | --- | --- |
 | OIDC 失败、E404 / E403 | 确认既有包、维护权限、有效的可信发布绑定、四个 GitHub 字段及 npm publish 权限；修复后才继续，不切换认证方式 |
 | GitHub environment 等待批准 | 核对受保护的标签规则与审批配置 |
-| 版本不一致或已经存在 | 按 RELEASE.md 检查版本、锁文件、标签与 npm 记录；不覆盖，不强推旧标签 |
+| 版本不一致或已经存在 | 新流程只在 CI 按 Tag 同步打包版本；源码与锁文件自身不一致或已存在版本仍拒绝。按 RELEASE.md 核对标签与 npm 记录，不覆盖，不强推旧标签 |
 | npm 正在 Validating | 上传已接收，等待审核，不重新发布 |
 | finalize 超时或失败 | 按 RELEASE.md 核对 npm 和 Actions；仅重跑失败的 finalize |
 | 版本已 Published 但 latest 指向旧版本 | 核对 Trusted Publisher 的 Allow npm dist-tag 权限和收尾 CLI；只重试 finalize |
