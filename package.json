@@ -1,6 +1,6 @@
 {
   "name": "dsh-metaontic-cgi",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "description": "MetaOntic CGI：面向 DSH 的 CGI 广告导演，商业美术、动态特效、专业分镜与 Seedance 品牌短片创作。",
   "license": "UNLICENSED",
   "type": "module",
