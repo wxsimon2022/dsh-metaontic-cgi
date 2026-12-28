@@ -61,11 +61,11 @@ export function makeTools(ctx,config={},dependencies={}) {
         return presentPlan({...preview,configured:resolved.configured===true,canPrepare:resolved.configured===true&&preview.quality.readyForReview},includePrompts);
       }catch(error){return storyboardLayoutFailure(error,{configured:resolved.configured===true});}
     };
-    return source.storyboard?.references?.some?.(r=>r?.attachmentId)?materials.lookup(exec).then(compile):compile();
+    return source.storyboard?.references?.some?.(r=>r?.attachmentId)?materials.lookup(exec,source.storyboard.references.map(r=>r.attachmentId).filter(Boolean)).then(compile):compile();
   }
   return [
     ...referenceVideoTools(referenceAnalysis,guard,ctx),
-    {name:'cgi_materials',description:'只读列出当前 DSH 会话真实用户上传的图片附件 ID、格式与尺寸；仅返回元数据，不返回路径或图片字节。不自动选图、不上传、不计费。用户提供照片或要求严格实物还原时优先调用；其他商品必须重新确认素材归属。',parameters:object({},[]),execute(args,exec){guard(exec,ctx);return materials.list(exec);}},
+    {name:'cgi_materials',description:'只读列出当前 DSH 会话真实用户上传的图片或商品素材包内原图 ID、格式、尺寸与用户选择的用途；仅返回元数据，不返回路径或图片字节。不自动选图、不上传、不计费。素材包不是对话模型视觉输入，须匹配本条消息实际文件名称并按 referenceScope 绑定，不能冒充已看图。用户提供照片或要求严格实物还原时优先调用；其他商品必须重新确认素材归属。',parameters:object({},[]),execute(args,exec){guard(exec,ctx);return materials.list(exec);}},
     {name:'cgi_product_assets',description:'同会话商品资料库：完成当前商品导演简报后，仅对用户要求复用历史商品资料调用。list 只列出相同商品及产地的已审核项目候选；reuse 传真实 projectId，宿主弹窗确认同一实际商品并复验当前可读实物附件，返回已授权的原始用户事实和真实图片参考。不得自动复用其他商品或把 AI 图当实物。无付费/生成/复用旧审批。',
       parameters:object({action:{type:'string',enum:['list','reuse']},projectId:str},['action']),timeoutMs:300000,
       async execute(a,e){guard(e,ctx);const request=await intent.assetRequest(e),owner=sessionOwner(e);

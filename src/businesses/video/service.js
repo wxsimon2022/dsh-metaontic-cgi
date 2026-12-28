@@ -51,7 +51,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     const config=getConfig();assertConfig(config,p);return config;
   }
   const lookupFor=(owner,frozen=[],attachmentLookup=()=>null,frozenProfile=null)=>({attachmentLookup,referenceLookup:id=>frozenProfile?.profileId===id?frozenProfile:referenceLookup(owner,id),researchLookup:(id,subject)=>frozen.find(r=>r.receiptId===id&&r.subject===subject)??researchLookup(owner,id,subject)});
-  const materialLookup=async(references,exec)=>Array.isArray(references)&&references.some(r=>r?.attachmentId)?await materials?.lookup(exec):undefined;
+  const materialLookup=async(references,exec)=>Array.isArray(references)&&references.some(r=>r?.attachmentId)?await materials?.lookup(exec,references.map(r=>r?.attachmentId).filter(Boolean)):undefined;
   async function prepare(input,owner,frozen=[],exec,frozenProfile=null){
     const cfg=getConfig();assertConfig(cfg);
     let spec,fingerprint;

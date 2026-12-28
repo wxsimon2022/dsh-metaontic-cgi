@@ -1,7 +1,7 @@
 import {createAssetRepository} from '../assets/database.js';
 import {emptyProduct,appendPhotos,readPhoto,validateProduct,searchProducts,SCOPES,FIELDS} from '../assets/model.js';
 import {exportAssets,importAssets} from '../assets/backup.js';
-import {ASSET_SLOT,currentCgiSession,supportsDrafts,attachProduct} from '../platform/composer-assets.js';
+import {ASSET_SLOT,currentCgiSession,supportsDrafts,attachProduct,modelImageCapability} from '../platform/composer-assets.js';
 import {assetStyles} from './asset-styles.js';
 
 const ACCEPT='image/png,image/jpeg,image/webp';
@@ -13,10 +13,12 @@ export function createAssetSeat(React,scope,repo=createAssetRepository()){
   function Workspace({props,close,buttonRef}){
     const [products,setProducts]=React.useState([]),[query,setQuery]=React.useState(''),[record,setRecord]=React.useState(null),[mode,setMode]=React.useState('browse'),[chosen,setChosen]=React.useState([]),[busy,setBusy]=React.useState(false),[status,setStatus]=React.useState(''),[ready,setReady]=React.useState(false),[confirmDelete,setConfirmDelete]=React.useState(false);
     const dialogRef=React.useRef(null),active=React.useRef(true),locked=React.useRef(false);
+    const [transferMode,setTransferMode]=React.useState('auto'),[capability,setCapability]=React.useState('unknown');
+    const readCapability=()=>{try{return modelImageCapability((scope.get?.('modelDirectories')??scope.modelDirectories)?.directoryFor?.(props.sessionId));}catch{return 'unknown';}};
     const actions=props.inputActions;
     const compatible=supportsDrafts(scope.conversation,actions);
     const refresh=async()=>{const rows=await repo.list();if(active.current){setProducts(rows);setReady(true);}return rows;};
-    React.useEffect(()=>{active.current=true;const dialog=dialogRef.current;dialog.showModal();refresh().catch(e=>{if(active.current)setStatus(e.message);});return()=>{active.current=false;if(dialog.open)dialog.close();buttonRef.current?.focus();};},[]);
+    React.useEffect(()=>{active.current=true;const dialog=dialogRef.current;dialog.showModal();setCapability(readCapability());refresh().catch(e=>{if(active.current)setStatus(e.message);});return()=>{active.current=false;if(dialog.open)dialog.close();buttonRef.current?.focus();};},[]);
     function reset(r,next){setRecord(r);setMode(next);setChosen(r?.images.map(i=>i.id)??[]);setStatus('');setConfirmDelete(false);}
     async function operation(fn){if(locked.current)return;locked.current=true;setBusy(true);setStatus('');try{await fn();}catch(e){if(active.current)setStatus(e?.message??'操作失败');}finally{locked.current=false;if(active.current)setBusy(false);}}
     const button=(text,fn,disabled=false,kind='')=>h('button',{type:'button',className:'mcga-button '+kind,disabled:busy||disabled,onClick:fn},text);
@@ -26,7 +28,7 @@ export function createAssetSeat(React,scope,repo=createAssetRepository()){
     const addFiles=files=>operation(async()=>{if(files.length>9)throw Error('一次最多选择9张图片');const base=record??emptyProduct();const photos=[];for(const file of files)photos.push(await readPhoto(file));const p=appendPhotos(base,photos);if(!active.current)return;setRecord(p);setChosen(p.images.map(i=>i.id));if(!record)setMode('temporary');});
     const save=()=>operation(async()=>{const saved=await repo.save(validateProduct(record));await refresh();if(active.current){reset(saved,'browse');setStatus('已保存到本地资产库');}});
     const remove=()=>operation(async()=>{await repo.remove(record.id,record.revision);await refresh();if(active.current){reset(null,'browse');setStatus('已删除商品');}});
-    const join=()=>operation(async()=>{await attachProduct({sessions:scope.sessions,conversation:scope.conversation,sessionId:props.sessionId,actions,product:record,ids:chosen,isActive:()=>active.current});if(active.current)close();});
+    const join=()=>operation(async()=>{await attachProduct({sessions:scope.sessions,conversation:scope.conversation,sessionId:props.sessionId,actions,product:record,ids:chosen,mode:transferMode,getCapability:readCapability,isActive:()=>active.current});if(active.current)close();});
     const exportBackup=()=>operation(async()=>{const blob=await exportAssets(await repo.list());if(active.current){download(blob);setStatus('已导出本地备份');}});
     const importBackup=file=>operation(async()=>{const incoming=await importAssets(file);if(!active.current)return;const result=await repo.import(incoming);await refresh();if(active.current)setStatus('导入 '+result.added+' 件，跳过 '+result.skipped+' 件相同 ID 商品（不覆盖）');});
     const inputFile=(label,handler,accept=ACCEPT,multiple=true,disabled=false)=>h('label',{className:'mcga-button mcga-file'+(busy||disabled?' mcga-disabled':'')},label,h('input',{type:'file',accept,multiple,disabled:busy||disabled,onChange:e=>{const files=Array.from(e.target.files??[]);e.target.value='';if(files.length)handler(files);}}));
@@ -52,7 +54,7 @@ export function createAssetSeat(React,scope,repo=createAssetRepository()){
               h('div',{className:'mcga-photo-info'},editable?h('select',{value:i.scope,disabled:busy,'aria-label':'图片用途 '+i.name,onChange:e=>setRecord(p=>({...p,images:p.images.map(x=>x.id===i.id?{...x,scope:e.target.value}:x)}))},...Object.entries(SCOPES).map(([k,v])=>h('option',{key:k,value:k},v))):h('small',null,SCOPES[i.scope]),editable?h('div',{className:'mcga-photo-actions'},button('设主图',()=>edit('mainImageId',i.id),i.id===main?.id,'mcga-quiet'),button('移除',()=>removePhoto(i.id),false,'mcga-quiet')):null))),
               !record.images.length?h('p',{className:'mcga-muted'},'推荐添加清晰整品、表面细节、切面或包装图片。'):null),
             mode==='edit'?h('div',{className:'mcga-edit-actions'},button('保存商品',save,!ready,'mcga-primary'),button('取消',()=>reset(products.find(p=>p.id===record.id)??null,'browse')),record.revision>0?button(confirmDelete?'确认删除':'删除商品',()=>confirmDelete?remove():setConfirmDelete(true),false,'mcga-danger'):null):null):h('div',{className:'mcga-empty'},h('strong',null,'选择已有商品或上传实物图片'),h('p',null,'将真实外观、切面及读音交给 CGI 导演，减少商品走样。')))),
-        h('footer',{className:'mcga-footer'},h('div',null,h('small',{role:'status',className:'mcga-status'},status||(!compatible?'当前宿主不支持原生素材注入，请手动在对话上传图片。':'加入对话时图片交由 DSH 原生附件处理；不会自动发送。')),h('small',{className:'mcga-muted'},'资产仅保存在当前客户端；清理浏览器数据前请备份。')),
+        h('footer',{className:'mcga-footer'},h('div',null,h('label',{className:'mcga-transfer'},'素材传递方式',h('select',{value:transferMode,disabled:busy,'aria-label':'素材传递方式',onChange:e=>{setTransferMode(e.target.value);setCapability(readCapability());}},h('option',{value:'auto'},'自动（能力未知时走素材直传）'),h('option',{value:'pack'},'素材直传（文字模型也可用）'),h('option',{value:'vision',disabled:capability==='unsupported'},'视觉分析（需支持图片的模型）'))),h('small',{role:'status',className:'mcga-status'},status||(!compatible?'当前宿主不支持原生素材注入。':(transferMode==='vision'||transferMode==='auto'&&capability==='supported')?'图片将交给 DSH 对话模型；请确保支持图片输入，不会自动发送。':'直传通过普通素材包保留原图，不要求对话模型看图；不会自动发送。')),h('small',{className:'mcga-muted'},'对话模型图片能力：'+({supported:'已确认支持',unsupported:'不支持',unknown:'宿主未公开，自动使用素材直传'})[capability]+'。清理浏览器数据前请备份本地库。')),
           button('加入对话'+(chosen.length?' ('+chosen.length+')':''),join,!compatible||!record||!chosen.length||mode==='edit','mcga-primary'))));
   }
   function SeatBody(props){const [open,setOpen]=React.useState(false),buttonRef=React.useRef(null);const phase=props.useInput(s=>s?.phase);return h(React.Fragment,null,h('style',null,assetStyles),h('button',{ref:buttonRef,type:'button',className:'mcga-seat',disabled:phase!=='plain',onClick:()=>setOpen(true),title:'选择或上传真实商品图片'},h('svg',{width:16,height:16,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round'},h('rect',{x:3,y:3,width:18,height:18,rx:3}),h('circle',{cx:8.5,cy:8.5,r:1.5}),h('path',{d:'m3 17 5-5 4 4 3-3 6 6'})),'商品素材'),open?h(Workspace,{props,buttonRef,close:()=>setOpen(false)}):null);}
