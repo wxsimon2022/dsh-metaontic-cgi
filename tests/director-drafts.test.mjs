@@ -102,3 +102,140 @@ test('超过 17814 字符的导演源无损分块暂存，单次调用保持有�
  assert.deepEqual(staged.storyboard.visualBible,source.storyboard.visualBible);
  assert.deepEqual(staged.storyboard.visualDesign,source.storyboard.visualDesign);
 });
+
+// Serialize each real argument before execution to exercise the model/tool
+// boundary; no live DSH or paid provider is involved.
+function microStage(send,id,source){
+ const {storyboard:s}=source,packets=[];
+ function packet(section,entryId,fields){
+   const args={draftId:id,section,...(entryId?{entryId}:{}),fields},raw=JSON.stringify(args);
+   assert.ok(raw.length<=900);assert.ok(Buffer.byteLength(raw,'utf8')<=1800);
+   packets.push(raw);return send(JSON.parse(raw));
+ }
+ function module(section,value,entryId,identity){
+   const ops=[];
+   function walk(v,path){
+     if(typeof v==='string'){
+       const chars=[...v];
+       if(chars.length<=240)ops.push({path,text:v});
+       else for(let i=0;i<chars.length;i+=220)ops.push({path,text:chars.slice(i,i+220).join(''),chunk:i/220,more:i+220<chars.length});
+     }else if(Number.isSafeInteger(v))ops.push({path,number:v});
+     else if(typeof v==='boolean')ops.push({path,flag:v});
+     else if(Array.isArray(v)){
+       if(!v.length)ops.push({path,empty:true});
+       else if(v.every(x=>typeof x==='string'&&[...x].length<=240)&&v.length<=12&&Buffer.byteLength(JSON.stringify(v),'utf8')<650)ops.push({path,texts:v});
+       else v.forEach((item,i)=>walk(item,path?path+'.'+i:String(i)));
+     }else for(const [k,val] of Object.entries(v))if(path||k!==identity)walk(val,path?path+'.'+k:k);
+   }
+   walk(value,'');
+   let batch=[];
+   const fits=fields=>{const raw=JSON.stringify({draftId:id,section,...(entryId?{entryId}:{}),fields});return fields.length<=5&&raw.length<=900&&Buffer.byteLength(raw,'utf8')<=1800;};
+   for(const op of ops){if(!fits([...batch,op])){packet(section,entryId,batch);batch=[];}batch.push(op);}
+   if(batch.length)packet(section,entryId,batch);
+ }
+ module('treatment',source.creative.treatment);
+ module('style',s.visualBible.style);
+ for(const v of s.visualBible.subjects)module('subject',v,v.id,'id');
+ for(const v of s.visualBible.locations)module('location',v,v.id,'id');
+ for(const v of [...s.shots].reverse())module('shot',v,v.id,'id');
+ for(const v of s.references??[])module('reference',v,v.id,'id');
+ for(const v of s.groups??[])module('group',v,v.id,'id');
+ if(s.editorial)module('editorial',s.editorial);
+ if(s.campaign)module('campaign',s.campaign);
+ if(s.visualDesign){
+   const {effects,motionDesign,...header}=s.visualDesign;
+   module('visualDesign',header);
+   for(const v of effects)module('effect',v,v.shotId,'shotId');
+   if(motionDesign){
+     module('motionArt',motionDesign.art);
+     for(const v of [...motionDesign.events].reverse())module('motionEvent',v,v.shotId,'shotId');
+     for(const k of ['typographyPlan','referenceTransfer'])if(motionDesign[k])module(k,motionDesign[k]);
+   }
+ }
+ return packets;
+}
+
+test('新短字段路径：简报复用、完整商业分镜和冻结提示词无损、准备摘要仍有效',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'cgi-micro-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const source=applyMotionFixture(cgiStory()),store=createStore(root);
+ const drafts=createDirectorDrafts();
+ const tools=new Map(makeTools({}, {},{drafts,store,configSource:cfg,clientFactory:()=>{throw Error('不得付费');}}).map(x=>[x.name,x]));
+ const use=(name,args,e=exec)=>tools.get(name).execute(args,e);
+ assert.throws(()=>use('cgi_director_draft_open',{title:source.title}),/先调用 cgi_director_brief/);
+ await use('cgi_director_brief',{...source.creative.request,ratio:undefined});
+ assert.throws(()=>use('cgi_director_draft_open',{title:source.title}),/规格阻塞/);
+ const brief=await use('cgi_director_brief',source.creative.request);
+ const {draftId}=use('cgi_director_draft_open',{title:source.title});
+ assert.deepEqual(drafts.read(draftId,sessionOwner(exec)).creative.request,brief.request);
+ const packets=microStage(a=>use('cgi_director_draft_patch',a),draftId,source);
+ assert.ok(packets.length>15);
+ assert.ok(packets.every(p=>p.length<1465));
+ const originalAction=source.storyboard.shots[0].action;
+ const firstAction={path:'action',text:originalAction.slice(0,8),chunk:0,more:true};
+ use('cgi_director_draft_patch',{draftId,section:'shot',entryId:'s1',fields:[firstAction]});
+ assert.throws(()=>use('cgi_director_compile_draft',{draftId}),/未完成文本片段/);
+ await assert.rejects(use('cgi_video_prepare_draft',{draftId,previewDigest:'0'.repeat(64)}),/未完成文本片段/);
+ use('cgi_director_draft_patch',{draftId,section:'shot',entryId:'s1',fields:[{path:'action',text:originalAction.slice(8),chunk:1}]});
+ const direct=await use('cgi_director_compile',{...source,includePrompts:true});
+ const preview=await use('cgi_director_compile_draft',{draftId,includePrompts:true});
+ assert.equal(preview.quality.readyForReview,true);
+ assert.equal(preview.previewDigest,direct.previewDigest);
+ assert.deepEqual(preview.segments,direct.segments);
+ const saved=await use('cgi_video_prepare_draft',{draftId,previewDigest:preview.previewDigest});
+ assert.equal(saved.status,'draft');assert.equal(saved.ratio,'16:9');assert.equal(saved.resolution,'480p');
+ use('cgi_director_draft_patch',{draftId,section:'shot',entryId:'s1',fields:[{path:'camera.path',text:'沿镜头中轴缓慢移动，逐步显露真实外形'}]});
+ await assert.rejects(use('cgi_video_prepare_draft',{draftId,previewDigest:preview.previewDigest}),/已变化/);
+ assert.throws(()=>use('cgi_director_draft_patch',{draftId,section:'shot',entryId:'s1',fields:[{path:'action',text:'其他会话'}]},context('other')),/当前会话找不到/);
+});
+
+test('复现超出1465字符的完整镜头：中文、引号、换行、过万字源均无损短字段传输',()=>{
+ const d=createDirectorDrafts(),owner='micro-long',source=applyMotionFixture(cgiStory());
+ const base=source.storyboard.shots[0];
+ source.storyboard.shots=Array.from({length:16},(_,i)=>({...structuredClone(base),id:'transport-'+i,startMs:i*1000,endMs:(i+1)*1000,action:'第'+i+'镜：'+('车厘子带梗完整入画；朱漆弧盘与自然倒影，“保持轮廓”。\n'.repeat(30))+'🍒'}));
+ source.storyboard.visualDesign.motionDesign.events=source.storyboard.shots.map(shot=>({...structuredClone(source.storyboard.visualDesign.motionDesign.events[0]),shotId:shot.id,midState:shot.action}));
+ source.storyboard.visualDesign.motionDesign.typographyPlan=[{shotId:'transport-0',copy:'原创商品排版',hierarchy:'product',placement:'留白',motion:'淡入'}];
+ source.storyboard.visualDesign.motionDesign.referenceTransfer={profileId:'test',adaptations:[{techniqueId:'t0',shotIds:['transport-0'],originalDesign:'独立原创运动'}]};
+ source.storyboard.references=[{id:'ref1',kind:'image',role:'reference_image',attachmentId:'synthetic-ref',source:'user_provided',scope:'product_exterior'}];
+ source.storyboard.groups=[{id:'group-a',shotIds:source.storyboard.shots.map(s=>s.id),referenceIds:[],reason:'长度压力测试'}];
+ const old=JSON.stringify({action:'write',draftId:'local',part:{shot:source.storyboard.shots[0]}});
+ assert.ok(old.length>1465);assert.throws(()=>JSON.parse(old.slice(0,1465)),SyntaxError);
+ assert.ok(JSON.stringify(source).length>17814);
+ const {draftId}=d.open({title:source.title},source.creative.request,owner);
+ const packets=microStage(a=>d.patch(a,owner),draftId,source);
+ const stored=d.read(draftId,owner);
+ assert.deepEqual(stored,source);
+ assert.ok(packets.length>40);
+ assert.ok(Math.max(...packets.map(p=>p.length))<=900);
+ assert.ok(Math.max(...packets.map(p=>Buffer.byteLength(p,'utf8')))<=1800);
+});
+
+test('短字段写入原子性、过长拦截、幂等续段、未完禁止读取、路径白名单及隔离',()=>{
+ let now=0;const d=createDirectorDrafts({now:()=>now}),owner='micro',source=cgiStory();
+ const {draftId}=d.open({title:source.title},source.creative.request,owner);
+ const write=(fields,section='shot',entryId='s01')=>d.patch({draftId,section,...(entryId?{entryId}:{}),fields},owner);
+ const status=()=>d.execute({action:'status',draftId},owner);
+ const head={path:'action',text:'车厘子完整入画',chunk:0,more:true};
+ write([head]);write([head]);
+ assert.deepEqual(status().unfinished,[{section:'shot',entryId:'s01',path:'action',nextChunk:1}]);
+ assert.throws(()=>d.read(draftId,owner),/未完成文本片段/);
+ assert.throws(()=>write([{...head,text:'错误的重试'}]),/重试内容不一致/);
+ assert.throws(()=>write([{path:'action',text:'误跳过',chunk:2}]),/分段顺序/);
+ const tail={path:'action',text:'轻弹后开始滚动',chunk:1};
+ // Bad second field rolls back the valid first field.
+ assert.throws(()=>write([tail,{path:'camera.invalid',text:'错误'}]),/不属于导演规范/);
+ assert.equal(status().unfinishedCount,1);
+ write([tail]);write([tail]);write([head]); // duplicate already-completed chunks are no-ops
+ assert.equal(status().unfinishedCount,0);
+ assert.equal(d.read(draftId,owner).storyboard.shots[0].action,head.text+tail.text);
+ write([{path:'camera.path',text:'横移跟拍'},{path:'startMs',number:0}]);
+ for(const op of [{path:'__proto__.oops',text:'bad'},{path:'camera.constructor',text:'bad'},{path:'id',text:'新版ID'},{path:'camera.size',text:'unknown'},{path:'dialogue.3.line',text:'bad'},{path:'startMs',text:'0'},{path:'action',text:'x'.repeat(241)}])
+   assert.throws(()=>write([op]));
+ assert.throws(()=>write([{path:'action',text:'字'.repeat(240)},{path:'purpose',text:'字'.repeat(240)},{path:'entryState',text:'字'.repeat(240)}]),/参数超限/);
+ assert.equal({}.oops,undefined);
+ const shot=d.read(draftId,owner).storyboard.shots[0];
+ assert.equal(shot.startMs,0);assert.equal(shot.camera.path,'横移跟拍');
+ assert.equal(shot.action,head.text+tail.text);
+ write([{path:'action',text:'重写'}]);write([head]);write([tail]);assert.equal(d.read(draftId,owner).storyboard.shots[0].action,head.text+tail.text);
+ assert.throws(()=>d.patch({draftId,section:'shot',entryId:'s01',fields:[{path:'action',text:'跨会话'}]},'other'),/当前会话找不到/);
+ now=60*60*1000;assert.throws(()=>status(),/过期/);
+});

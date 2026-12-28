@@ -38,5 +38,10 @@ export function createDirectorIntent(){
     if(!active||active.turn===null||active.turn!==await currentTurn(exec))return;
     compare(active,project.creative?.request,{durationSeconds:project.totalDurationMs/1000,ratio:project.ratio,resolution:project.resolution,generateAudio:project.generateAudio});
   }
-  return {capture,assertSource,assertProject,clear:()=>entries.clear()};
+  function draftRequest(exec){
+    const active=entries.get(sessionOwner(exec));
+    if(!active||active.blocked)throw Error('请先调用 cgi_director_brief 并解决规格阻塞项，再建立当前草稿');
+    return structuredClone(active.request);
+  }
+  return {capture,assertSource,assertProject,draftRequest,clear:()=>entries.clear()};
 }
