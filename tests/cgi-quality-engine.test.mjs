@@ -16,7 +16,7 @@ import {cgiStory,applyCreativeLabFixture} from './fixtures/cgi-story.mjs';
 const cfg=resolveConfig({apiKey:'fixture-not-real',referenceImages:true,inlineImages:true},{});
 const modern=()=>applyCreativeLabFixture(cgiStory());
 const compile=s=>compileDirectorSource(s,cfg.route);
-test('CGI Director 2.0：按真实当前品类给出不同美术倾向，10秒/480p及用户选择比例不被改写',()=>{
+test('CGI Director 3.0：按真实当前品类给出不同美术倾向，10秒/480p及用户选择比例不被改写',()=>{
   for(const [subject,expected] of [['民勤蜜瓜','produce'],['车厘子','produce'],['香水','beauty'],['耳机','electronics'],['汽车','automotive']]){
     const b=recommendBrief({subject,scene:'product',goal:'生成10秒宣传大片',visualApproach:'cgi_tvc'},cfg.route);
     assert.equal(b.qualityProfile.industry,expected);assert.equal(b.decision.durationSeconds,10);assert.equal(b.decision.resolution,'480p');assert.equal(b.decision.ratio,null);
@@ -26,8 +26,8 @@ test('CGI Director 2.0：按真实当前品类给出不同美术倾向，10秒/4
   assert.ok(routeRules({scene:'product',visualApproach:'cgi_tvc'}).modules.includes('knowledge/cgi-quality-engine.md'));
 });
 test('编译实际镜头优先真实身份与硬约束，不删原始动态阶段、特效、事实，诊断不虚构评分',()=>{
- const source=modern(),compiled=compile(source),q=compiled.spec.quality.cgiDirector2,p=compiled.spec.plan.segments[0].prompt;
- assert.equal(compiled.spec.quality.readyForReview,true);assert.equal(q.version,'cgi-director-quality-v2');assert.equal(q.timeline.durationMs,10000);assert.equal(q.timeline.heroHoldMs,1200);
+ const source=modern(),compiled=compile(source),q=compiled.spec.quality.cgiDirector3,p=compiled.spec.plan.segments[0].prompt;
+ assert.equal(compiled.spec.quality.readyForReview,true);assert.equal(q.version,'cgi-director-quality-v3');assert.equal(q.timeline.durationMs,10000);assert.equal(q.timeline.heroHoldMs,1200);
  assert.equal(q.timeline.focal.climax,'s3');assert.equal(q.timeline.shots.length,4);assert.equal(q.timeline.productVisiblePlannedMs,10000);
  assert.equal(q.promptDiagnostics[0].characters,p.length);assert.equal(q.artChecks.length,3);assert.equal(q.score,undefined);
  assert.ok(p.indexOf('商品「'+source.creative.request.subject+'」实物外观约束')<p.indexOf('选定 CGI 创意路线'));
@@ -39,7 +39,7 @@ test('编译实际镜头优先真实身份与硬约束，不删原始动态阶�
  const warns=[];assessCgiQualityEngine(compiled.spec.storyboard,recommendBrief(source.creative.request,cfg.route),(...args)=>warns.push(args));
  assert.ok(warns.some(x=>x[0]==='CGI2_COMPLEX_MOTION_SHORT'&&x[4].includes('s3')));
  assert.ok(warns.some(x=>x[0]==='CGI2_PRODUCT_EVENT_READABILITY'));
- assert.ok(!compile(cgiStory()).spec.quality.cgiDirector2); // old independent plans remain compatible
+ assert.ok(!compile(cgiStory()).spec.quality.cgiDirector3); // old independent plans remain compatible
 });
 async function assetFixture(t){
  const root=await mkdtemp(join(tmpdir(),'cgi-quality-assets-'));t.after(()=>rm(root,{recursive:true,force:true}));

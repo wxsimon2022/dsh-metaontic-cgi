@@ -1,3 +1,4 @@
+import {pronunciationSchema} from './voice-design.js';
 import {creativeSelectionSchema} from './cgi-creative-lab.js';
 import {motionDesignSchema} from './motion-design.js';
 import {VISUAL_APPROACHES,VISUAL_EFFECTS} from './visual-direction.js';
@@ -44,7 +45,7 @@ export const beatSchema=object(beatFields,['roles','subjectMotion','visibleChang
 export const directorShotSchema=object({
   id:str,startMs:int,endMs:int,purpose:str,subjectIds:arr(str,12),locationId:str,action:str,camera:cameraSchema,
   transitionIn:enumOf(Object.keys(TRANSITIONS)),transitionDetail:str,entryState:str,exitState:str,
-  light:str,sound:str,narration:{type:'string',maxLength:250,description:'可选的实际画外旁白原文；仅在启用原生声音时使用，不虚构画内人物。'},dialogue:arr(dialogue,30),beat:beatSchema,
+  light:str,sound:str,narration:{type:'string',maxLength:250,description:'可选的实际画外旁白原文；仅在启用原生声音时使用，不虚构画内人物。'},pronunciationHints:{...pronunciationSchema,description:"仅本镜实际台词/旁白中出现的词语，导演提出的普通话读音建议；用户纠正优先。"},dialogue:arr(dialogue,30),beat:beatSchema,
 },['id','startMs','endMs','purpose','subjectIds','locationId','action','camera','transitionIn','entryState','exitState']);
 const reference=object({id:str,kind:enumOf(['image']),role:enumOf(['first_frame','last_frame','reference_image']),url:str,attachmentId:str,source:enumOf(['user_provided','user_confirmed','unverified']),scope:enumOf(['product_exterior','product_interior','product_full','scene','style'])},['id','kind','role']);
 const group=object({id:str,shotIds:arr(str,120),referenceIds:arr(str,9),reason:str},['id','shotIds','referenceIds']);

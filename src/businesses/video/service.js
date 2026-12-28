@@ -233,7 +233,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       technicalStatus:job.technicalReview?.status??'inconclusive',
       segmentCount:p.spec.plan.segments.length,segmentIndex:index+1,
       ratio:p.spec.ratio,resolution:p.spec.resolution});
-    return delivery?{...view,delivery,deliveryAssessment:job.technicalReview?.status==='match'?'规格元数据匹配，实际创意质量仍需视觉审查':job.technicalReview?.status==='mismatch'?'取件成功但规格不符；原文件供检查，不是已验收成片':'取件成功，实际规格尚未核实；原文件供检查'}:view;
+    return delivery?{...view,delivery,deliveryAssessment:job.technicalReview?.status==='match'?'规格元数据匹配，原视频供观看；商品、创意和语音需实际验收（cgi_video_acceptance），不能仅凭音轨或静帧宣称合格':job.technicalReview?.status==='mismatch'?'取件成功但规格不符；原文件供检查，不是已验收成片':'取件成功，实际规格尚未核实；原文件供检查'}:view;
   }
   async function downloadResult(id,segmentId,owner,exec){
     return store.lock(id,async()=>{
@@ -243,7 +243,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       await assertUniqueTask(p,segmentId,j.taskId);
       const file=store.outputPath(id,segmentId);
       if(j.localPath===file&&j.bytes>0&&await store.hasOutput(file,j.bytes)){j.technicalReview=await inspectLocal(p,segmentId);await save(p);return downloadedView(p,segmentId);}
-      j.localPath=null;j.bytes=null;delete j.technicalReview;delete j.visualEvidence;delete j.visualReview;
+      j.localPath=null;j.bytes=null;delete j.technicalReview;delete j.visualEvidence;delete j.visualReview;delete j.acceptance;
       try{const result=await download(j.videoUrl,file,{signal:exec?.signal});if(result.localPath!==file||!Number.isSafeInteger(result.bytes)||result.bytes<12||!await store.hasOutput(file,result.bytes))throw Error('本地文件取件校验失败');j.localPath=file;j.bytes=result.bytes;j.deliveryError=null;}
       catch(error){j.deliveryError={...safeError(error),message:'下载失败；请刷新原任务链接后再次下载，不重新生成'};await save(p);return {...viewProject(p),deliveryError:j.deliveryError};}
       // Technical findings never discard the original file or trigger a new task.

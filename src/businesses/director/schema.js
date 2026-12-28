@@ -1,3 +1,4 @@
+import {pronunciationSchema} from './voice-design.js';
 import {VISUAL_APPROACHES} from './visual-direction.js';
 import {CAMPAIGN_TYPES} from './creative-engine.js';
 import {SCENES} from '../../core/manifest.js';
@@ -12,6 +13,8 @@ export const requestSchema=object({
   campaignType:{type:'string',enum:CAMPAIGN_TYPES,description:'按用户传播目标提取类型；不额外向普通用户询问。'},
   productFidelity:{type:'string',enum:['creative_allowed','reference_required'],description:'仅在用户明确要求严格还原具体实物时选 reference_required；普通真实摄影风格不强制参考。'},
   facts:arr(str,20),constraints:arr(str,20),unresolved:arr(str,5),
+  narration:{type:'string',maxLength:1000,description:'仅用户明确给出的完整画外旁白原文，逐字保留；导演创作的旁白填镜头 narration。'},
+  pronunciations:{...pronunciationSchema,description:"仅填用户明确提供/纠正的普通话读音；导演建议使用镜头 pronunciationHints。"},
   dialogue:arr(object({speaker:str,line:str},['speaker','line']),30)
 },['scene','subject','goal']);
 export const treatmentSchema=object({

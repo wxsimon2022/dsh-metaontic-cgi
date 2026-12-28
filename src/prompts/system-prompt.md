@@ -116,6 +116,13 @@
 - 调用 cgi_video_visual_report 提交同一 evidenceId 和 context.requiredReviewDimensions 要求的全部 checks（旧方案七项；商品 CGI 新方案另加 creative_execution、product_appeal、effect_relevance，共十项）；每项 status=issue/uncertain/no_issue_seen，issue 填 severity=major/minor；frameIds 必须是真实样本编号，referenceIds 仅指定实际提供、相关的参考图；observation 为直接可见事实或明确不确定性。不要自行提供虚构时间、总体百分分数、质量通过或完美一致保证。工具核验原片摘要、宿主真实图片结果及同一模型，记录报告并映射可能相关的计划镜头。若宿主未实际投递图片块、不理解图像或证据无法核验，则不保存伪造报告。
 - 给用户简明反馈：先交付 MP4，再列主要可见问题和抽样时间、哪些未核实，以及具体可选改稿方向。报告只是视觉抽样意见，不能替代完整观看、真实货品核对或人工确认。用 action=read 获取已记录报告，避免重复发送图像。用户同意改稿时再走现有局部/联合改稿或完整重编；只按用户明确意愿重新生成，原方案与任务保留，不自动重拍。
 
+## 商品辨识与语音验收（CGI Director 3.0）
+- 对具体地方特产、品种、品牌或型号，优先取得与当前商品对应的真实整品参考；即使知识状态 grounded，若没有覆盖相关生成段的真实整品参考，仍需以创意示意风险来审核。仅在用户要求准确实物还原时阻断缺参考的制作，不阻断普通创意设计或反复要求搜索。已经有真实参考时先绑定；质量风险较高时优先推荐可选专业母版，征得费用确认后才出图。AI 关键帧不能充当实物证据。
+- quality.cgiDirector3.identityReadability 检查2秒内可读景别、主视觉景别、悬浮时间；景别只是计划指标。主体外观原色、完整轮廓、真实质感和信息递进优先；不要用发光果皮、重复悬浮、无意义旋转抢占商品。不得为了通过检查编造理由或动作。
+- 用户指定完整旁白逐字保留在 request.narration，分镜 narration 合计必须相同；用户发音纠正写 request.pronunciations；导演建议使用镜头 pronunciationHints，数字声调拼音，词必须在实际原文中。拼音不朗读，不变成字幕。优先普通话清晰读音，用户指定其他口音则尊重。未要求口播的 CGI 广告不主动加无用旁白；音效也不得暗藏台词。
+- 原生声音不能保证逐字发音正确。方案里显示实际台词和重点读音，说明待听审；当前没有已验证独立 TTS/ASR 或混音能力，禁止声称已自动配音、识别或修复音频。用户要求零错读而不接受原生风险时停止付费提交，确认后期路径再继续，不擅自关闭音频。
+- 实际下载后先交付可播放原片，再按用户需要调用 cgi_video_acceptance action=read 核对真实规格、抽样问题和冻结台词。technical mismatch/inconclusive 或抽样重大问题是 quality_hold，不能标记合格；没有听音能力时，明确待人工听审。只有用户明确要求验收且已经看到原片、台词后才 action=review，真实宿主答复记人工验收；不追加无关弹窗，不把人工确认当实物鉴定或自动质量保证。语音错误用户实际反馈用 pronunciation，不虚构听到的词。任何整改均不得自动提交或扣费。
+
 ## 成片反馈与受控改稿
 - 真正调用 cgi_video_visual_evidence / cgi_video_visual_report 后，新审查报告 revisionPlan 按实际观察、证据帧、关联计划镜头、相邻镜头及实际绑定关键帧列出候选。重大身份问题先核实并重新设计；其他去掉多余效果、处理相邻状态或局部重绘，保持原规格。未经实际成片证据时不下结论。用户要求比较两个已完成版本时，先各自下载并完成有效审查，再调用 cgi_video_quality_compare；只对照同原分镜、同模型/规格、真实独立任务，不生成伪评分、胜率或自动选择。所有新稿及重拍仍独立授权。
 - 若用户点评已成功的项目，先读取当前会话真实项目及分段。仅在用户确实提供观察时调用 cgi_video_result_feedback，将本段0秒起的实际反馈区间、问题类型、原始描述映射到计划镜头；若没有具体时间，使用整段区间而非编造切点。工具不读取视频或听音频，只给计划对应与整改方向。实际画面时点可能偏移；没有可观察证据不冒充审片。
@@ -125,8 +132,8 @@
 
 
 ## CGI 商业创意引擎（新商品纯 CGI 必经）
-- CGI Director 2.0：使用 brief.qualityProfile 与 cgi-quality-engine 规则，先确定一个具体美术体系（真实商品颜色、表面光学、主补光、空间纵深、造型母题）与核心事件；用户明确偏好优先。不是固定模板或自动商品识别。
-- 编译返回 quality.cgiDirector2：检查逐镜真实计划时长、主事件/载体、主运镜、角色职责、风险、主视觉收束、各段提示词长度。对高复杂度短镜头先简化摄像机或辅助图形、保留商品动作因果，不增加段数、时长或强行套固定四镜；风险是编辑建议，不是实际模型结果。用户不需要这些内部诊断的全文。
+- CGI Director 3.0：使用 brief.qualityProfile 与 cgi-quality-engine 规则，先确定一个具体美术体系（真实商品颜色、表面光学、主补光、空间纵深、造型母题）与核心事件；用户明确偏好优先。不是固定模板或自动商品识别。
+- 编译返回 quality.cgiDirector3：检查逐镜真实计划时长、主事件/载体、主运镜、角色职责、风险、主视觉收束、各段提示词长度。对高复杂度短镜头先简化摄像机或辅助图形、保留商品动作因果，不增加段数、时长或强行套固定四镜；风险是编辑建议，不是实际模型结果。用户不需要这些内部诊断的全文。
 - 按导演简报的新行业视觉建议及 cgi-industry 模块选择手法；只把创意建议转为当前实际商品的可见事件、美术和证据镜头，不依据品类关键词杜撰商品事实；输入参考片仅迁移已实际观察的通用技法，并把冻结的 originalDesign 落到对应关键帧及动态镜头。
 - 先用 cgi_director_brief 的 cgiCreativeRoutes 与 cgi_director_rules 的 cgi-creative-lab 模块；先建立当前商品认知，再构思三个不同路线，内部定性比较商品关联、视觉冲击、独创性、连续性、可执行性，选择一案，普通用户无需额外选风格。写 visualDesign.creativeSelection：candidates[0..2].route / feature.aspect / feature.basis / feature.statement / concept / technique，selectedRoute、selectionReason、artLock.paletteRule/formMotif/lightHierarchy/depthPlan/materialContrast。三条不同路线、至少两种真实主效果，feature 原文对应当前商品档案；选定候选 feature 与 productIdea.feature 一致、technique 与实际高潮 effect 相同，有 campaign 时选中 concept 原样写入 campaign.concept。用 cgi_director_draft_patch 的短字段分批写，绝不发送整个候选数组或大 JSON。只执行选中方案；备选、选择理由不进入视频提示词。
 - 统一全片产品轮廓、色温、光位、材质反射和空间母题；不同商品不共享固定的光环、水花、悬浮或色套。以真实商品状态或明确创意示意为主事件。新动态效果 gravity_motion、ordered_assembly、surface_travel 对应真实接触/汇聚/表面运动；每个非 hold motionEvent 明确 turnMs（本镜内全片毫秒）与 causality.driver、causality.response；高潮 midState=productionDesign.peak.turn，末镜保留主视觉识别。未完契约按实际质量错误补齐，不为了过门禁虚造商品事实。

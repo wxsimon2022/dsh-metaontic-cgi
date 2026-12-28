@@ -1,3 +1,4 @@
+import {normalizePronunciations} from './voice-design.js';
 import {recommendProductCognition} from './product-knowledge.js';
 import {recommendCgiQualityProfile} from './cgi-quality-engine.js';
 import {recommendCgiIndustry} from './cgi-industry.js';
@@ -24,7 +25,7 @@ const list=(v,max,label)=>{
 };
 const PLATFORMS=['short_feed','widescreen','unspecified'];
 export const VIDEO_RATIOS=['16:9','9:16'];
-const REQUEST_FIELDS=['scene','subject','goal','audience','style','platform','durationSeconds','ratio','resolution','generateAudio','facts','constraints','dialogue','unresolved','productFidelity','campaignType','origin','visualApproach'];
+const REQUEST_FIELDS=['scene','subject','goal','audience','style','platform','durationSeconds','ratio','resolution','generateAudio','facts','constraints','dialogue','unresolved','productFidelity','campaignType','origin','visualApproach','pronunciations','narration'];
 const TREATMENT_FIELDS=['coreMessage','hook','development','ending','visualStyle','soundDesign'];
 
 export function normalizeRequest(input){
@@ -39,6 +40,8 @@ export function normalizeRequest(input){
     facts:list(input.facts,20,'用户事实'),constraints:list(input.constraints,20,'用户硬约束'),
     unresolved:list(input.unresolved,5,'需要用户澄清的矛盾')};
   if(own(input,'productFidelity'))request.productFidelity=input.productFidelity;
+  if(own(input,'pronunciations'))request.pronunciations=normalizePronunciations(input.pronunciations);
+  if(own(input,'narration'))request.narration=requiredText(input.narration,1000,'用户原始旁白');
   if(own(input,'campaignType'))request.campaignType=input.campaignType;
   if(own(input,'visualApproach')){if(!VISUAL_APPROACHES.includes(input.visualApproach))fail('视觉表现类型');request.visualApproach=input.visualApproach;}
   for(const [key,label] of [['audience','目标受众'],['style','视觉风格'],['origin','用户明确产地或来源地']]){
@@ -83,7 +86,7 @@ export function recommendBrief(input,route=null){
     durationSeconds:route?Math.max(route.minSeconds,Math.min(15,route.maxSeconds)):15,
     ratio:null, // a creative composition decision reserved for the user
     resolution:'480p',
-    generateAudio:request.dialogue.length>0||request.scene==='dialogue'||route?.allowAudio===true,
+    generateAudio:!!request.narration||request.dialogue.length>0||request.scene==='dialogue'||route?.allowAudio===true,
   };
   if(route){
     if(!route.resolutions.includes(defaults.resolution))defaults.resolution=route.resolutions[0];
@@ -117,13 +120,14 @@ export function recommendBrief(input,route=null){
     warnings.push('无法读取真实渠道配置，规格仅用于草案，制作前需要重新核对。');
   }
   // Editorial budgeting heuristic, not a measured speech or model capability.
-  const speechBudget=request.dialogue.length?Math.ceil(request.dialogue.reduce((sum,{line})=>{
+  const originalSpeech=[...request.dialogue,...(request.narration?[{line:request.narration}]:[])];
+  const speechBudget=originalSpeech.length?Math.ceil(originalSpeech.reduce((sum,{line})=>{
     const cjk=(line.match(/[\u3400-\u9fff]/gu)??[]).length;
     const latin=(line.match(/[A-Za-z0-9]+(?:['-][A-Za-z0-9]+)*/g)??[]).length;
     return sum+cjk/4+latin/2.5+0.25;
   },0)):null;
   if(speechBudget!==null&&speechBudget>decision.durationSeconds)warnings.push('原始台词粗略预算约 '+speechBudget+' 秒（不含表演停顿；非实际语速测量），超过目标片长。先集中确认延长或经用户同意修改原文，不能默默删词。');
-  if(request.dialogue.length&&!decision.generateAudio)block('DIALOGUE_AUDIO_CONFLICT','有用户原始台词却选择无原生音频；需明确是否取消台词、启用原生音频，或仅交付后期方案（插件当前不会自动配音/字幕）。');
+  if((request.dialogue.length||request.narration)&&!decision.generateAudio)block('DIALOGUE_AUDIO_CONFLICT','有用户原始台词却选择无原生音频；需明确是否取消台词、启用原生音频，或仅交付后期方案（插件当前不会自动配音/字幕）。');
   if(!route&&(!Number.isSafeInteger(decision.durationSeconds)||decision.durationSeconds<4||decision.durationSeconds>300))block('UNSUPPORTED_DURATION','片长超出当前制作层4–300秒范围。');
   const creativeDirection=recommendCreativeDirection(request);
   const visualDirection=recommendVisualDirection(request,creativeDirection.type),cgiCreativeRoutes=recommendCgiRoutes(request,visualDirection),qualityProfile=recommendCgiQualityProfile(request,visualDirection);
