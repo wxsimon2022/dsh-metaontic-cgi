@@ -3,6 +3,7 @@
 // Neither candidate selection nor quality gates claim video-model execution.
 import {IDEA_FEATURE_ASPECTS,IDEA_BASES} from './product-idea.js';
 import {VISUAL_EFFECTS} from './visual-direction.js';
+import {recommendCgiIndustry} from './cgi-industry.js';
 const route=(label,focus,techniques)=>Object.freeze({label,focus,techniques:Object.freeze(techniques)});
 export const CGI_ROUTES=Object.freeze({
   luxury_sculpture:route('高奢雕塑','以真实轮廓、材质反射和克制的展示面构图组织商品运动',['gravity_motion','surface_travel','scale_transition','suspension','ordered_assembly']),
@@ -10,6 +11,9 @@ export const CGI_ROUTES=Object.freeze({
   precision_structure:route('精密结构','已知结构、装配边界、可见材质与用途；未知内部不拆解',['controlled_disassembly','ordered_assembly','scale_transition','surface_travel']),
   surreal_scale:route('超现实尺度','以商品真实特征建立虚拟尺度或空间关系，避免改变实物形态',['scale_transition','gravity_motion','ordered_assembly','geometric_motion','graphic_motion']),
   geometric_space:route('几何空间','从商品自身轮廓、方向及比例提取空间母题，不用背景替代主体',['gravity_motion','scale_transition','ordered_assembly','geometric_motion','surface_travel']),
+  micro_world:route('微观世界','从真实表面纹理进入尺度变化，揭开完整商品而非凭空生成内部',['material_reveal','surface_travel','scale_transition']),
+  origin_metaphor:route('产地意象','用用户已确认产地及商品特征提炼虚拟空间隐喻，不模拟未确认的真实地理',['geometric_motion','scale_transition','surface_travel','gravity_motion']),
+  product_reveal:route('结构揭晓','通过遮挡、层次与可核实的使用或装配关系形成商品揭晓，不以特效代替事实',['geometric_motion','material_reveal','scale_transition','ordered_assembly','controlled_disassembly']),
   fluid_kinetic:route('流体动力','以已知材料或明确为外部创意介质的动势与商品反馈构成因果',['fluid','gravity_motion','surface_travel','scale_transition','ordered_assembly'])
 });
 const routeIds=Object.keys(CGI_ROUTES);
@@ -23,11 +27,24 @@ export const creativeSelectionSchema=obj({
 });
 export function recommendCgiRoutes(request,direction){
   if(direction?.approach!=='cgi_tvc'||!direction.commercialDesignRequired)return undefined;
-  const food=['food','agriculture'].includes(request.scene);
-  const ids=food?['sensory_food','geometric_space','luxury_sculpture','surreal_scale','fluid_kinetic','precision_structure']:
-    ['luxury_sculpture','geometric_space','precision_structure','surreal_scale','fluid_kinetic','sensory_food'];
-  return {subject:request.subject,shortlist:ids.slice(0,3),routes:ids.map(id=>({id,...CGI_ROUTES[id]})),
-    notice:'仅为题材初始候选，不表示已知商品特征或用户选定风格。先完成真实认知档案，再提出三个不同路线的商品专属概念；内部比较商品关联、视觉冲击、原创性、连续性、可执行性，选择一案。不得强行使用不适用的路线或未经确认的内部/液体。'};
+  const industry=recommendCgiIndustry(request).id;
+  const focus={
+    produce:['sensory_food','micro_world',request.origin?'origin_metaphor':'surreal_scale'],
+    food:['sensory_food','micro_world','product_reveal'],
+    beverage:['fluid_kinetic','sensory_food','luxury_sculpture'],
+    beauty:['luxury_sculpture','micro_world','fluid_kinetic'],
+    jewelry:['luxury_sculpture','micro_world','product_reveal'],
+    electronics:['precision_structure','product_reveal','geometric_space'],
+    automotive:['surreal_scale','geometric_space','luxury_sculpture'],
+    sports:['surreal_scale','product_reveal','geometric_space'],
+    home:['product_reveal','luxury_sculpture','geometric_space'],
+    industrial:['precision_structure','product_reveal','micro_world']
+  }[industry]??['luxury_sculpture','geometric_space','product_reveal'];
+  const allowed=routeIds.filter(id=>id!=='origin_metaphor'||Boolean(request.origin));
+  const ids=[...new Set([...focus,...allowed])];
+  return {subject:request.subject,industry,shortlist:ids.slice(0,3),routes:ids.map(id=>({id,...CGI_ROUTES[id]})),
+    brief:'从一项已经确认的商品视觉特征设计一个可被观众记住的事件：入画钩子 → 可见证据 → 核心转折 → 商品记忆。10秒优先一个主创意、2–3个必要视觉阶段（可合镜），不按固定四镜模板。',
+    notice:'仅为创意启发，不表示已知商品属性、产地或用户已选风格。先比较三种实质不同的事件；不把摄影机运动、反复悬浮或更换布景当成商品创意。未知内部、液体及真实地理禁止猜测。'};
 }
 const compact=v=>String(v??'').replace(/[\s，。！？、；：,.!?:;“”"'']/gu,'').toLowerCase();
 const generic=/^(?:高级感|科技感|艺术感|大片感|视觉冲击|高端大气|商业质感|产品展示|保持一致|自然过渡|漂亮画面|光影效果|悬浮旋转|通用特效|产品运动|商品展示)$/u;
@@ -65,6 +82,7 @@ export function assessCreativeSelection(story,brief,add){
     if(!isKnown(subject,c.feature))add('CREATIVE_CANDIDATE_UNGROUNDED','error','候选「'+CGI_ROUTES[c.route].label+'」引用了当前商品未确认的特征。','逐一引用本商品 knowledge.facts 的原文，或已授权 illustrative 外观；不能借用别的商品事实。');
     if(!CGI_ROUTES[c.route].techniques.includes(c.technique)||!concrete(c.concept))
       add('CREATIVE_CANDIDATE_GENERIC','error','候选「'+CGI_ROUTES[c.route].label+'」缺少可画出的创意，或主效果与路线不匹配。','在 visualDesign 修改 creativeSelection.candidates.'+index+(!CGI_ROUTES[c.route].techniques.includes(c.technique)?'.technique，当前 '+c.technique+' 与路线不匹配，可选 '+CGI_ROUTES[c.route].techniques.join('、'):'.concept，写清商品特征如何变成具体可见事件，至少六个有效字符。'));
+    if(c.route==='origin_metaphor'&&!brief.request.origin)add('CREATIVE_ORIGIN_UNKNOWN','error','产地意象缺少用户已明确的产地。','先取得真实来源；否则采用不声称产地的几何或微观创意。');
     if(c.technique==='controlled_disassembly'&&!(c.feature.basis==='known_feature'&&['interior','usage'].includes(c.feature.aspect)))
       add('CREATIVE_CANDIDATE_STRUCTURE_UNKNOWN','error','候选主效果拆解商品，却没有相应已知内部或使用依据。','保留完整商品，以真实外观、表面或尺度变化替代未知结构拆解。');
     if(c.technique==='fluid'&&!(c.feature.basis==='known_feature'&&['interior','material'].includes(c.feature.aspect))&&!/外部|外置|虚拟|创意介质|external/iu.test(c.concept))
@@ -89,6 +107,30 @@ export function assessCreativeSelection(story,brief,add){
   const peakShot=story.shots.find(shot=>shot.id===d.climaxShotId);
   if(selected&&physical[selected.technique]&&(!peakEvent||!physical[selected.technique].includes(peakEvent.kind)||!['product','feature','medium','use'].includes(peakEvent.carrier)||['gravity_motion','ordered_assembly'].includes(selected.technique)&&peakShot?.beat?.subjectMotion!=='subject'||selected.technique==='surface_travel'&&peakShot?.beat?.subjectMotion!=='subject'&&!(peakEvent.carrier==='medium'&&selected.feature.basis==='known_feature'&&['material','interior'].includes(selected.feature.aspect))))
     add('CREATIVE_EFFECT_EVENT_MISMATCH','error','选中本体动态的高潮，实际事件类型/载体却未对应。','重设高潮主事件为该效果的真实商品运动、结构汇聚或表面行进；不能以纯背景动效替代。',[d.climaxShotId]);
-  return {designed:true,selectedRoute:s.selectedRoute,label:CGI_ROUTES[s.selectedRoute].label,candidateCount:s.candidates.length,
+  // Route-specific design evidence. This does not classify pixels or prove
+  // an advert is aesthetically original. Keep slow/minimal user intent.
+  if(selected?.route==='micro_world'&&!story.shots.some(sh=>['macro','extreme_close'].includes(sh.camera.size))&&!events.some(e=>e.kind==='scale'))
+    add('CGI_CREATIVE_MICRO_WITHOUT_DETAIL','warning','微观世界创意没有微距或明确尺度变化。','用真实纹理与完整轮廓形成尺度揭晓，不虚构内部。',[d.climaxShotId]);
+  if(selected?.route==='origin_metaphor'&&!story.visualBible.locations.some(l=>l.basis==='creative_design'))
+    add('CGI_CREATIVE_ORIGIN_SCENE','warning','产地意象未标出原创虚拟空间。','区分真实产地资料与虚拟视觉隐喻，不冒充实地。',[d.climaxShotId]);
+  const opening=story.shots[0],hero=story.shots.find(sh=>sh.id===d.heroShotId),proof=story.shots.find(sh=>sh.id===idea.proofShotId);
+  const focal=[opening,proof,peakShot,hero].filter(Boolean);
+  const states=focal.map(sh=>compact(sh.exitState));
+  const singleEvent=compact(peakEvent?.midState??'')===compact(peakShot?.entryState??'')&&compact(peakShot?.entryState??'')===compact(peakShot?.exitState??'');
+  if(singleEvent&&peakEvent?.kind!=='hold')add('CGI_CREATIVE_NO_TURN','error','主创意高潮的入镜、转折和结束状态完全相同。','重新设计一个可见商品事件，避免只有机位变化或同姿态旋转。',[d.climaxShotId]);
+  if(new Set(states).size===1&&new Set(focal.map(sh=>sh.id)).size>1)
+    add('CGI_CREATIVE_FLAT_STATES','warning','开场、商品证据、高潮和主视觉的结果描述完全相同。','用实际商品变化或新信息推进创意，不以重复展示增加镜头。',focal.map(sh=>sh.id));
+  const proofPlan={
+    concept:selected?.concept??null,feature:idea.feature.statement,mechanism:idea.mechanism,
+    stages:[
+      {role:'opening',shotId:opening.id,timeMs:opening.endMs-1,visual:d.productionDesign?.openingImage??opening.exitState,state:opening.exitState},
+      ...(proof?[{role:'proof',shotId:proof.id,timeMs:proof.endMs-1,visual:idea.feature.statement,state:proof.exitState}]:[]),
+      ...(peakShot?[{role:'climax',shotId:peakShot.id,timeMs:peakEvent?.turnMs??Math.floor((peakShot.startMs+peakShot.endMs)/2),visual:d.productionDesign?.peak.turn??idea.climaxResult,state:peakEvent?.midState??idea.climaxResult}]:[]),
+      ...(hero?[{role:'hero',shotId:hero.id,timeMs:hero.endMs-1,visual:d.productionDesign?.heroComposition??idea.heroResult,state:hero.exitState}]:[])
+    ],
+    acceptance:['真实商品轮廓/材质可辨','核心转折与真实商品特征有关','开场与高潮/末镜有可见信息或空间变化','结束商品可辨且不被特效遮挡'],
+    notice:'设计目标，不是已生成画面。先检查真实视觉预演，再由用户决定是否生成。'
+  };
+  return {designed:true,creativeProof:proofPlan,selectedRoute:s.selectedRoute,label:CGI_ROUTES[s.selectedRoute].label,candidateCount:s.candidates.length,
     selectedConcept:selected?.concept??null,notice:'候选去重、事实锚点和实际镜头绑定为确定性检查；路线优劣由单 Agent 定性选择，不是实际视频评分。'};
 }

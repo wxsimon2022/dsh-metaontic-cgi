@@ -39,6 +39,11 @@ export function effectiveKeyframePrompt(spec,segment,route){
   let n=segment.referenceIds.length;
   const lines=b.frames.map(f=>'@图片'+(++n)+'：AI 设计关键帧 '+f.label+'（计划镜头 '+f.shotId+'，对应 '+(f.timeMs/1000).toFixed(3)+' 秒附近的可见状态）。');
   const masterIndex=b.designMaster?b.frames.findIndex(f=>f.assetId===b.designMaster.assetId):-1;
+  if(spec.compilerVersion==='seedance-storyboard-v17'){
+    const prompt=segment.prompt+'\n已确认 AI 静态美术参考（非首尾帧/实物）：'+lines.join(' ')+'\n'+(masterIndex>=0?'统一视觉母版 @图片'+(segment.referenceIds.length+masterIndex+1)+' 只锁定光色、材质、空间及主体外形，不复制末镜姿态。':'')+'真实商品参考优先；按原时序执行变化，不做静态幻灯片。';
+    if(prompt.length>16000)throw Error('关键帧编排后提示词过长，请精简原分镜');
+    return prompt;
+  }
   const masterInstruction=masterIndex>=0?'\n统一视觉母版 @图片'+(segment.referenceIds.length+masterIndex+1)+'：仅统一主色/辅色、真实商品可见外形、空间材质、主补光和反射；不要把末镜姿态复制到开场。其他参考图仅描述各自计划镜头瞬间，仍按原时间轴执行实际动态事件。':'';
   const prompt=segment.prompt+'\n已确认 CGI 视觉设计参考（不是视频首尾帧/实物证据）：\n'+lines.join('\n')+masterInstruction+
     (spec.storyboard?.visualDesign?.motionDesign?'\n按原分镜时序、动态事件轨迹、速度变化、视觉交接与高潮三阶段连接上述静态视觉；':'\n按原分镜时序、镜头动作与高潮三阶段连接上述静态视觉；')+'保留同一商品的形态、表面纹理、色泽、光线方向与空间逻辑。在镜头间用原计划的运动及匹配衔接，不复制成静态幻灯片，不把生成图当作身份或真实产地依据。真实商品参考与原事实优先，禁止额外杜撰。';

@@ -3,7 +3,7 @@
 本文件的既有项目兼容规则仅适用于同一 CGI 插件命名空间内的项目；原 MetaOntic Film 属于不同插件，不自动迁移或访问历史项目、密钥、审批。详见 [MIGRATION.md](MIGRATION.md)。
 
 ## 商品 CGI 创意引擎（新短字段方案）
-- 导演简报返回六种路线建议，仅作题材参考，不进行实物鉴定。单一 Agent 根据商品认知提出三个不同路线及至少两种主效果；各候选使用当前商品真实事实或已授权外观示意。选择理由定性比较商品相关性、视觉冲击、原创性、连续性与可执行性，无需让用户另选风格。
+- 导演简报返回按品类与已确认产地过滤的扩展路线建议，仅作题材参考，不进行实物鉴定。单一 Agent 根据商品认知提出三个不同路线及至少两种主效果；各候选使用当前商品真实事实或已授权外观示意。选择理由定性比较商品相关性、视觉冲击、原创性、连续性与可执行性，无需让用户另选风格。
 - 新草稿 visualDesign.creativeSelection 由短字段工具写入 candidates、selectedRoute、selectionReason、artLock。选中 feature 必须等于 productIdea.feature，主效果等于实际高潮 effect，存在 campaign 时 concept 等于 campaign.concept。未知内部不可作为拆解候选；美术锁保持实际商品色、轮廓母题、布光、深度及材质反差。未通过门禁不可准备；旧完整输入/历史项目保持兼容。
 - 新增 gravity_motion、ordered_assembly、surface_travel；非 hold motionEvent 写入 turnMs（绝对毫秒，严格在镜内）及 causality.driver/response。高潮 turn 状态一致；编译和关键帧使用实际计划时点，成片抽样优先其前/中/后。仅选中概念与艺术锁进入编译，不发送备选或选择理由；不截断原始台词、事实、素材绑定。
 - 成片抽样报告增加七组整改优先级（权重不是质量总分），商品外观/身份重大错误优先完整整改，声音未审、身份无参考不确定。实际种类、完整动作、艺术质量仍需实际成片和人工核对；不自动发起新付费请求。默认480p、用户选画幅及现有渠道不变。
@@ -250,3 +250,14 @@ P0.1/P0.2 仅负责图片规划与生成，下一节描述新增的版本、一�
 - 查看、编辑、备份、恢复均无网络请求。「加入对话」由 DSH 现有附件草稿机制上传至宿主；不会自动发送。自动模式仅在当前精确路由的宿主目录明确声明图片能力时使用原生图片，当前 DSH modelDirectories 目录通常不公开 inputModalities，未知及不支持时使用普通文件素材包。手选视觉分析要求对话模型支持图片；上传成功不代表可发送，宿主 session prompt admission 才检查图片模态。若误选视觉模式，请移除原图片并重新加入素材直传。
 - 素材直传使用真实 .mcgipack 普通文件（非图片 MIME），是有界 UTF-8 JSON 清单及未压缩原图字节的自定义格式，不是备份或 ZIP；最多9图、24 MiB 原图与32 KiB 清单。当前会话真实 user/message 的 FileAttachmentRef 经 DSH [普通文件读取契约](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/subsystems/attachment.md) readFileStream 核验长度，逐图检查 SHA-256、格式和编码尺寸。plugin 派生的图片 locator 只映射当前会话实际文件引用与索引，不能解释为路径或直接交给宿主；列表最多读取最近3包，指定 locator 可复验旧包。取图使用官方 validateImage 完整解码验证，再进入既有 Seedance 参考链路；不执行解包文件、不写临时路径、不向文字模型直接输出图片或字节。仅在用户授权的视频/关键帧流程中将已绑定原图发给实际渠道。细节/包装图不能作为完整外观证明。插件没有新增上传服务、对象存储、数据库服务或 HTTP 端点。Seedance 图片传输仍需现有渠道 inlineImages/referenceImages 能力配置与独立费用确认。
 - DSH 适配：基于官方源码 `packages/client/ui-conversation/src/client/contract/slots.ts`、`contract/input.ts`、`apply.ts`、`service.ts` 和 `packages/client/ui-agent-preset/src/client/index.ts`。公开输入动作负责追加附件及插入文字；运行时 `conversation.createDrafts` 与 `releaseDraftAttachments` 不是稳定公开接口，使用前探测、拒绝时回滚。预设未确认或宿主不兼容时不伪造附件；请选择当前宿主可用的普通文件/视觉附件方式。实际 DSH 桌面端测试需覆盖文字模型与视觉模型、素材包收件及解码、实际视频参考传输，以及空白会话选择 CGI 后插槽出现、已有会话切换、原生图片缩略图及上传失败/取消/发送、双窗口存储冲突。
+
+
+## 视觉驱动专业创作（v17）
+
+新现代商品 CGI 的实际 Seedance 提示词采用紧凑编译；既有冻结项目保持原始执行词及摘要。新分镜由编译/准备工具重新计算，不接受 Agent 手改 prompt。编译诊断包含新旧实际字符数，800–1500 为10秒级试验目标而非渠道硬限制。
+
+专业创作优先检查配置及用户意图。已有本地实物素材保持原有绑定；免费 `cgi_keyframe_preview` mode=design 展示**文字示意和真实选图**，非生成画面。 `cgi_keyframes_plan` mode=master_only 仅创建 kf_hero，以原图审查和明确人工批准后绑定；或把其 master 传给 mode=anchored，展开原分镜其他图。单图不作跨镜一致性判定。新版完整母版已观察问题必须重绘相关图，旧独立方案及历史批准记录保持兼容。未启用全参考/本地图片不允许静默降级或自动出图。
+
+`cgi_video_compiler_variant` 仅在明确要求新旧编译器 A/B 时使用，preview → 确认 → prepare，同一源的独立免费草案；真实生成须分别审核/费用授权。对照方法见 CGI-BENCHMARK.md。
+
+`cgi_video_config` 和 CGI 简报明确 referenceVideoInput=false：目前传输仅文本+实际绑定图片，参考视频只进行已观察手法分析。没有通过已验证渠道授权直接上传参考视频、独立 TTS/ASR 或自动音频后期；不实现猜测性接口、不额外收费。

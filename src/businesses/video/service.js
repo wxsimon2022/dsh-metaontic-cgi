@@ -8,6 +8,7 @@ import {reviewQuestion,costQuestion,reconcileQuestion,hasProductionReview,requir
 import {compileDirectorSource,publicStoryboard,storyboardPreview,reviseShotsSource} from '../director/storyboard.js';
 import {createKeyframePreview} from '../director/keyframe-preview.js';
 import {mapResultFeedback} from '../director/result-feedback.js';
+import {compilerPair} from '../director/cgi-review-loop.js';
 import {deliveryMetadata} from '../../shared/video-delivery.js';
 import {inspectTechnicalResult} from './technical-review.js';
 const active=new Set(['queued','running']);
@@ -77,6 +78,31 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       const p={schemaVersion:1,id,owner,binding:cfg.binding,route:cfg.route,digest:fingerprint,spec,review:null,
         jobs:Object.fromEntries(spec.plan.segments.map(s=>[s.id,{state:'draft',taskId:null}])),createdAt:now(),updatedAt:now()};
       await save(p);return viewProject(p,{includePlan:true});
+    });
+  }
+  // Explicit, free A/B draft creation; the alternate compiler is never used
+  // silently for normal production and cannot inherit either approval.
+  async function compilerVariant(input,owner,exec){
+    if(!input||Object.keys(input).some(k=>!['projectId','action','previewDigest'].includes(k))||!['preview','prepare'].includes(input.action))throw Error('编译器对照参数无效');
+    const p=await get(input.projectId,owner),cfg=verifyProject(p);
+    if(!p.spec.quality?.readyForReview||!p.spec.storyboard?.visualDesign?.creativeSelection||p.spec.keyframeBinding||p.spec.compilerVersion!=='seedance-storyboard-v17'||p.spec.plan.segments.length!==1)
+      throw Error('仅新版未绑定 AI 关键帧、质量通过的单段 CGI 方案可建立旧编译器对照');
+    const source={title:p.spec.title,creative:{request:p.spec.creative.request,treatment:p.spec.creative.treatment},storyboard:p.spec.storyboard};
+    const compiled=compileDirectorSource(source,cfg.route,{...lookupFor(owner,p.spec.researchEvidence??[],await materialLookup(source.storyboard.references,exec),p.spec.referenceProfile),compilerMode:'legacy'});
+    const candidate={spec:compiled.spec,route:cfg.route,binding:cfg.binding};
+    if(!compiled.spec.quality.readyForReview||!compilerPair(p,candidate))throw Error('原料、规格或分镜已变化，不能建立只改变编译器的对照');
+    const info={comparisonKind:'compiler_ab',sourceProjectId:p.id,sourceCompiler:p.spec.compilerVersion,variantCompiler:compiled.spec.compilerVersion,
+      sourceCharacters:p.spec.plan.segments[0].prompt.length,variantCharacters:compiled.spec.plan.segments[0].prompt.length,previewDigest:compiled.digest,
+      notice:'只比较执行提示词，不改变原分镜、真实素材、时长、画幅、模型或音频。没有新生成任务；新方案仍需独立审核和费用确认。'};
+    if(input.action==='preview')return {...storyboardPreview(compiled),...info};
+    if(input.previewDigest!==compiled.digest)throw Error('请先预览编译器对照并传入真实 previewDigest');
+    const id=hash(owner+':'+compiled.digest);
+    return store.lock(id,async()=>{
+      let next=await store.read(id,owner);
+      if(next){verifyProject(next);return {...viewProject(next,{includePlan:true}),...info};}
+      next={schemaVersion:1,id,owner,binding:cfg.binding,route:cfg.route,digest:compiled.digest,spec:compiled.spec,review:null,
+        jobs:Object.fromEntries(compiled.spec.plan.segments.map(s=>[s.id,{state:'draft',taskId:null}])),createdAt:now(),updatedAt:now()};
+      await save(next);return {...viewProject(next,{includePlan:true}),...info};
     });
   }
   async function reviseShot(input,owner,exec){
@@ -276,7 +302,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     const mode=input.mode??'reference';
     return createKeyframePreview({project:p,mode,selections:input.selections,materials,exec,file:store.previewPath(p.id,digest({mode,selections:input.selections??[]}))});
   }
-  return {keyframePreview,config:()=>publicConfig(getConfig()),prepare,reviseShot,reviseShots,resultFeedback,retake,review,submit,status,downloadResult,inspectResult,bindExisting,
+  return {keyframePreview,config:()=>publicConfig(getConfig()),prepare,compilerVariant,reviseShot,reviseShots,resultFeedback,retake,review,submit,status,downloadResult,inspectResult,bindExisting,
     read:async(id,owner)=>viewProject(await get(id,owner),{includePlan:true}),
     list:async owner=>(await store.list(owner)).map(x=>viewProject(x))};
 }

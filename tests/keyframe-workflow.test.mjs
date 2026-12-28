@@ -299,3 +299,39 @@ test('专业 CGI 新方案默认母版模式，旧独立方案不变；未启用
   await assert.rejects(off.keys.plan({projectId:off.original.projectId,mode:'anchored'},off.owner),/未明确启用/);
   assert.equal((await off.plan()).visualMode,'independent');assert.equal(off.calls.image.length,0);
 });
+
+test('视觉驱动：单张母版不自动付费，真实看图人工批准后才绑定；扩展完整预演复用同一图',async t=>{
+  const f=await setup(t,{story:applyCreativeLabFixture(storyWithRealReference())});
+  const request={projectId:f.original.projectId,mode:'master_only'};
+  const board=await f.keys.plan(request,f.owner);
+  assert.equal(board.previewScope,'master_only');assert.equal(board.imageCount,1);assert.equal(f.calls.image.length,0);
+  await assert.rejects(f.keys.plan({...request,includeProof:true},f.owner),/不能同时追加/);
+  const h=await f.generate(board,['kf_hero']),hero=h.frames[0],master=selectionEntry(h,hero);
+  assert.equal(f.calls.image.length,1);
+  const s=await f.select(h);assert.equal(s.previewScope,'master_only');
+  const ev=await f.workflow.inspect({selectionId:s.selectionId},f.owner,f.e);
+  assert.equal(ev.status,'visual_unavailable');assert.match(ev.reason,/单张主视觉/);
+  await assert.rejects(f.workflow.bind({selectionId:s.selectionId},f.owner,f.e),/人工确认/);
+  f.approve(false);assert.equal((await f.workflow.bind({selectionId:s.selectionId,manualReview:true},f.owner,f.e)).status,'not_approved');
+  f.approve(true);const video=await f.workflow.bind({selectionId:s.selectionId,manualReview:true},f.owner,f.e);
+  assert.equal(video.keyframeBinding.frames.length,1);assert.equal(video.keyframeBinding.approval.mode,'manual_confirmed');assert.equal(video.reviewDigest,null);
+  assert.match(video.segments[0].prompt,/统一视觉母版 @图片2/);
+  const expanded=await f.keys.plan({projectId:f.original.projectId,mode:'anchored',master},f.owner);
+  assert.equal(expanded.remainingImageCount,expanded.imageCount-1);
+  assert.equal(expanded.frames.find(x=>x.role==='hero').state,'reused_master');
+  assert.equal(f.calls.image.length,1);assert.equal(f.calls.video.length,0);
+});
+
+test('新版完整视觉预演已观察构图问题不可人工跳过，证据含核心创意与分镜视觉目标',async t=>{
+  const f=await setup(t,{story:applyCreativeLabFixture(storyWithRealReference())});
+  const b=await f.plan(),h=await f.generate(b,['kf_hero']),master=selectionEntry(h,h.frames.find(x=>x.role==='hero'));
+  const ids=b.frames.filter(x=>x.role!=='hero').map(x=>x.id);
+  await f.keys.submit({boardId:b.boardId,frameIds:ids,master},f.owner,f.e);
+  for(const id of ids)await f.keys.status({boardId:b.boardId,frameId:id},f.owner,f.e);
+  const all=await f.keys.read(b.boardId,f.owner),s=await f.select(all),ev=await f.workflow.inspect({selectionId:s.selectionId},f.owner,f.e);
+  assert.equal(ev.status,'evidence_ready');assert.equal(ev.context.creativeProof.stages.length,4);f.deliver(ev);
+  const checks=anchoredChecks(s);checks.find(x=>x.dimension==='planned_composition').status='issue';
+  assert.equal((await f.workflow.report({selectionId:s.selectionId,evidenceId:ev.evidenceId,checks},f.owner,f.e)).status,'issues_found');
+  await assert.rejects(f.workflow.bind({selectionId:s.selectionId,manualReview:true},f.owner,f.e),/不能用人工确认跳过/);
+  assert.equal(f.calls.video.length,0);
+});

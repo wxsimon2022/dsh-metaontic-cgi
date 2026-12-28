@@ -49,7 +49,7 @@ export function resolveConfig(host={},env=process.env){
 export function publicConfig(config){
   return {configured:config.configured,provider:config.route.provider,model:config.route.model,modelFamily:config.route.family,
     minSeconds:config.route.minSeconds,maxSeconds:config.route.maxSeconds,ratios:config.route.ratios,resolutions:config.route.resolutions,
-    referenceImages:config.route.referenceImages,inlineImages:config.route.inlineImages===true,allowAudio:config.route.allowAudio,
+    referenceImages:config.route.referenceImages,inlineImages:config.route.inlineImages===true,referenceVideoInput:false,referenceVideoNotice:'本插件目前只向视频接口传文本和图片；参考视频仅用于已观察手法转译。渠道直接视频参考需另行核实，未自动探活或收费。',allowAudio:config.route.allowAudio,
     costEstimate:null,costNotice:'尚无可靠的渠道报价接口，生成按渠道实际计费；需单独确认。'};
 }
 export function assertConfig(config,project){

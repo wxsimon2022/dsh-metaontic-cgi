@@ -20,7 +20,7 @@ const receiptDigest=r=>{const {evidenceId,...content}=r;return digest(content);}
 const sameModel=(a,b)=>a?.available&&a.model===b.model&&a.provider===b.provider;
 const unavailable=reason=>({status:'visual_unavailable',reason,notice:'未进行自动视觉一致性评估，可由用户看图后明确选择人工确认；不会自动付费。'});
 const publicSelection=r=>({selectionId:r.id,sourceProjectId:r.plan.sourceProjectId,sourceDigest:r.plan.sourceDigest,baseBoardId:r.plan.baseBoardId,ratio:r.plan.ratio,
-  frames:r.plan.frames,...(r.plan.designMaster?{designMaster:r.plan.designMaster}:{}),requiresVisualReview:!r.report&&!r.approval,report:r.report??null,approved:r.approval??null,projectId:r.projectId??null,
+  frames:r.plan.frames,...(r.plan.previewScope?{previewScope:r.plan.previewScope}:{}),...(r.plan.designMaster?{designMaster:r.plan.designMaster}:{}),requiresVisualReview:!r.report&&!r.approval,report:r.report??null,approved:r.approval??null,projectId:r.projectId??null,
   notice:'AI 设计图的一致性不等于实物鉴定；不自动生成视频。'});
 function validReview(record){
   const r=record.report,e=record.evidence;
@@ -97,7 +97,7 @@ export function createKeyframeWorkflow({videoStore,keyframes,configSource,store=
       assertMasterLineage(frames,designMaster);
       if(base.master&&!sameMaster(base.master,designMaster))throw Error('所选主视觉不是该方案锁定的母版');
     }
-    const plan={version:'keyframe-selection-v1',sourceProjectId:base.sourceProjectId,sourceDigest:base.sourceDigest,baseBoardId:base.boardId,ratio:base.ratio,frames,...(designMaster?{designMaster}:{})},id=selectionId(owner,plan);
+    const plan={version:'keyframe-selection-v1',sourceProjectId:base.sourceProjectId,sourceDigest:base.sourceDigest,baseBoardId:base.boardId,ratio:base.ratio,frames,...(base.previewScope?{previewScope:base.previewScope}:{}),...(designMaster?{designMaster}:{})},id=selectionId(owner,plan);
     return store.lock(id,async()=>{
       const existing=await store.read(id,owner);
       if(existing)return publicSelection(await get(id,owner));
@@ -110,6 +110,7 @@ export function createKeyframeWorkflow({videoStore,keyframes,configSource,store=
     return store.lock(input.selectionId,async()=>{
       const r=await get(input.selectionId,owner);
       const p=await source(r.plan.sourceProjectId,owner,r.plan.sourceDigest),images=await actualImages(r,owner);
+      if(r.plan.previewScope==='master_only')return unavailable('单张主视觉不能核实跨镜一致性；查看真实原图并人工确认，或扩展完整预演');
       if(r.report)return {...publicSelection(r),status:'review_available'};
       if(r.approval)return unavailable('此选择已经批准，保留原批准记录；若需重新评估，请选择新版本');
       if(!keyframeHost||!visualHost||r.plan.frames.length<2||typeof exec?.callId!=='string'||!exec.callId||typeof exec.agent?.session?.readEvents!=='function')return unavailable('当前宿主无法提供可核实的多图视觉审查');
@@ -145,9 +146,9 @@ export function createKeyframeWorkflow({videoStore,keyframes,configSource,store=
       e.evidenceId=receiptDigest(e);r.evidence=e;await save(r);
       const design=p.spec.storyboard.visualDesign;
       return {status:'evidence_ready',selectionId:r.id,evidenceId:e.evidenceId,frames,references,requiredDimensions:checksFor(r.plan),
-        context:{subject:p.spec.storyboard.visualBible.subjects,style:p.spec.storyboard.visualBible.style,art:design.productionDesign.art,...(design.creativeSelection?{artLock:design.creativeSelection.artLock,selectedRoute:design.creativeSelection.selectedRoute}:{}),...(r.plan.designMaster?{designMaster:r.plan.designMaster}:{}),
+        context:{creativeProof:p.spec.quality?.creativeSelection?.creativeProof??null,subject:p.spec.storyboard.visualBible.subjects,style:p.spec.storyboard.visualBible.style,art:design.productionDesign.art,...(design.creativeSelection?{artLock:design.creativeSelection.artLock,selectedRoute:design.creativeSelection.selectedRoute}:{}),...(r.plan.designMaster?{designMaster:r.plan.designMaster}:{}),
           shots:images.map(a=>({frameId:a.frame.id,shotId:a.frame.shotId,role:a.frame.role,target:a.frame.target,state:a.frame.state}))},
-        notice:'当前模型接收实际 AI 原图，可能产生模型图像 token 用量。仅评估各图之间可见商品一致性、光色美术、状态衔接和构图；不验证实物或产地，不推断未展示特征。如有真实上传商品参考则仅比较其可见范围；没有清晰身份依据标记 uncertain。按 requiredDimensions 提交真实图片观察。'};
+        notice:'当前模型接收实际 AI 原图，可能产生模型图像 token 用量。仅评估实际图像的商品一致性、商业美术、静态状态衔接与构图；对照核心创意与开场/高潮/末镜的视觉变化，不证明动态；不验证实物或产地，不推断未展示特征。如有真实上传商品参考则仅比较其可见范围；没有清晰身份依据标记 uncertain。按 requiredDimensions 提交真实图片观察。'};
     });
   }
   async function report(input,owner,exec){
@@ -173,6 +174,7 @@ export function createKeyframeWorkflow({videoStore,keyframes,configSource,store=
       assertConfig(cfg,p);await actualImages(r,owner);
       const consistent=r.report?.status==='consistent';
       if(r.plan.designMaster&&r.report?.checks.some(c=>['visible_product_consistency','reference_fidelity'].includes(c.dimension)&&c.status==='issue'))throw Error('视觉母版方案存在已观察商品不一致，先修订相关关键帧，不能通过人工确认覆盖该问题');
+      if(p.spec.quality?.creativeSelection?.creativeProof&&r.plan.designMaster&&r.report?.checks.some(c=>c.status==='issue'))throw Error('视觉预演存在已观察美术、构图或状态问题，请先重绘相关帧，不能用人工确认跳过已知问题');
       if(!r.approval&&!consistent&&input.manualReview!==true)throw Error('请先审查真实关键帧；无法审查或存在问题时，需用户看图后明确选择人工确认');
       const approval=r.approval??{mode:consistent?'consistent':'manual_confirmed',at:now(),reviewStatus:r.report?.status??'not_reviewed',
         ...(r.report?{reportDigest:digest(r.report)}:{})};
@@ -183,6 +185,7 @@ export function createKeyframeWorkflow({videoStore,keyframes,configSource,store=
       if(!r.approval){
         const answer=await ask(exec,{id:'cgi_keyframe_bind',header:'确认关键帧版本',question:[
           r.plan.frames.map(f=>f.label+' v'+f.version+' ('+f.boardId.slice(0,6)+')').join('、'),r.plan.ratio+' · '+r.plan.frames.length+' 张 AI 设计参考',
+          ...(r.plan.previewScope==='master_only'?['仅单张主视觉，不验证开场、高潮画面或跨镜一致性。']:[]),
           ...(r.plan.designMaster?['同一主视觉母版 v'+r.plan.designMaster.version+'；真实商品依据仍优先。'] : []),
           ...(r.plan.designMaster&&r.report?.checks.find(c=>c.dimension==='reference_fidelity')?.status!=='consistent'?['未核实真实实物外观一致性，仅作 AI 设计示意。']:[]),
           ...(r.plan.frames.some(f=>f.metadata.sizeMismatch)?['部分图片实际尺寸不符1K规格，保留已核验的同画幅原图。']:[]),
