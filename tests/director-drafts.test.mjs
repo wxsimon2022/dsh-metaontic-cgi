@@ -239,3 +239,17 @@ test('短字段写入原子性、过长拦截、幂等续段、未完禁止读�
  assert.throws(()=>d.patch({draftId,section:'shot',entryId:'s01',fields:[{path:'action',text:'跨会话'}]},'other'),/当前会话找不到/);
  now=60*60*1000;assert.throws(()=>status(),/过期/);
 });
+
+test('蜜瓜草稿兼容同值 ID 和转折路径误写，冲突 ID 整包回滚',()=>{
+ const d=createDirectorDrafts(),owner='melon';
+ const {draftId}=d.open({title:'蜜瓜'},cgiStory().creative.request,owner);
+ const subject=fields=>d.patch({draftId,section:'subject',entryId:'melon',fields},owner);
+ subject([{path:'id',text:'melon'},{path:'name',text:'民勤蜜瓜'}]);
+ assert.throws(()=>subject([{path:'name',text:'错误'},{path:'id',text:'other'}]),/ID 固定/);
+ const shift=field=>d.patch({draftId,section:'campaign',fields:[field]},owner);
+ shift({path:'shift.visibleChange',text:'静止',chunk:0,more:true});
+ shift({path:'shift.visualChange',text:'到回弹',chunk:1});
+ const s=d.read(draftId,owner).storyboard;
+ assert.deepEqual(s.visualBible.subjects,[{id:'melon',name:'民勤蜜瓜'}]);
+ assert.deepEqual(s.campaign.shift,{visualChange:'静止到回弹'});
+});

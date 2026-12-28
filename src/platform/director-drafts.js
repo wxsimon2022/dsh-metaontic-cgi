@@ -24,7 +24,7 @@ export const directorDraftSchema=object({
 // production path. Paths are resolved against the existing canonical schemas.
 const patchSections={treatment:treatmentSchema,...parts};
 const fieldSchema=object({
-  path:{type:'string',maxLength:120,description:'字段相对路径，如 action、camera.path、knowledge.facts.0.statement；数组从 0 开始，根数组用空路径。'},
+  path:{type:'string',maxLength:120,description:'字段相对路径，如 action、camera.path、knowledge.facts.0.statement；数组从 0 开始，根数组用空路径。条目 ID 由 entryId 提供，无需重复写入。campaign 转折使用 shift.visualChange。'},
   text:{type:'string',maxLength:240},number:{type:'integer'},flag:{type:'boolean'},
   texts:{type:'array',items:{type:'string',maxLength:240},maxItems:12},empty:{type:'boolean'},
   chunk:{type:'integer',minimum:0,description:'仅长文本分段使用，从 0 开始依次递增。'},
@@ -247,14 +247,21 @@ export function createDirectorDrafts({now=Date.now}={}){
     validatePacket(input);
     const d=get(input.draftId,owner),source=structuredClone(d.source),fragments=structuredClone(d.fragments);
     const [root,key]=sectionTarget(source,input.section,input.entryId);
-    for(const op of input.fields){
-      const target=leafTarget(root,key,patchSections[input.section],op?.path,listSections[input.section]?.[0]);
+    const identity=listSections[input.section]?.[0];
+    const fields=input.fields.map(op=>input.section==='campaign'&&op?.path==='shift.visibleChange'
+      ? {...op,path:'shift.visualChange'} : op);
+    for(const op of fields){
+      if(identity&&op?.path===identity&&op.text===input.entryId){
+        checkKeys(op,['path','text']);
+        continue;
+      }
+      const target=leafTarget(root,key,patchSections[input.section],op?.path,identity);
       writeField(target,op,fragments,JSON.stringify([input.section,input.entryId??'',op.path]));
     }
     if(JSON.stringify(source).length>maxDraft||JSON.stringify([...fragments]).length>maxDraft*2)throw Error('导演草稿容量超限，请精简冗余文字但保留创意及约束');
     d.source=source;d.fragments=fragments;
     const pending=unfinished(fragments);
-    return {draftId:input.draftId,status:'written',section:input.section,...(input.entryId?{entryId:input.entryId}:{}),written:input.fields.map(f=>f.path),unfinished:pending.filter(p=>p.section===input.section&&p.entryId===input.entryId).slice(0,10),unfinishedCount:pending.length};
+    return {draftId:input.draftId,status:'written',section:input.section,...(input.entryId?{entryId:input.entryId}:{}),written:fields.map(f=>f.path),unfinished:pending.filter(p=>p.section===input.section&&p.entryId===input.entryId).slice(0,10),unfinishedCount:pending.length};
   }
   function read(id,owner,{production=false}={}){
     const d=get(id,owner),pending=unfinished(d.fragments);
