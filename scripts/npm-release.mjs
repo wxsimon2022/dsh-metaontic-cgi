@@ -3,6 +3,7 @@
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
+import {execFileSync} from 'node:child_process';
 const PACKAGE='dsh-metaontic-cgi';
 const REGISTRY='https://registry.npmjs.org';
 const REPOSITORY='git+https://github.com/wxsimon2022/dsh-metaontic-cgi.git';
@@ -19,18 +20,60 @@ export function nextVersion(version){
   if(minor===10n){minor=0n;major+=1n;}
   return [major,minor,patch].join('.');
 }
+const diagnostic=v=>JSON.stringify(String(v??'缺失').slice(0,100));
 export function validateRelease(tag,pkg,lock){
   if(typeof tag!=='string'||!tag.startsWith('v'))throw Error('仅允许 v主.次.修订 的正式发布标签');
   const version=tag.slice(1);
   parts(version);
   if(pkg?.name!==PACKAGE||pkg.private===true||pkg.repository?.url!==REPOSITORY||pkg.publishConfig?.access!=='public'||pkg.publishConfig?.registry!==REGISTRY+'/')throw Error('npm 包名、公开范围、仓库或发布 registry 与固定标识不一致');
-  if(pkg.version!==version||lock?.version!==version||lock?.name!==PACKAGE||lock?.packages?.['']?.version!==version||lock?.packages?.['']?.name!==PACKAGE)throw Error('Git tag、package.json 和 package-lock.json 版本/名称不一致');
+  if(pkg.version!==version||lock?.version!==version||lock?.name!==PACKAGE||lock?.packages?.['']?.version!==version||lock?.packages?.['']?.name!==PACKAGE)throw Error('Git tag、package.json 和 package-lock.json 版本/名称不一致：tag='+version+'，package='+diagnostic(pkg?.version)+'，lock='+diagnostic(lock?.version)+'，lock 根包='+diagnostic(lock?.packages?.[""]?.version)+'。禁止直接重推旧标签；按 docs/RELEASE.md 准备新版本。');
   return {name:PACKAGE,version,tarball:PACKAGE+'-'+version+'.tgz'};
 }
 function compare(a,b){
   const x=parts(a,false),y=parts(b,false);
   for(let i=0;i<3;i++){if(x[i]>y[i])return 1;if(x[i]<y[i])return -1;}
   return 0;
+}
+// Choose a version strictly above occupied official Git tags and public npm
+// versions. A failed tag still occupies its version; never reuse or move it.
+export function planReleaseVersion(pkg,lock,tags,metadata){
+  const current=validateRelease('v'+pkg?.version,pkg,lock).version;
+  if(!Array.isArray(tags)||!metadata||metadata.name!==PACKAGE||!metadata.versions||typeof metadata.versions!=='object'||Array.isArray(metadata.versions)||!Object.keys(metadata.versions).length)
+    throw Error('无法取得 Git 标签或 npm 版本，停止预检');
+  const occupied=[...tags.filter(t=>typeof t==='string'&&t.startsWith('v')&&stable.test(t.slice(1))).map(t=>t.slice(1)),...Object.keys(metadata.versions).filter(v=>stable.test(v))];
+  if(!Object.keys(metadata.versions).some(v=>stable.test(v)))throw Error('npm 未返回正式版本，停止预检');
+  const highest=occupied.sort(compare).at(-1);
+  if(!highest||compare(current,highest)>0)return current;
+  return nextVersion(highest);
+}
+export function validatePreflight(tag,pkg,lock,tags,metadata,{branch,head,remoteHead,clean}){
+  const release=validateRelease(tag,pkg,lock);
+  if(branch!=='master'||!clean||!head||head!==remoteHead)throw Error('发布预检必须在已提交且与远端 master 一致的干净工作树运行');
+  const target=planReleaseVersion(pkg,lock,tags,metadata);
+  if(target!==release.version)throw Error('正式版本或标签已占用，禁止重用/回退；下一可用版本：'+target);
+  validateRegistryMetadata(release,metadata);
+  return release;
+}
+const gitRoot=fileURLToPath(new URL('../',import.meta.url));
+function git(args){
+  try{return execFileSync('git',args,{cwd:gitRoot,encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout:30000,maxBuffer:2*1024*1024}).trim();}
+  catch{throw Error('无法核实 Git 工作树或远端标签，请检查仓库与网络，不创建标签');}
+}
+function gitSnapshot(){
+  const remote=git(['remote','get-url','origin']);
+  if(!/^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)wxsimon2022\/dsh-metaontic-cgi(?:\.git)?$/i.test(remote))throw Error('origin 不是固定发布仓库，停止预检');
+  const remoteRefs=git(['ls-remote','--refs','origin','refs/heads/master','refs/tags/v*']).split('\n').filter(Boolean);
+  const remoteHead=remoteRefs.find(line=>line.endsWith('\trefs/heads/master'))?.split('\t')[0];
+  if(!remoteHead)throw Error('远端 master 不存在或不可读，停止预检');
+  const tags=[...remoteRefs.map(line=>line.split('\t')[1]).filter(ref=>ref?.startsWith('refs/tags/')).map(ref=>ref.slice(10)),
+    ...git(['for-each-ref','--format=%(refname:short)','refs/tags']).split('\n').filter(Boolean)];
+  return {tags,remoteHead,branch:git(['branch','--show-current']),head:git(['rev-parse','HEAD']),clean:!git(['status','--porcelain'])};
+}
+async function registryMetadata({fetchImpl=fetch}={}){
+  const response=await fetchImpl(REGISTRY+'/'+PACKAGE,{headers:{accept:'application/vnd.npm.install-v1+json'},redirect:'error',signal:AbortSignal.timeout(20000)});
+  if(response.status===404)throw Error('npm registry 找不到既有包（HTTP 404），停止发布；请核对包与 Trusted Publisher 配置');
+  if(!response.ok)throw Error('npm registry 查询失败（HTTP '+response.status+'），停止发布');
+  return response.json();
 }
 export function validateRegistryMetadata(release,metadata){
   if(!metadata||metadata.name!==PACKAGE||!metadata.versions||typeof metadata.versions!=='object'||Array.isArray(metadata.versions))throw Error('npm registry 元数据异常，停止发布');
@@ -44,10 +87,7 @@ export function validateRegistryMetadata(release,metadata){
   return {publishedVersions:versions.length};
 }
 export async function checkRegistry(release,{fetchImpl=fetch}={}){
-  const response=await fetchImpl(REGISTRY+'/'+PACKAGE,{headers:{accept:'application/vnd.npm.install-v1+json'},redirect:'error',signal:AbortSignal.timeout(20000)});
-  if(response.status===404)throw Error('npm registry 找不到既有包（HTTP 404），停止发布；请核对包与 Trusted Publisher 配置');
-  if(!response.ok)throw Error('npm registry 查询失败（HTTP '+response.status+'），停止发布');
-  return validateRegistryMetadata(release,await response.json());
+  return validateRegistryMetadata(release,await registryMetadata({fetchImpl}));
 }
 export function validatePublishRuntime(nodeVersion,npmVersion){
   const clean=String(nodeVersion).replace(/^v/,'');
@@ -145,10 +185,17 @@ async function main([command,tag,manifest]){
   if(command==='reject-local-publish')throw Error('禁止直接 npm publish；正式发布必须由已授权的 Git 版本标签触发 GitHub Actions OIDC，参见 docs/RELEASE.md');
   if(command==='runtime'){validatePublishRuntime(process.version,tag);console.log('Node/npm 可信发布版本检查通过');return;}
   if(command==='runtime-dist-tag'){validateDistTagRuntime(process.version,tag);console.log('Node/npm OIDC dist-tag 版本检查通过');return;}
-  if(!['next','validate','registry','pack','verify','plan-latest','plan-latest-now','verify-latest'].includes(command))throw Error('未知命令，支持 next / validate / registry / runtime / runtime-dist-tag / pack / verify / plan-latest / plan-latest-now / verify-latest');
+  if(!['next','plan','preflight','validate','registry','pack','verify','plan-latest','plan-latest-now','verify-latest'].includes(command))throw Error('未知命令，支持 next / plan / preflight / validate / registry / runtime / runtime-dist-tag / pack / verify / plan-latest / plan-latest-now / verify-latest');
   const pkg=await readJson(new URL('../package.json',import.meta.url));
   if(command==='next'){console.log(nextVersion(pkg.version));return;}
-  const lock=await readJson(new URL('../package-lock.json',import.meta.url)),release=validateRelease(tag,pkg,lock);
+  const lock=await readJson(new URL('../package-lock.json',import.meta.url));
+  if(command==='plan'||command==='preflight'){
+    const snapshot=gitSnapshot(),metadata=await registryMetadata();
+    if(command==='plan'){console.log(planReleaseVersion(pkg,lock,snapshot.tags,metadata));return;}
+    const checked=validatePreflight(tag,pkg,lock,snapshot.tags,metadata,snapshot);
+    console.log('发布预检通过：v'+checked.version+'；仅检查，不创建标签、不发布。');return;
+  }
+  const release=validateRelease(tag,pkg,lock);
   if(command==='validate')console.log('标签与包版本匹配：'+tag);
   else if(command==='registry'){await checkRegistry(release);console.log('npm 版本检查通过：'+release.version);}
   else if(command==='pack'){const checked=validatePack(release,await readJson(manifest));console.log('打包文件检查通过：'+checked.files+' files');}

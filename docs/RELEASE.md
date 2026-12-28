@@ -38,16 +38,20 @@ npm pack
 ## 4. 版本规范
 - 项目采用三段正式版本号 major.minor.patch，第三位范围 0–99，第二位范围 0–9；第三位到 100 时归零并向第二位进一，第二位到 10 时归零并向第一位进一。例如 0.1.98 → 0.1.99 → 0.2.0；0.9.99 → 1.0.0。
 - 正式 Git 标签统一为 `v<major>.<minor>.<patch>`（如 `v0.1.17`），无前导零、不接受预发行/构建后缀。标签、package.json、package-lock.json 顶层和根包版本必须一致；CI 检查包名、发布 registry 与公开范围不变。版本不得倒退或覆盖。
-- `npm run release:next --silent` 只计算基于当前 package.json 的下一版，不改任何文件、不提交、不创建标签。
+- `npm run release:next --silent` 仅为三段进位计算器，不检查 Git 或 npm，不能用它单独决定发布版本。正式发版必须用 `npm run --silent release:plan` 读取真实远端及本地标签、公开 npm 版本，输出未占用版本（包括失败的历史标签均计为占用）；网络失败则停止。
 
 明确批准发版后，先从最新 master 检查 `package.json`/lock、远端 Git Tags、[npm Versions](https://www.npmjs.com/package/dsh-metaontic-cgi?activeTab=versions)（包括 Validating/审核中的版本）及 Actions。若当前版本已经准备好且未打标签、未提交 npm，可以直接使用该版本；若当前版本已使用，按规则更新版本与锁文件（示例采用 bash），不要重复进位：
 
 ```bash
-npm version "$(npm run --silent release:next)" --no-git-tag-version --ignore-scripts
+target=$(npm run --silent release:plan) || exit 1
+current=$(node -p "require('./package.json').version")
+if [ "$current" != "$target" ]; then
+  npm version "$target" --no-git-tag-version --ignore-scripts
+fi
 npm run release:check
 ```
 
-提交版本变更和 [CHANGELOG.md](CHANGELOG.md) 发布说明，合入 master，再推送与版本完全一致的新标签。CI 允许跨过未实际发布的内部开发版本，但不会发布比 npm 现有最高正式版本更低的版本，不会覆盖已存在版本。未明确批准发版时不得执行上述版本变更或创建标签。开发测试使用固定版本或同次构建 tgz，不使用 @latest。
+提交版本变更和 [CHANGELOG.md](CHANGELOG.md) 发布说明，合入 master 后更新本地 master。打标签之前必须运行 `npm run release:preflight -- "v$(node -p "require('./package.json').version")"`（干净工作树、HEAD 与远端 master 一致、标签尚不存在、npm 版本未占用且不回退）。检查通过后才推送与版本完全一致的新标签。预检不是发版授权，仍须人工核对 npm Versions 的审核中记录及 Actions。若出现 v0.0.9 标签指向 0.0.8 包之类错误，不移动该标签或重跑相同错误，下一版由 release:plan 计算为 v0.0.10（若无其他更高占用）。CI 允许跨过未实际发布的内部开发版本，但不会发布比 npm 现有最高正式版本更低的版本，不会覆盖已存在版本。未明确批准发版时不得执行上述版本变更或创建标签。开发测试使用固定版本或同次构建 tgz，不使用 @latest。
 
 ## 5. Git 标签触发 npm 自动发布
 
