@@ -147,9 +147,10 @@ test('成功取件产生可重放的独立聊天播放器元数据，历史取�
   const node=definition.buildViewNode({state,key:'node-123',id:match.id});
   assert.equal(node.kind,VIDEO_RESULT_KIND);assert.deepEqual(node.location,{kind:'session'});assert.equal(node.visibility,'visible');
   assert.equal(node.data.delivery.localPath,v.delivery.localPath);
+  assert.equal(videoDeliveryFromEvent({...event,data:{...event.data,name:'cgi_video_status'}}).projectId,p.projectId);
   for(const input of [
     {...event,type:'assistant/message'},
-    {...event,data:{...event.data,name:'cgi_video_status'}},
+    {...event,data:{...event.data,name:'cgi_video_review'}},
     {...event,data:{...event.data,message:{...event.data.message,isError:true}}},
     {...event,data:{...event.data,message:{role:'user'}}},
     {...event,data:{...event.data,meta:{metaonticCgiVideo:{...v.delivery,localPath:'/etc/passwd'}}}},

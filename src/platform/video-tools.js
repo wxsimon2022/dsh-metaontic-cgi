@@ -4,6 +4,7 @@ import {resolveConfig} from '../providers/seedance/config.js';
 import {createStore,sessionOwner} from '../businesses/video/store.js';
 import {createVisualReviewService} from '../businesses/video/visual-review-service.js';
 import {visualChecksSchema} from '../businesses/director/visual-review.js';
+import {createVideoMonitor} from './video-monitor.js';
 import {videoDeliveryOutput} from './video-playback.js';
 import {visualEvidenceOutput} from './visual-host.js';
 import {createVideoService} from '../businesses/video/service.js';
@@ -12,7 +13,7 @@ import {directorPrepareSchema,shotRevisionSchema,shotsRevisionSchema} from '../b
 import {draftPrepareSchema} from './director-drafts.js';
 import {storyboardLayoutFailure} from '../businesses/director/storyboard-layout.js';
 import {FEEDBACK_GUIDANCE} from '../businesses/director/result-feedback.js';
-import {presentPlan,splitPromptVisibility,promptVisibilitySchema} from './plan-presentation.js';
+import {presentPlan,splitPromptVisibility,promptVisibilitySchema,summarizeProduction} from './plan-presentation.js';
 
 const str={type:'string'},int={type:'integer'},bool={type:'boolean'};
 const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
@@ -56,13 +57,15 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
     pause:dependencies.pause,
     referenceLookup:dependencies.referenceLookup,researchLookup:dependencies.researchLookup,materials:dependencies.materials,
   });
-  const explicitlyInspectable=new Set(['cgi_video_revise_shot','cgi_video_revise_shots','cgi_video_projects','cgi_video_compiler_variant']);
+  const monitor=createVideoMonitor(service,dependencies.videoMonitor);
+  dependencies.addCleanup?.(()=>monitor.close());
+  const explicitlyInspectable=new Set(['cgi_video_revise_shot','cgi_video_revise_shots','cgi_video_projects','cgi_video_compiler_variant','cgi_video_prepare_draft']);
   const tool=(name,description,parameters,handler,timeoutMs=90000)=>({
     name,description,parameters:explicitlyInspectable.has(name)?promptVisibilitySchema(parameters):parameters,timeoutMs,
     async execute(args,exec){
       guard(exec,ctx);
       const {source,includePrompts}=explicitlyInspectable.has(name)?splitPromptVisibility(args):{source:args??{},includePrompts:false};
-      try{return presentPlan(await handler(source,exec),includePrompts);}
+      try{return presentPlan(await handler(includePrompts&&name==='cgi_video_prepare_draft'?{...source,includeDetails:true}:source,exec),includePrompts);}
       catch(error){return storyboardLayoutFailure(error);}
     }
   });
@@ -71,10 +74,11 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
   return [
     tool('cgi_video_config','只读查看本插件当前 Seedance 渠道、模型和制作能力。绝不返回密钥或发送请求。',object({},[]),()=>service.config()),
     tool('cgi_video_plan','只读计算目标时长的合法生成段，尽量减少请求数并优先匹配用户给定的切点；不生成、不计费。',object({durationSeconds:{type:'integer',minimum:4,maximum:300},preferredCutsSeconds:{type:'array',items:{type:'integer'}}},['durationSeconds']),(a)=>planDurations(a.durationSeconds,{...configSource().route,preferredCutsSeconds:a.preferredCutsSeconds??[]})),
-    ...(dependencies.drafts?[tool('cgi_video_prepare_draft','用户已确认方案或明确要求保存后才调用。编译通过不代表用户已确认。只传当前会话 draftId 和 cgi_director_compile_draft 返回的 previewDigest；服务端重新编译暂存的完整分镜并校验摘要及质量规则，不重发大 JSON。不审核、不提交、不扣费。',draftPrepareSchema,(a,e)=>{
+    ...(dependencies.drafts?[tool('cgi_video_prepare_draft','用户已确认方案或明确要求保存后才调用。编译通过不代表用户已确认。只传当前会话 draftId 和 cgi_director_compile_draft 返回的 previewDigest；服务端重新编译暂存的完整分镜并校验摘要及质量规则，不重发大 JSON。不审核、不提交、不扣费。',{...draftPrepareSchema,properties:{...draftPrepareSchema.properties,includeDetails:bool}},async(a,e)=>{
       const id=owner(e),source=dependencies.drafts.read(a.draftId,id,{production:true});
       dependencies.intent?.assertSource(e,source,configSource().route);
-      return service.prepare({...source,previewDigest:a.previewDigest},id,[],e);
+      const result=await service.prepare({...source,previewDigest:a.previewDigest},id,[],e);
+      return dependencies.drafts.compactMode?.(a.draftId,id)===true&&a.includeDetails!==true?summarizeProduction(result):result;
     })]:[]),
     tool('cgi_video_prepare','仅兼容短小完整分镜；长方案用 cgi_video_prepare_draft。用户已确认方案或明确要求保存后才保存专业分镜制作计划，必须先 cgi_director_compile，然后使用同一 title、creative、storyboard 和 previewDigest。服务端重新编译并强制通过导演质量规则，拒绝自行传入提示词、质量结果或规格覆盖；未审核不提交、不扣费。',directorPrepareSchema,(a,e)=>{
       if(!a.creative||!a.storyboard)throw Error('新方案需要导演简报及专业分镜，请先调用 cgi_director_compile');
@@ -89,7 +93,30 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
     tool('cgi_keyframe_preview','仅在用户选择视觉预演或明确要求参考构图时使用。基于已保存专业分镜，将真实上传且绑定的照片以及用户明确选择的镜头参考图片生成离线 HTML 构图板。selections 可选（shotId、attachmentId），未绑定图仅用于预演，不影响制作。mode=reference 需要真实上传图；mode=design 即使没有图片也返回明确标注的文字构图、时间线和高潮三阶段设计板，有图时附参考；不伪造画面。返回真实本地文件路径；不是AI生成关键帧、模型输出预测或实际成片，不联网、不计费、不审核。',object({projectId:str,mode:{type:'string',enum:['reference','design']},selections:{type:'array',maxItems:9,items:object({shotId:str,attachmentId:str},['shotId','attachmentId'])}},['projectId']),(a,e)=>service.keyframePreview(a,owner(e),e)),
     tool('cgi_video_review','展示完整面向用户的保存方案（规格、镜头、台词、素材用途）后通过宿主弹窗审核，无需重复展示完整执行提示词。只有真实用户答复允许后才标记已审核，不接受 approved 参数，不会生成。',object({projectId:str},['projectId']),(a,e)=>checked(a,e,()=>service.review(a.projectId,owner(e),e)),300000),
     tool('cgi_video_submit','仅使用已审核项目ID和生成段ID，宿主弹窗取得本段付费授权后提交真实 Seedance 任务。立即返回任务记录，不自动重试。',object(idFields,['projectId','segmentId']),(a,e)=>checked(a,e,()=>service.submit(a.projectId,a.segmentId,owner(e),e)),360000),
-    tool('cgi_video_status','查询原任务状态；waitSeconds=0单次查询，最大180秒等待。超时保留任务；不会重复提交或新增生成费用。',object({...idFields,waitSeconds:{type:'integer',minimum:0,maximum:180}},['projectId','segmentId']),(a,e)=>checked(a,e,()=>service.status(a.projectId,a.segmentId,owner(e),e,{waitSeconds:a.waitSeconds??0})),300000),
+    {...tool('cgi_video_status','查询原任务状态；waitSeconds=0单次查询，最大180秒。background=true 启动有上限的本地后台查询并取件（立即返回已存任务状态，不保证主动聊天推送）；与等待互斥。autoDownload=true 在本次查询确认成功后直接取件并返回真实播放器元数据。失败保留原任务、不重提、不新增生成费用。',object({...idFields,waitSeconds:{type:'integer',minimum:0,maximum:180},background:bool,autoDownload:bool},['projectId','segmentId']),(a,e)=>checked(a,e,async()=>{
+      const id=owner(e);
+      if(a.background!==undefined&&typeof a.background!=='boolean'||a.autoDownload!==undefined&&typeof a.autoDownload!=='boolean')throw Error('查询模式无效');
+      if(a.background){
+        if(a.waitSeconds||a.autoDownload)throw Error('后台查询与本轮等待/取件不可同时指定');
+        if(e.signal?.aborted)throw Error('查询已取消');
+        const view=await service.read(a.projectId,id),task=view.segments.find(s=>s.segmentId===a.segmentId);
+        if(!task)throw Error('生成段不存在');
+        const background=await monitor.start(a.projectId,a.segmentId,id,view);
+        return {projectId:a.projectId,segmentId:a.segmentId,taskId:task.taskId,state:task.state,background,notice:'后台查询仅处理已提交原任务；之后回查同一任务并取件，不会重复生成。'};
+      }
+      if(a.autoDownload){
+        const saved=await service.read(a.projectId,id),existing=saved.segments.find(s=>s.segmentId===a.segmentId);
+        if(existing?.state==='succeeded'&&existing.resultAvailable&&existing.localPath&&!e.signal?.aborted){
+          monitor.stop(id,a.projectId,a.segmentId);
+          return service.downloadResult(a.projectId,a.segmentId,id,e);
+        }
+      }
+      if(a.waitSeconds>0||a.autoDownload)monitor.stop(id,a.projectId,a.segmentId);
+      const view=await service.status(a.projectId,a.segmentId,id,e,{waitSeconds:a.waitSeconds??0});
+      const task=view.segments.find(s=>s.segmentId===a.segmentId);
+      if(a.autoDownload&&task?.state==='succeeded'&&task.resultAvailable&&!e.signal?.aborted)return service.downloadResult(a.projectId,a.segmentId,id,e);
+      return view;
+    }),300000),output:videoDeliveryOutput},
     {...tool('cgi_video_download','仅下载原任务真实成功的 MP4 到固定项目目录，通过宿主独立聊天视频卡片交付；自动读取本地容器元数据核对时长、画幅、分辨率、音轨；无法读取或不符时保留原文件并标记，不评估实际画面、不自动重拍。已取件复用本地文件。多段不会自动合并。',object(idFields,['projectId','segmentId']),(a,e)=>checked(a,e,()=>service.downloadResult(a.projectId,a.segmentId,owner(e),e)),240000),output:videoDeliveryOutput},
     tool('cgi_video_inspect','只读重新核对已取件的当前会话 MP4 元数据与冻结规格，不访问网络、不解码或审美评价、不修改或生成文件。返回 match/mismatch/inconclusive 及具体项目。',object(idFields,['projectId','segmentId']),(a,e)=>service.inspectResult(a.projectId,a.segmentId,owner(e))),
     {...tool('cgi_video_visual_evidence','针对当前会话已下载的真实成片，action=sample 使用本地 FFmpeg 解码抽样并通过 DSH 持久附件输出真实图片块，附真实时间、原分镜与可用身份参考；同一个 Agent 查看图片，可能消耗对话模型图像 token，不调用视频渠道、不重拍、不听音频。先交付原视频，用户禁止审查/图像分析则跳过；模型无视觉能力或宿主解码不可用时返回 unavailable。action=read 仅验证并读取已记录审查，不重复解码或发送图像；已有审查返回记录。',object({...idFields,action:{type:'string',enum:['sample','read']}},['projectId','segmentId','action']),(a,e)=>visual.inspect(a,owner(e),e),120000),output:visualEvidenceOutput},

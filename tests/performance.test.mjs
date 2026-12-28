@@ -1,0 +1,40 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {corePrompt,loadRules} from '../src/core/prompt-loader.js';
+import {createPerformanceTracker} from '../src/platform/performance.js';
+import {createVideoMonitor} from '../src/platform/video-monitor.js';
+import {sessionOwner} from '../src/businesses/video/store.js';
+import {makeTools} from '../src/platform/dsh.js';
+
+test('生产默认 focused，保留参考和介绍专项、完整知识可显式加载',()=>{
+ const args={scene:'agriculture',task:'storyboard',modelFamily:'seedance-2.0',campaignType:'brand_film',visualApproach:'cgi_tvc'};
+ const tools=makeTools({},{}),rule=tools.find(t=>t.name==='cgi_director_rules'),exec={agent:{session:{id:'p',header:{agentPreset:'metaontic-cgi-director'}}}};
+ const focused=rule.execute(args,exec),full=loadRules({...args,profile:'full'});
+ assert.equal(focused.modules.length,6);assert.ok(corePrompt().length<6500);assert.ok(focused.instructions.length<full.instructions.length*.5);
+ assert.ok(rule.execute({...args,referenceStyleRequired:true},exec).modules.includes('knowledge/reference-style.md'));
+ assert.ok(rule.execute({...args,campaignType:'product_intro',visualApproach:'natural'},exec).modules.includes('knowledge/product-introduction.md'));
+ assert.ok(rule.execute({...args,profile:'full'},exec).modules.includes('knowledge/cgi-creative-lab.md'));
+ console.log('PERF_RULES',JSON.stringify({core:corePrompt().length,focused:focused.instructions.length,full:full.instructions.length,modules:focused.modules.length,fullModules:full.modules.length}));
+});
+test('聚合性能指标隔离会话，保持同步/异步结果与错误，不保留原始信息',async()=>{
+ let clock=0;const tracker=createPerformanceTracker({clock:()=>clock,capacity:2}),exec=id=>({agent:{session:{id}}});
+ const a=exec('a'),b=exec('b');
+ const sync=tracker.wrap({name:'cgi_director_rules',execute(x){clock+=10;return x;}}),asyncTool=tracker.wrap({name:'cgi_video_status',async execute(){clock+=20;throw Error('private secret');}});
+ const args={key:'secret test'};assert.equal(sync.execute(args,a),args);
+ await assert.rejects(asyncTool.execute({},a),/private secret/);sync.execute({},b);
+ const report=tracker.report(sessionOwner(a));assert.equal(report.phases.rules.wallMs,10);assert.equal(report.phases.video_io.failures,1);assert.equal(report.phases.video_io.wallMs,20);
+ assert.doesNotMatch(JSON.stringify(report),/secret test|private secret/);assert.equal(tracker.report(sessionOwner(b)).phases.rules.calls,1);
+ tracker.clear();assert.deepEqual(tracker.report(sessionOwner(a)).phases,{});
+});
+test('已有视频任务后台去重、只查询和取件、卸载可取消',async()=>{
+ let resume,queried=0,downloaded=0;
+ const running={segments:[{segmentId:'seg1',taskId:'existing',state:'running'}]},done={segments:[{segmentId:'seg1',taskId:'existing',state:'succeeded',resultAvailable:true}]};
+ const monitor=createVideoMonitor({async status(){queried++;return done;},async downloadResult(){downloaded++;}},{pause:()=>new Promise(r=>resume=r)});
+ assert.equal((await monitor.start('project','seg1','a',running)).status,'monitoring');
+ assert.equal((await monitor.start('project','seg1','a',running)).deduplicated,true);
+ resume();await new Promise(r=>setImmediate(r));
+ assert.equal(queried,1);assert.equal(downloaded,1);assert.equal(monitor.state('a','project','seg1'),'idle');
+ assert.equal((await monitor.start('project','seg1','a',{segments:[{segmentId:'seg1',state:'draft'}]})).status,'not_active');
+ await monitor.start('project','seg1','a',running);monitor.close();resume();
+ await new Promise(r=>setImmediate(r));assert.equal(queried,1);assert.equal(downloaded,1);
+});
