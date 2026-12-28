@@ -58,9 +58,11 @@ jobs:
   publish:
     if: github.repository == 'wxsimon2022/dsh-metaontic-cgi' && github.ref_type == 'tag' && github.event.created == true && github.event.deleted == false
     needs: verify
+    outputs:
+      auth_mode: ${{ steps.auth.outputs.mode }}
     permissions:
       contents: read
-      id-token: write # OIDC, publish job only
+      id-token: write # OIDC for npm upload; verify has no token permission
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Configure this environment to permit only protected release tags.
@@ -122,5 +124,85 @@ jobs:
             exit 1
           fi
           env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL npm publish "$RUNNER_TEMP/npm-release/dsh-metaontic-cgi-${GITHUB_REF_NAME#v}.tgz" --ignore-scripts --access public --tag latest --registry https://registry.npmjs.org/
-      - name: Confirm public version and package integrity
+  # An accepted npm upload is not yet a publicly installable release. Isolate
+  # review / dist-tag finalization so rerunning it never invokes npm publish.
+  finalize:
+    needs: publish
+    permissions:
+      contents: read
+      id-token: write # only needed if latest requires explicit OIDC promotion
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: npm-publish
+    steps:
+      - name: Checkout release validation code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Set up npm registry
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org/'
+          package-manager-cache: false
+      - name: Download tested package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: npm-release
+          path: ${{ runner.temp }}/npm-release/
+      - name: Check original artifact integrity
+        run: |
+          cd "$RUNNER_TEMP/npm-release"
+          sha256sum --check SHA256SUMS
+          cd "$GITHUB_WORKSPACE"
+          node scripts/npm-release.mjs pack "$GITHUB_REF_NAME" "$RUNNER_TEMP/npm-release/pack.json"
+      - name: Wait for npm review and verify public package integrity
         run: node scripts/npm-release.mjs verify "$GITHUB_REF_NAME" "$RUNNER_TEMP/npm-release/pack.json"
+      - name: Determine latest promotion
+        id: latest
+        run: |
+          plan=$(node scripts/npm-release.mjs plan-latest "$GITHUB_REF_NAME" "$RUNNER_TEMP/npm-release/pack.json")
+          case "$plan" in current|promote) ;; *) exit 1 ;; esac
+          echo "plan=$plan" >> "$GITHUB_OUTPUT"
+      - name: Require OIDC for latest promotion
+        if: steps.latest.outputs.plan == 'promote' && needs.publish.outputs.auth_mode != 'oidc'
+        run: |
+          echo '::error::The package was uploaded using bootstrap. Verify public npm and set latest manually using normal 2FA; never retry npm publish.'
+          exit 1
+      - name: Install pinned npm CLI with OIDC dist-tag support
+        if: steps.latest.outputs.plan == 'promote' && needs.publish.outputs.auth_mode == 'oidc'
+        env:
+          NODE_AUTH_TOKEN: ''
+        run: |
+          npm install --global npm@11.21.3 --ignore-scripts --no-audit --no-fund
+          node scripts/npm-release.mjs runtime-dist-tag "$(npm --version)"
+      - name: Promote latest using npm Trusted Publishing
+        if: steps.latest.outputs.plan == 'promote' && needs.publish.outputs.auth_mode == 'oidc'
+        env:
+          NODE_AUTH_TOKEN: ''
+        run: |
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo '::error::GitHub OIDC unavailable for latest promotion.'
+            exit 1
+          fi
+          # Fresh read before the only tag mutation. Never roll back a newer release.
+          plan=$(node scripts/npm-release.mjs plan-latest-now "$GITHUB_REF_NAME" "$RUNNER_TEMP/npm-release/pack.json")
+          if [ "$plan" = promote ]; then
+            npm dist-tag add "dsh-metaontic-cgi@${GITHUB_REF_NAME#v}" latest --registry https://registry.npmjs.org/
+          elif [ "$plan" != current ]; then
+            exit 1
+          fi
+      - name: Confirm latest and public package integrity
+        id: confirmed
+        run: node scripts/npm-release.mjs verify-latest "$GITHUB_REF_NAME" "$RUNNER_TEMP/npm-release/pack.json"
+      - name: Summarize finalization
+        if: always()
+        env:
+          CONFIRMED: ${{ steps.confirmed.outcome }}
+        run: |
+          if [ "$CONFIRMED" = success ]; then
+            echo "## ✅ ${GITHUB_REF_NAME} publicly available and latest verified" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "## ⚠️ Upload accepted; public release / latest not fully confirmed" >> "$GITHUB_STEP_SUMMARY"
+            echo "Check the npm package Versions tab. Re-run **only the failed finalize job**; never re-publish an accepted version or move its Git tag." >> "$GITHUB_STEP_SUMMARY"
+          fi

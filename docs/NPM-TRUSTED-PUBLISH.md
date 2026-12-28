@@ -33,9 +33,9 @@
 | Repository | dsh-metaontic-cgi |
 | Workflow filename | npm-publish.yml |
 | Environment name | npm-publish |
-| Allowed actions | 允许直接 `npm publish`（如页面列出该权限，须选中） |
+| Allowed actions | 勾选 `Allow npm publish` 与 `Allow npm dist-tag` |
 
-Workflow filename 只填文件名，不能填写 `.github/workflows/npm-publish.yml` 的完整路径。Environment 必须与工作流一致，不填分支名。无需额外开启 `npm dist-tag` 独立操作权限。
+Workflow filename 只填文件名，不能填写 `.github/workflows/npm-publish.yml` 的完整路径。Environment 必须与工作流一致，不填分支名。`Allow npm dist-tag` 是独立权限（默认不勾选），首次 `0.0.5` 发布时发现 npm 显示 Published 但 latest 仍在 `0.0.4`，此后收尾流程按需使用该权限修复 `latest`。已有连接直接 Edit → 勾选该权限 → 保存，不必删除连接、重新绑定仓库或配置 Token；操作可能要求 2FA。正常情况下若 latest 已正确则不执行 tag 写入。CLI 需要 npm 11.21.0+ 或 12.2.0+，项目收尾任务锁定 npm 11.21.3。
 
 保存可信发布配置。npm 当前规定新配置需要在 **2 天内完成首次成功发布** 才会绑定仓库身份；超期须删除该条失效配置重新添加。因此在准备好正式版本（且 OIDC PR 已合并）时再配置。配置本身不触发发布。
 
@@ -43,7 +43,7 @@ Workflow filename 只填文件名，不能填写 `.github/workflows/npm-publish.
 
 版本规则：主.次.修订，修订到100进次，次到10进主。例 `0.1.99 → 0.2.0`、`0.9.99 → 1.0.0`。
 
-首先获取下一版，更新 package 和 lock 文件（仅当你确定要发版时执行）：
+先核对最新 master、远端标签、npm Versions（包括审核中的版本）。若当前版本已准备且未打标签、未提交 npm，不必再进位；否则获取下一版，更新 package 和 lock 文件（仅当你确定要发版时执行）：
 
 ```bash
 git switch master
@@ -58,6 +58,10 @@ npm run release:check
 git switch master
 git pull --ff-only
 VERSION=$(node -p "require('./package.json').version")
+git status --short # 确认工作区干净
+git ls-remote --tags origin "refs/tags/v$VERSION" # 确认没有已存在的同名标签
+node scripts/npm-release.mjs validate "v$VERSION"
+node scripts/npm-release.mjs registry "v$VERSION"
 git tag -a "v$VERSION" -m "Release v$VERSION"
 git push origin "v$VERSION"
 ```
@@ -67,8 +71,8 @@ git push origin "v$VERSION"
 ## 5. 检查发布并清理旧 Token
 
 1. 打开 [GitHub Actions](https://github.com/wxsimon2022/dsh-metaontic-cgi/actions)，查看 Publish npm on version tag。
-2. verify job 检查标签、锁文件、npm 已有版本、构建/测试、打包产物；publish job 检查 SHA256，使用 Node 24 和符合要求的 npm CLI，从 GitHub 获取短期 OIDC 凭据，发布同一个已验收 tgz，再检查公开版本与包的 SHA512 integrity。
-3. 看到 `Publish using npm Trusted Publishing` 和最后的公开版本验证成功后，在 [npm 包页](https://www.npmjs.com/package/dsh-metaontic-cgi) 核对版本。若源码仓库公开，npm 的可信发布通常会自动附加 provenance 证明。
+2. verify job 检查标签、锁文件、npm 已有版本、构建/测试、打包产物；publish job 检查 SHA256，使用 Node 24 和符合要求的 npm CLI，从 GitHub 获取短期 OIDC 凭据，发布同一个已验收 tgz。publish 成功仅表示上传已接收，npm 可能仍在 Validating。
+3. 独立 finalize job 等待公开审核完成并校验 SHA512，检查是否为最高正式版本；若 latest 尚未指向本次版本，使用 OIDC 按需推进 `latest`，最后再核验。看到 finalize 的 `Confirm latest and public package integrity` 成功及 Actions Summary 后，在 [npm Versions](https://www.npmjs.com/package/dsh-metaontic-cgi?activeTab=versions) 核对 Published 和 Current Tags 的 latest 同时指向新版本。源码仓库公开时，可信发布通常自动附加 provenance 证明。
 4. 成功验证后，可在 npm 包 Settings → Publishing access 选择 Require two-factor authentication and disallow tokens，阻止传统 Token 发布（OIDC 仍可用）。从 npm 端撤销不再使用的 automation token，并删除 [GitHub Actions Secrets](https://github.com/wxsimon2022/dsh-metaontic-cgi/settings/secrets/actions) 或 npm-publish 环境中的 `NPM_TOKEN`。
 
 长期状态：GitHub 不需要存任何 npm 发布 Token，日常发版只使用版本标签。Trusted Publisher 已完成首次绑定验证后，无需像长期 Token 一样定期轮换。平台政策、账号权限或仓库/工作流身份变更时可能需要重新配置。
@@ -93,8 +97,11 @@ git push origin "v$VERSION"
 | 版本不一致 | package.json 与 lock 文件一起更新、提交并合并，再为正确的新版本打标签 |
 | npm 已发布此版本 | 不覆盖、不强推旧标签；核对成功记录，继续下一版 |
 | 启用 bootstrap 后提示已有包 | 删除 bootstrap 变量，配置 Trusted Publisher，使用默认 OIDC |
-| 发布后验证失败 | 先查 npm 公共版本与完整性、Actions 日志；可能已真实发布，切勿重复提交 |
+| npm 正在 Validating | 上传已接收，等待 npm 自动审核；不要重复推 tag 或再次 publish |
+| finalize 超时或失败 | 先查 npm Versions/Actions；只重跑失败的 finalize job，最多各等待版本/包元数据 10 分钟、latest 3 分钟 |
+| 版本已 Published 但 latest 指向旧版本 | 检查 Trusted Publisher 的 `Allow npm dist-tag`、CLI 版本；启用并只重试 finalize。不重发包。旧工作流的遗留版本请遵循 RELEASE.md 的 2FA 手工修复流程 |
+| latest 已是更高版本 / SHA512 不一致 | 禁止回退标签或绕过完整性检查，需要维护者人工核对 |
 
-本项目现有自动化测试及本地打包检查能验证流程逻辑，真实 npm OIDC 凭据和首次实际发布须由仓库/包维护者绑定后正式验收。
+2026-12-28 首次 OIDC 上传 `0.0.5` 已被 npm 接收并生成 provenance；曾出现公开审查延迟和 latest 未同步，新的 finalize 流程针对这两类情况整改。每次发布以实际 Actions 与 npm 状态为准；当前版本通过不代表后续标签自动更新逻辑已经过实际 CI 验收。
 
 官方文档：[npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) · [GitHub OIDC](https://docs.github.com/en/actions/concepts/security/openid-connect) · [npm publishing access](https://docs.npmjs.com/requiring-2fa-for-package-publishing-and-settings-modification/)

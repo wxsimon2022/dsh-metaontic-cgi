@@ -60,6 +60,12 @@ export function validatePublishRuntime(nodeVersion,npmVersion){
   if(compare(clean,'22.14.0')<0||compare(npmVersion,'11.5.1')<0)throw Error('可信发布要求 Node >=22.14.0 与 npm >=11.5.1');
   return true;
 }
+export function validateDistTagRuntime(nodeVersion,npmVersion){
+  validatePublishRuntime(nodeVersion,npmVersion);
+  const [major]=parts(npmVersion,false);
+  if((major===11n&&compare(npmVersion,'11.21.0')<0)||(major===12n&&compare(npmVersion,'12.2.0')<0))throw Error('OIDC dist-tag 要求 npm 11.21.0+ 或 12.2.0+（不支持 12.0 / 12.1）');
+  return true;
+}
 export function validateAuthRegistry(mode,registryResult){
   mode=publishAuthMode(mode);
   const first=registryResult?.firstPublishCandidate===true;
@@ -81,18 +87,79 @@ export function validatePack(release,json){
   for(const path of requiredPaths)if(!paths.includes(path))throw Error('打包清单缺少必要文件：'+path);
   return {integrity:p.integrity,files:paths.length,tarball:release.tarball};
 }
-export async function verifyPublished(release,expectedIntegrity,{fetchImpl=fetch}={}){
-  const response=await fetchImpl(REGISTRY+'/'+PACKAGE+'/'+release.version,{redirect:'error',signal:AbortSignal.timeout(20000)});
-  if(response.status===404)return false;
+class RegistryTemporaryError extends Error{}
+async function readPublicRegistry(path,{fetchImpl=fetch,timeoutMs=20000}={}){
+  let response;
+  try{
+    response=await fetchImpl(REGISTRY+path,{headers:{accept:'application/json','cache-control':'no-cache'},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(Math.max(1,Math.ceil(timeoutMs)))});
+  }catch{
+    throw new RegistryTemporaryError('npm registry 网络查询暂不可用');
+  }
+  if(response.status===404)return null;
+  if(response.status===408||response.status===429||response.status>=500&&response.status<=599)throw new RegistryTemporaryError('npm registry 暂不可用（HTTP '+response.status+'）');
   if(!response.ok)throw Error('发布后 npm registry 查询失败（HTTP '+response.status+'）');
-  const meta=await response.json();
-  if(meta.name!==release.name||meta.version!==release.version||meta.dist?.integrity!==expectedIntegrity)throw Error('npm 已返回版本，但与实际打包 SHA512 不一致，请人工核对');
+  return response.json();
+}
+function verifyIntegrity(release,expectedIntegrity,meta){
+  if(meta?.name!==release.name||meta?.version!==release.version||meta?.dist?.integrity!==expectedIntegrity)throw Error('npm 已返回版本，但与实际打包 SHA512 不一致，请人工核对');
+}
+export async function verifyPublished(release,expectedIntegrity,options={}){
+  const meta=await readPublicRegistry('/'+PACKAGE+'/'+release.version,options);
+  if(meta===null)return false;
+  verifyIntegrity(release,expectedIntegrity,meta);
   return true;
+}
+// A promotion is allowed only for the verified, highest public stable release.
+// Never move latest backwards, even when retrying an older finalization job.
+export function planLatest(release,expectedIntegrity,metadata){
+  if(!metadata||metadata.name!==PACKAGE||!metadata.versions||typeof metadata.versions!=='object'||Array.isArray(metadata.versions)||!metadata['dist-tags']||typeof metadata['dist-tags']!=='object'||Array.isArray(metadata['dist-tags']))throw Error('npm registry 元数据或 dist-tags 异常，禁止更新 latest');
+  if(Object.keys(metadata.versions).some(v=>stable.test(v)&&compare(v,release.version)>0))throw Error('npm 已有更高正式版本，禁止回退 latest');
+  const meta=metadata.versions[release.version];
+  if(!meta)return false; // package-level metadata may lag the version endpoint
+  verifyIntegrity(release,expectedIntegrity,meta);
+  const latest=metadata['dist-tags'].latest;
+  if(latest===release.version)return 'current';
+  if(latest===undefined)return 'promote';
+  if(typeof latest!=='string'||!stable.test(latest)||!metadata.versions[latest])throw Error('npm latest 当前值异常或不是正式版本，需人工核对');
+  if(compare(latest,release.version)>0)throw Error('npm latest 指向更高版本，禁止回退');
+  return 'promote';
+}
+export async function readLatestPlan(release,expectedIntegrity,options={}){
+  const metadata=await readPublicRegistry('/'+PACKAGE,options);
+  return metadata===null?false:planLatest(release,expectedIntegrity,metadata);
+}
+// Bounded, read-only polling. A pending version or transient HTTP/network
+// failure is retryable; identity/integrity/authorization errors are not.
+export async function waitForRegistry(probe,{waitMs=600000,intervalMs=15000,now=()=>performance.now(),sleep=ms=>new Promise(r=>setTimeout(r,ms)),onRetry=()=>{}}={}){
+  const deadline=now()+waitMs;
+  let attempts=0,lastReason='版本仍在审核或 registry 未同步';
+  while(now()<deadline){
+    attempts++;
+    try{
+      const value=await probe(Math.min(20000,deadline-now()));
+      if(value)return {status:'ready',value,attempts};
+      lastReason='版本或 latest 仍在审核、同步';
+    }catch(error){
+      if(!(error instanceof RegistryTemporaryError))throw error;
+      lastReason=error.message;
+    }
+    const remaining=deadline-now();
+    if(remaining<=0)break;
+    onRetry(attempts,lastReason);
+    await sleep(Math.min(intervalMs,remaining));
+  }
+  return {status:'pending',attempts,lastReason};
+}
+async function requireRegistry(probe,description,waitMs=600000){
+  const result=await waitForRegistry(probe,{waitMs,onRetry:(attempt,reason)=>console.error(`等待 ${description}（第 ${attempt} 次）：${reason}`)});
+  if(result.status!=='ready')throw Error(`${description} 在等待窗口内尚未确认：${result.lastReason}。发布上传可能已经成功；请核对 npm 并仅重试收尾任务，不要重复发布或推送标签。`);
+  return result.value;
 }
 async function readJson(path){return JSON.parse(await readFile(path,'utf8'));}
 async function main([command,tag,manifest]){
   if(command==='auth'){console.log(publishAuthMode(tag));return;}
   if(command==='runtime'){validatePublishRuntime(process.version,tag);console.log('Node/npm 可信发布版本检查通过');return;}
+  if(command==='runtime-dist-tag'){validateDistTagRuntime(process.version,tag);console.log('Node/npm OIDC dist-tag 版本检查通过');return;}
   const pkg=await readJson(new URL('../package.json',import.meta.url));
   if(command==='next'){console.log(nextVersion(pkg.version));return;}
   const lock=await readJson(new URL('../package-lock.json',import.meta.url)),release=validateRelease(tag,pkg,lock);
@@ -100,13 +167,22 @@ async function main([command,tag,manifest]){
   else if(command==='registry'){await checkRegistry(release);console.log('npm 版本检查通过：'+release.version);}
   else if(command==='registry-auth'){const mode=publishAuthMode(manifest);validateAuthRegistry(mode,await checkRegistry(release));console.log('发布认证模式与 registry 状态匹配：'+mode);}
   else if(command==='pack'){const checked=validatePack(release,await readJson(manifest));console.log('打包文件检查通过：'+checked.files+' files');}
-  else if(command==='verify'){
+  else if(['verify','plan-latest','plan-latest-now','verify-latest'].includes(command)){
     const checked=validatePack(release,await readJson(manifest));
-    for(let attempt=0;attempt<5;attempt++){
-      if(await verifyPublished(release,checked.integrity)){console.log('已核对 npm 公共版本及包完整性：'+release.version);return;}
-      if(attempt<4)await new Promise(r=>setTimeout(r,3000));
+    if(command==='verify'){
+      await requireRegistry(timeoutMs=>verifyPublished(release,checked.integrity,{timeoutMs}),'npm 版本及完整性');
+      console.log('已核对 npm 公共版本及包完整性：'+release.version);
+    }else if(command==='plan-latest'){
+      // stdout is consumed by the workflow; retry logs go to stderr.
+      console.log(await requireRegistry(timeoutMs=>readLatestPlan(release,checked.integrity,{timeoutMs}),'npm 版本与 latest 状态'));
+    }else if(command==='plan-latest-now'){
+      const plan=await readLatestPlan(release,checked.integrity);
+      if(!plan)throw Error('npm 元数据暂不可见，禁止更新 latest；请只重试收尾任务');
+      console.log(plan);
+    }else{
+      await requireRegistry(async timeoutMs=>(await readLatestPlan(release,checked.integrity,{timeoutMs}))==='current','npm latest 指向新版本',180000);
+      console.log('npm latest 已指向并核实：'+release.version);
     }
-    throw Error('公布的 npm 版本暂未查到；可能已经发布，请先核对 npm，不要重复推标签');
-  }else throw Error('未知命令，支持 next / validate / registry / registry-auth / auth / runtime / pack / verify');
+  }else throw Error('未知命令，支持 next / validate / registry / registry-auth / auth / runtime / runtime-dist-tag / pack / verify / plan-latest / plan-latest-now / verify-latest');
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))main(process.argv.slice(2)).catch(e=>{console.error(e.message);process.exitCode=1;});
