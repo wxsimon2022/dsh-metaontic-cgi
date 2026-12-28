@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {nextVersion,validateRelease,validateRegistryMetadata,checkRegistry,validatePack,verifyPublished,validatePublishRuntime,validateDistTagRuntime,planLatest,readLatestPlan,waitForRegistry} from '../scripts/npm-release.mjs';
+import {nextVersion,validateRelease,planReleaseVersion,validatePreflight,validateRegistryMetadata,checkRegistry,validatePack,verifyPublished,validatePublishRuntime,validateDistTagRuntime,planLatest,readLatestPlan,waitForRegistry} from '../scripts/npm-release.mjs';
 const pkg=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
 const lock=JSON.parse(await readFile(new URL('../package-lock.json',import.meta.url),'utf8'));
 const release=validateRelease('v'+pkg.version,pkg,lock);
@@ -137,4 +137,20 @@ test('发版收尾独立于 publish、只允许已验证版本的 latest 修复�
  assert.ok(finalize.includes('verify-latest'));
  assert.doesNotMatch(finalize,/^\s*(?:env .* )?npm publish\b/m);
  assert.doesNotMatch(finalize,/secrets\.NPM_TOKEN/);
+});
+
+
+test('发版前按真实 Git 标签及 npm 正式版本避开历史失败标签，准备版不重复进位',()=>{
+ const p={...pkg,version:'0.0.8'},l={...lock,version:'0.0.8',packages:{...lock.packages,'':{...lock.packages[''],version:'0.0.8'}}};
+ const npm={name:pkg.name,versions:{'0.0.8':{}}},snapshot={branch:'master',head:'current',remoteHead:'current',clean:true};
+ assert.equal(planReleaseVersion(p,l,['v0.0.8','v0.0.9'],npm),'0.0.10');
+ assert.equal(planReleaseVersion(p,l,['v0.9.99'],npm),'1.0.0');
+ assert.equal(planReleaseVersion(p,l,['v0.0.7'],{...npm,versions:{'0.0.6':{}}}),'0.0.8');
+ assert.throws(()=>validatePreflight('v0.0.9',p,l,['v0.0.9'],npm,snapshot),/tag=0.0.9.*package="0.0.8"/);
+ assert.throws(()=>validatePreflight('v0.0.8',p,l,['v0.0.9'],npm,snapshot),/下一可用版本：0.0.10/);
+ const p2={...p,version:'0.0.10'},l2={...l,version:'0.0.10',packages:{...l.packages,'':{...l.packages[''],version:'0.0.10'}}};
+ assert.equal(validatePreflight('v0.0.10',p2,l2,['v0.0.9'],npm,snapshot).version,'0.0.10');
+ for(const changed of [{clean:false},{remoteHead:'newer'},{branch:'other'}])assert.throws(()=>validatePreflight('v0.0.10',p2,l2,['v0.0.9'],npm,{...snapshot,...changed}),/干净工作树/);
+ assert.throws(()=>planReleaseVersion(p,l,[],{name:pkg.name,versions:{}}),/停止预检/);
+ assert.throws(()=>validatePreflight('v0.0.10',p2,l2,['v0.0.10'],npm,snapshot),/下一可用版本：0.0.11/);
 });

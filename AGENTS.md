@@ -6,4 +6,4 @@
 - 每一阶段先自动测试及实际宿主验证；Windows/macOS 兼顾，测试报告明确范围。
 - 只在用户明确要求时发布、部署和收费调用；开发任务不得自动发版。
 - 提交前运行 npm run check、npm pack --dry-run，密钥、日志、成果、安装包和 dist 不入库。
-- **唯一正式发版规范：[docs/RELEASE.md](docs/RELEASE.md)**。每次发布任务必须先读取它，任何旧文档、历史对话、旧标签或旧脚本都不能作为发版依据。只允许最新 master 完成版本、锁文件和发布说明核对及验收，取得明确授权后创建并推送一个新正式版本标签，由 GitHub Actions 的 npm Trusted Publishing（OIDC）发布；禁止直接/本地发布、长期 Token 或其他备用发布方式。遵守第三位满100进第二位、第二位满10进第一位；禁止覆盖、回退或改动历史标签。verify → publish → finalize 全部完成、公开版本 SHA512 与 npm `latest` 均核实才算发版成功。已接受上传后只重试失败的 finalize，不再发布。不经明确授权不得额外创建 GitHub Release。
+- **唯一正式发版规范：[docs/RELEASE.md](docs/RELEASE.md)**。每次发布任务必须先读取它，任何旧文档、历史对话、旧标签或旧脚本都不能作为发版依据。只允许最新 master 完成版本、锁文件和发布说明核对及验收，取得明确授权后，必须先用 release:plan 读取远端、本地标签与公开 npm 版本，按需同步版本和锁文件，合入 master 后执行 release:preflight 并核对审核中版本；通过后创建并推送一个新正式版本标签，由 GitHub Actions 的 npm Trusted Publishing（OIDC）发布；禁止直接/本地发布、长期 Token 或其他备用发布方式。遵守第三位满100进第二位、第二位满10进第一位；禁止覆盖、回退或改动历史标签。verify → publish → finalize 全部完成、公开版本 SHA512 与 npm `latest` 均核实才算发版成功。已接受上传后只重试失败的 finalize，不再发布。不经明确授权不得额外创建 GitHub Release。

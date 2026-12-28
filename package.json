@@ -49,6 +49,8 @@
     "prepack": "npm run check",
     "release:check": "npm run check && npm pack --dry-run --ignore-scripts",
     "release:next": "node scripts/npm-release.mjs next",
+    "release:plan": "node scripts/npm-release.mjs plan",
+    "release:preflight": "node scripts/npm-release.mjs preflight",
     "prepublishOnly": "node scripts/npm-release.mjs reject-local-publish"
   },
   "devDependencies": {
