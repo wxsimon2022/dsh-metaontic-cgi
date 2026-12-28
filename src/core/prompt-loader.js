@@ -11,9 +11,14 @@ function loadBundled(path) {
   return cache.get(path);
 }
 export const corePrompt=()=>loadBundled('system-prompt.md');
-export function loadRules(input) {
-  const routed=routeRules(input);
+// Only use paths emitted by routeRules. The optional selector is internal to
+// the plugin, not exposed as a file-reading API.
+export function renderRoutedRules(routed, select = () => true, onModule = () => {}) {
+  const modules=routed.modules.filter(select);
   return {...(routed.profile?{profile:routed.profile}:{}),scene:routed.scene,task:routed.task,modelFamily:routed.modelFamily,...(routed.campaignType?{campaignType:routed.campaignType}:{}),...(routed.visualApproach?{visualApproach:routed.visualApproach}:{}),
-    modules:routed.modules,
-    instructions:routed.modules.map(path=>loadBundled(path)).join('\n\n---\n\n')};
+    modules,
+    instructions:modules.map(path=>{const text=loadBundled(path);onModule(path,text.length);return text;}).join('\n\n---\n\n')};
+}
+export function loadRules(input) {
+  return renderRoutedRules(routeRules(input));
 }

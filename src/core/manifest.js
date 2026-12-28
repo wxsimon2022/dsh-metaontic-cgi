@@ -4,7 +4,7 @@ export const AGENT_ID = 'metaontic-cgi-director';
 export const TASKS = Object.freeze(['creative','script','storyboard','prompt','revision','review']);
 export const SCENES = Object.freeze(['general','commercial','product','food','agriculture','tourism','corporate','documentary','dialogue','action','animation']);
 export const MODELS = Object.freeze(['seedance-2.0','seedance-2.5','unknown']);
-export const KNOWLEDGE = Object.freeze(['workflow-reference','compact-director','compact-product','compact-cgi','creative-direction','creative-engine','commercial-visual','cgi-effects','product-cgi-idea','cgi-production-design','cgi-creative-lab','cgi-industry','cgi-quality-engine','reference-style','motion-design','keyframe-design','product-introduction','product-knowledge','product-fidelity','storytelling','cinematography','composition','lighting','editing','continuity','performance','sound','review']);
+export const KNOWLEDGE = Object.freeze(['workflow-reference','workflow-materials','workflow-keyframes','workflow-review','workflow-revision','compact-director','compact-product','compact-cgi','creative-direction','creative-engine','commercial-visual','cgi-effects','product-cgi-idea','cgi-production-design','cgi-creative-lab','cgi-industry','cgi-quality-engine','reference-style','motion-design','keyframe-design','product-introduction','product-knowledge','product-fidelity','storytelling','cinematography','composition','lighting','editing','continuity','performance','sound','review']);
 const taskRules = {
   creative: ['creative-direction','storytelling','composition','lighting','review'],
   script: ['creative-direction','storytelling','performance','editing','review'],

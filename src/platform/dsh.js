@@ -3,7 +3,8 @@ import {registerModelCheck} from './check-model.js';
 import {VISUAL_APPROACHES} from '../businesses/director/visual-direction.js';
 import {CAMPAIGN_TYPES} from '../businesses/director/creative-engine.js';
 import {AGENT_ID,SCENES,TASKS,MODELS,KNOWLEDGE} from '../core/manifest.js';
-import {corePrompt,loadRules} from '../core/prompt-loader.js';
+import {corePrompt} from '../core/prompt-loader.js';
+import {createRuleDelivery} from './rule-delivery.js';
 import {validatePlan} from '../core/plan-validator.js';
 import {createVideoTools,createQuestionAdapter} from './video-tools.js';
 import {createProductAssetLibrary} from '../businesses/director/product-assets.js';
@@ -51,6 +52,8 @@ export function makeTools(ctx,config={},dependencies={}) {
   const drafts=dependencies.drafts??createDirectorDrafts();
   const intent=dependencies.intent??createDirectorIntent();
   const performance=dependencies.performance??createPerformanceTracker();
+  const rules=dependencies.ruleDelivery??createRuleDelivery();
+  dependencies.addCleanup?.(()=>rules.clear());
   dependencies.addCleanup?.(()=>performance.clear());
   const productAssets=createProductAssetLibrary({store:dependencies.store??createStore(),materials,ask:createQuestionAdapter(ctx)});
   function previewSource(source,includePrompts,exec,draft=false,compact=false){
@@ -120,7 +123,7 @@ export function makeTools(ctx,config={},dependencies={}) {
           brief.blockers.push({code:'RATIO_SELECTION_INTERRUPTED',message:'画幅确认已取消或当前简报已变化；请继续最新有效简报。'});
         if(['superseded','cancelled'].includes(durationSelection.status)&&!brief.blockers.some(b=>b.code==='DURATION_CHOICE_REQUIRED'))
           brief.blockers.push({code:'DURATION_SELECTION_INTERRUPTED',message:'时长确认已取消或当前简报已变化；请继续最新有效简报。'});
-        if(![ratioSelection,durationSelection].some(s=>s.status==='superseded')&&!exec.signal?.aborted)intent.capture(exec,brief,turn);
+        if(![ratioSelection,durationSelection].some(s=>s.status==='superseded')&&!exec.signal?.aborted){intent.capture(exec,brief,turn);rules.brief(exec,turn,brief.request);}
         const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,inlineImages:route.inlineImages===true,allowAudio:route.allowAudio}:null;
         return {...brief,...(referenceStyleProfile?{referenceStyleProfile}:{}),ratioSelection,durationSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
       },
@@ -166,16 +169,18 @@ export function makeTools(ctx,config={},dependencies={}) {
       },
     },
     {
-      name:'cgi_director_rules', description:'只读加载本次创作需要的摄影、场景、Seedance规则，无生成、网络、计费。按主要题材、传播意图、当前任务及实际模型系列选择。',
+      name:'cgi_director_rules', description:'按本轮需要一次加载 focused 专业规则。重复调用只返回 already_loaded（空正文），变化时仅返回新增模块 delta；两者均直接继续创作，不再调用。确需详细专项传 extras；真实结果缺失或上下文压缩时才按原模块路径定点恢复，最多2个、每模块每轮仅一次。无网络、生成、计费。',
       parameters:object({
         scene:{type:'string',enum:SCENES},task:{type:'string',enum:TASKS},modelFamily:{type:'string',enum:MODELS},
         visualApproach:{type:'string',enum:VISUAL_APPROACHES,description:'传简报 visualDirection.approach，按实际视觉方式加载商业美术与CGI动效模块。'},
         campaignType:{type:'string',enum:CAMPAIGN_TYPES,description:'传简报 creativeDirection.type；按真实传播目的加载，不增加用户问询。'},
-        profile:{type:'string',enum:['focused','full'],description:'默认 focused；只有明确复杂专项需要才 full。'},referenceStyleRequired:{type:'boolean'},
+        profile:{type:'string',enum:['focused','full'],description:'默认 focused；普通创作与改稿不得使用 full，仅明确查阅整套详细规则时使用。'},referenceStyleRequired:{type:'boolean'},
         auxiliaryScenes:{type:'array',maxItems:2,items:{type:'string',enum:SCENES}},
-        extras:{type:'array',maxItems:3,items:{type:'string',enum:KNOWLEDGE}}
+        extras:{type:'array',maxItems:3,items:{type:'string',enum:KNOWLEDGE}},
+        recoveryModules:{type:'array',minItems:1,maxItems:2,items:str,description:'真实规则结果丢失或上下文压缩时，指定先前返回且仍属于当前范围的模块路径，如 knowledge/compact-cgi.md；正常省略。'},
+        recoveryReason:{type:'string',enum:['result_missing','context_compacted']}
       },['scene','task','modelFamily']),
-      execute(args,exec){guard(exec,ctx);return loadRules({...args,profile:args.profile??'focused'});},
+      execute(args,exec){guard(exec,ctx);return rules.deliver(args,exec);},
     },
     {
       name:'cgi_director_validate', description:'只读检查结构化分镜时间轴、生成段合法时长和素材引用。不会执行生成或评估实际成片。',

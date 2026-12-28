@@ -19,7 +19,15 @@ export function createPerformanceTracker({clock=()=>performance.now(),capacity=4
       const key=phase(name),g=groups.get(key)??{calls:0,failures:0,wallMs:0,maxMs:0,inputCharacters:0,inputBytes:0,outputCharacters:0,outputBytes:0};
       const ms=Math.max(0,Math.round(clock()-start)),a=size(args),b=size(result);
       g.calls++;g.failures+=failed?1:0;g.wallMs+=ms;g.maxMs=Math.max(g.maxMs,ms);
-      g.inputCharacters+=a.characters;g.inputBytes+=a.bytes;g.outputCharacters+=b.characters;g.outputBytes+=b.bytes;groups.set(key,g);
+      g.inputCharacters+=a.characters;g.inputBytes+=a.bytes;g.outputCharacters+=b.characters;g.outputBytes+=b.bytes;
+      if(name==='cgi_director_rules'&&!failed&&['loaded','delta','already_loaded'].includes(result?.status)){
+        g.ruleCacheHits=(g.ruleCacheHits??0)+(result.status==='already_loaded'?1:0);
+        g.ruleDeltaLoads=(g.ruleDeltaLoads??0)+(result.status==='delta'?1:0);
+        g.ruleDeliveredModules=(g.ruleDeliveredModules??0)+(Array.isArray(result.modules)?result.modules.length:0);
+        g.ruleReusedModules=(g.ruleReusedModules??0)+(result.reusedCount??0);
+        g.ruleSuppressedInstructionCharacters=(g.ruleSuppressedInstructionCharacters??0)+(result.suppressedInstructionCharacters??0);
+      }
+      groups.set(key,g);
     }catch{/* telemetry cannot change tool outcome */}
   }
   function wrap(tool){
