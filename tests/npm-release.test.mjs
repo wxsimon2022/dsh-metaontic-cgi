@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {nextVersion,validateRelease,validateRegistryMetadata,checkRegistry,validatePack,verifyPublished,publishAuthMode,validatePublishRuntime,validateAuthRegistry} from '../scripts/npm-release.mjs';
+import {nextVersion,validateRelease,validateRegistryMetadata,checkRegistry,validatePack,verifyPublished,publishAuthMode,validatePublishRuntime,validateAuthRegistry,validateDistTagRuntime,planLatest,readLatestPlan,waitForRegistry} from '../scripts/npm-release.mjs';
 const pkg=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
 const lock=JSON.parse(await readFile(new URL('../package-lock.json',import.meta.url),'utf8'));
 const release=validateRelease('v'+pkg.version,pkg,lock);
@@ -55,4 +55,72 @@ test('OIDC 只在当前 Node/npm 支持版本下运行',()=>{
  assert.equal(validatePublishRuntime('22.14.0','11.5.1'),true);
  assert.throws(()=>validatePublishRuntime('22.12.0','11.5.1'),/可信发布要求/);
  assert.throws(()=>validatePublishRuntime('24.0.0','10.9.0'),/可信发布要求/);
+});
+
+test('OIDC dist-tag 单独检查 npm 支持版本，拒绝 12.0/12.1',()=>{
+ assert.equal(validateDistTagRuntime('24.24.0','11.21.3'),true);
+ assert.equal(validateDistTagRuntime('24.24.0','12.2.0'),true);
+ for(const version of ['11.20.9','12.0.0','12.1.9'])assert.throws(()=>validateDistTagRuntime('24.24.0',version),/dist-tag/);
+});
+
+const target={name:release.name,version:'1.0.1'};
+const integrity='sha512-AAAA';
+const published={...target,dist:{integrity}};
+const metaWith=(latest='1.0.0')=>({name:target.name,versions:{'1.0.0':{name:target.name,version:'1.0.0'},[target.version]:published},'dist-tags':{latest}});
+test('latest 仅在确认目标 SHA512 且没有更高正式版本时推进',()=>{
+ assert.equal(planLatest(target,integrity,metaWith()),'promote');
+ assert.equal(planLatest(target,integrity,metaWith(target.version)),'current');
+ assert.equal(planLatest(target,integrity,{...metaWith(),'dist-tags':{}}),'promote');
+ assert.equal(planLatest(target,integrity,{...metaWith(),versions:{'1.0.0':{}}}),false);
+ assert.throws(()=>planLatest(target,'sha512-BBBB',metaWith()),/SHA512 不一致/);
+ assert.throws(()=>planLatest(target,integrity,{...metaWith(),versions:{...metaWith().versions,'1.0.2':{}}}),/禁止回退/);
+ assert.throws(()=>planLatest(target,integrity,metaWith('1.0.2')),/异常|禁止回退/);
+ assert.throws(()=>planLatest(target,integrity,metaWith('1.0.0-beta')),/人工核对/);
+ assert.throws(()=>planLatest(target,integrity,{name:target.name,versions:{}}),/元数据/);
+});
+
+test('有界轮询等待正式审核与同步，重试 404/429/503/网络错误，不发布',async()=>{
+ let clock=0,calls=0;
+ const results=[{status:404},{status:429},{status:503},new Error('offline'),{ok:true,json:async()=>published}];
+ const fetchImpl=async(_url,options)=>{
+   assert.equal(options.cache,'no-store');
+   const item=results[calls++];if(item instanceof Error)throw item;return item;
+ };
+ const options={waitMs:100,intervalMs:10,now:()=>clock,sleep:async ms=>{clock+=ms;}};
+ const checked=await waitForRegistry(timeoutMs=>verifyPublished(target,integrity,{fetchImpl,timeoutMs}),options);
+ assert.deepEqual(checked,{status:'ready',value:true,attempts:5});
+ assert.equal(clock,40);
+ clock=0;
+ const pending=await waitForRegistry(timeoutMs=>verifyPublished(target,integrity,{fetchImpl:async()=>({status:404}),timeoutMs}),options);
+ assert.equal(pending.status,'pending');assert.equal(pending.attempts,10);assert.equal(clock,100);
+});
+
+test('错误包完整性和非临时 HTTP 错误立即终止，不能误判为审核中',async()=>{
+ let calls=0;const options={sleep:async()=>assert.fail('不应等待')};
+ await assert.rejects(waitForRegistry(timeoutMs=>verifyPublished(target,'sha512-WRONG',{fetchImpl:async()=>{calls++;return {ok:true,json:async()=>published};},timeoutMs}),options),/不一致/);
+ assert.equal(calls,1);
+ await assert.rejects(waitForRegistry(timeoutMs=>verifyPublished(target,integrity,{fetchImpl:async()=>({status:403,ok:false}),timeoutMs}),options),/403/);
+});
+
+test('latest 已过时或 packument 尚不可见时，收尾仅等待直到正确指向新版本',async()=>{
+ let clock=0,calls=0;
+ const list=[{status:404},{ok:true,json:async()=>metaWith()},{ok:true,json:async()=>metaWith(target.version)}];
+ const result=await waitForRegistry(async timeoutMs=>(await readLatestPlan(target,integrity,{fetchImpl:async()=>list[calls++],timeoutMs}))==='current',{
+   waitMs:100,intervalMs:10,now:()=>clock,sleep:async ms=>{clock+=ms;},
+ });
+ assert.equal(result.status,'ready');assert.equal(result.attempts,3);
+});
+
+test('发版收尾独立于 publish、只允许已验证版本的 latest 修复且不重新上传',async()=>{
+ const workflow=await readFile(new URL('../.github/workflows/npm-publish.yml',import.meta.url),'utf8');
+ const [before,finalize]=workflow.split('\n  finalize:');
+ assert.ok(before.includes('Publish using npm Trusted Publishing'));
+ assert.ok(finalize.includes('needs: publish'));
+ assert.ok(finalize.includes('environment: npm-publish'));
+ assert.ok(finalize.includes('npm@11.21.3'));
+ assert.ok(finalize.indexOf('node scripts/npm-release.mjs verify ')<finalize.indexOf('npm dist-tag add'));
+ assert.ok(finalize.indexOf('plan-latest-now')<finalize.indexOf('npm dist-tag add'));
+ assert.ok(finalize.includes('verify-latest'));
+ assert.doesNotMatch(finalize,/^\s*(?:env .* )?npm publish\b/m);
+ assert.doesNotMatch(finalize,/secrets\.NPM_TOKEN/);
 });
