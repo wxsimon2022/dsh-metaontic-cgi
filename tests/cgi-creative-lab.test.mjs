@@ -83,7 +83,7 @@ const products=[
  {name:'民勤金红宝蜜瓜',scene:'agriculture',route:'geometric_space',technique:'scale_transition',kind:'scale',form:'测试用户提供的完整椭圆瓜体与浅色表皮',material:'可见果皮自然纹路与漫反射',peak:'镜头从外皮真实纹路拉至完整椭圆轮廓，瓜体穿过虚拟椭圆空间',concept:'以瓜体外形和真实表皮边缘展开大尺度几何空间',color:'暖沙色、浅灰',alts:['sensory_food','luxury_sculpture']},
  {name:'天水花牛苹果',scene:'agriculture',route:'surreal_scale',technique:'scale_transition',kind:'scale',form:'测试用户提供的深红高桩苹果与可见棱线',material:'自然果皮细微起伏和真实色阶',peak:'完整苹果穿越深浅不同的虚拟棱线平面，清楚显露实际高桩轮廓',concept:'让真实棱线引导空间尺度递进而不改变苹果形状',color:'深红、冷灰',alts:['sensory_food','luxury_sculpture']},
  {name:'无线耳机',scene:'product',route:'precision_structure',technique:'ordered_assembly',kind:'assembly',form:'两枚完整白色耳机及用户提供的可见充电盒',material:'白色哑光壳体与实际可见亮面边缘',peak:'两枚耳机沿各自方向进入已提供的充电盒可见槽位，有序停稳，未拆解内部',concept:'双耳机沿真实槽位关系有序集合，强调成套比例',color:'白色、石墨灰',alts:['geometric_space','luxury_sculpture']},
- {name:'香水瓶',scene:'product',route:'luxury_sculpture',technique:'surface_travel',kind:'reveal',form:'用户描述透明方形玻璃瓶及完整深色瓶盖',material:'玻璃边缘折射与瓶盖哑光反差',peak:'窄幅高光沿真实瓶身边缘推进并揭示透明方形轮廓，完整瓶身稳定',concept:'以玻璃折射的移动边界显露方瓶及哑光盖的雕塑质感',color:'深墨色、冷白',alts:['geometric_space','surreal_scale']},
+ {name:'香水瓶',scene:'product',route:'luxury_sculpture',technique:'surface_travel',kind:'reveal',form:'用户描述透明方形玻璃瓶及完整深色瓶盖',material:'玻璃边缘折射与瓶盖哑光反差',peak:'完整方瓶沿展示面短距离滑行并逐渐转正，固定窄幅高光随真实玻璃边缘移动，揭示透明方形轮廓后停稳',concept:'以玻璃折射的移动边界显露方瓶及哑光盖的雕塑质感',color:'深墨色、冷白',alts:['geometric_space','surreal_scale']},
  {name:'运动鞋',scene:'commercial',route:'fluid_kinetic',technique:'gravity_motion',kind:'gravity',form:'用户提供完整灰色鞋型及独立鞋带可见轮廓',material:'鞋面织物纹理与可见橡胶鞋底反差',peak:'整鞋沿创意外部曲面前移并接触展示面，鞋带随动作轻摆，不变形',concept:'让鞋面和鞋带的方向跟随连贯弧线与接触节拍',color:'石灰色、橙色背景',alts:['luxury_sculpture','geometric_space']}
 ];
 function authoredCase(c){

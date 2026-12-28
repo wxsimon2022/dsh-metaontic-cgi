@@ -87,7 +87,7 @@ export function assessCreativeSelection(story,brief,add){
     add('CREATIVE_PEAK_TURN_MISMATCH','error','动态事件的中间状态与美术高潮转折不一致。','实际高潮必须只有一个关键转折，motionEvent.midState 原样使用 productionDesign.peak.turn。',[d.climaxShotId]);
   const physical={gravity_motion:['gravity'],ordered_assembly:['assembly'],surface_travel:['material','reveal','flow']};
   const peakShot=story.shots.find(shot=>shot.id===d.climaxShotId);
-  if(selected&&physical[selected.technique]&&(!peakEvent||!physical[selected.technique].includes(peakEvent.kind)||!['product','feature','medium','use'].includes(peakEvent.carrier)||['gravity_motion','ordered_assembly'].includes(selected.technique)&&peakShot?.beat?.subjectMotion!=='subject'))
+  if(selected&&physical[selected.technique]&&(!peakEvent||!physical[selected.technique].includes(peakEvent.kind)||!['product','feature','medium','use'].includes(peakEvent.carrier)||['gravity_motion','ordered_assembly'].includes(selected.technique)&&peakShot?.beat?.subjectMotion!=='subject'||selected.technique==='surface_travel'&&peakShot?.beat?.subjectMotion!=='subject'&&!(peakEvent.carrier==='medium'&&selected.feature.basis==='known_feature'&&['material','interior'].includes(selected.feature.aspect))))
     add('CREATIVE_EFFECT_EVENT_MISMATCH','error','选中本体动态的高潮，实际事件类型/载体却未对应。','重设高潮主事件为该效果的真实商品运动、结构汇聚或表面行进；不能以纯背景动效替代。',[d.climaxShotId]);
   return {designed:true,selectedRoute:s.selectedRoute,label:CGI_ROUTES[s.selectedRoute].label,candidateCount:s.candidates.length,
     selectedConcept:selected?.concept??null,notice:'候选去重、事实锚点和实际镜头绑定为确定性检查；路线优劣由单 Agent 定性选择，不是实际视频评分。'};
