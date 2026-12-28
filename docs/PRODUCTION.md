@@ -237,3 +237,10 @@ P0.1/P0.2 仅负责图片规划与生成，下一节描述新增的版本、一�
 - 具体商品无覆盖全段的真实整品参考，`productKnowledge.illustrationApprovalRequired` 为 true，即便有文字证据；保留原用户审核与费用审批，不强制搜索、生成 AI 图片或付费。严格实物要求不降级。
 - `request.narration` 保存用户指定的原始旁白，`request.pronunciations` 保存用户明确读音，镜头 `pronunciationHints` 保存导演建议。编译按实际台词匹配术语、保护字词顺序，读音指导和朗读正文分离。内置少量普通话词条不是通用词典，也不保证模型执行。当前仍为 Seedance 原生音频，不提供未经核实的独立 TTS/ASR、音频后期合成服务。
 - `cgi_video_acceptance` 的 read/review 对当前会话已取件原视频校验真实文件 SHA-256、冻结方案、技术规格和有效视觉证据；重大问题或规格未匹配返回 quality_hold。review 只接受真实宿主用户答复，记录人工看/听审，记录随文件/证据变化失效。身份未核实或创意示意始终保留声明；不以音轨、抽样或人工确认宣称实物鉴定。失败不重拍、不自动收费。
+
+## 本地商品素材库
+
+- 仅在当前会话的宿主已确认预设为 `metaontic-cgi-director` 时，在 `conversation.input.left` 注入「商品素材」按钮，不替代输入框或附件栏。
+- 本地 IndexedDB：`dsh-metaontic-cgi-assets`，版本 1，单一 products 对象仓库存储 Blob 原图与商品资料。每个客户端/站点来源独立，不跨设备同步。容量上限 200 件商品、128 MiB，总图大小每件 24 MiB、每图 8 MiB、最多 9 张；只接收可解码的 PNG/JPEG/WebP（最多 2500 万像素）。备份是包含原图与 SHA-256 的版本化 JSON；恢复只追加、不覆盖同 ID，失败不部分写入。清除站点数据前请导出备份。
+- 查看、编辑、备份、恢复均无网络请求。选择「加入对话」后由 DSH 当前已有的附件上传/草稿机制处理原图，可能发送到 DSH 宿主；对话模型要在用户发送后才读取消息。插件没有新增上传服务、对象存储、数据库服务或 HTTP 端点。Seedance 图片传输仍需现有渠道 inlineImages/referenceImages 能力配置与单独付费确认。
+- DSH 适配：基于官方源码 `packages/client/ui-conversation/src/client/contract/slots.ts`、`contract/input.ts`、`apply.ts`、`service.ts` 和 `packages/client/ui-agent-preset/src/client/index.ts`。公开输入动作负责追加附件及插入文字；运行时 `conversation.createDrafts` 与 `releaseDraftAttachments` 不是稳定公开接口，使用前探测、拒绝时回滚。预设未确认或宿主不兼容时不伪造附件；请手动通过 DSH 附件按钮上传。实际 DSH 桌面端测试需覆盖空白会话选择 CGI 后插槽出现、已有会话切换、原生图片缩略图及上传失败/取消/发送、双窗口存储冲突。

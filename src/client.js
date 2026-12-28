@@ -2,6 +2,7 @@ import {PLUGIN_PACKAGE,PLUGIN_ID,DEFAULT_MODEL} from './settings/constants.js';
 import {viewOf,draftOf,editProvider,persistForm} from './settings/form.js';
 import {settingsStyles} from './settings/styles.js';
 import {mountVideoResults} from './ui/video-result.js';
+import {mountAssetLibrary} from './ui/asset-library.js';
 
 window.__ModuleLoader__.load({
   id:PLUGIN_PACKAGE,
@@ -20,6 +21,7 @@ window.__ModuleLoader__.load({
     };
     return {inject:['slots','configForms'],apply(ctx){
       mountVideoResults(ctx,React);
+      mountAssetLibrary(ctx,React);
       const form=ctx.configForms.get(PLUGIN_ID);
       function Page(props){
         const subscribe=React.useCallback(listener=>form.subscribe(listener),[form]);
