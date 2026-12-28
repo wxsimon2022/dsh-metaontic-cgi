@@ -119,7 +119,7 @@ test('画幅缺失时用真实宿主选择，选中竖屏/横屏才写入简报�
   assert.equal(calls,1);assert.equal(vertical.request.ratio,'9:16');assert.equal(vertical.decision.ratio,'9:16');
   assert.equal(vertical.sources.ratio,'user_stated');assert.equal(vertical.ratioSelection.status,'selected');assert.equal(vertical.canPrepare,true);
   chosen='16:9 横屏';
-  const horizontal=await tool.execute({...missing,platform:'short_feed'},execution);
+  const horizontal=await tool.execute({...missing,platform:'short_feed',briefMode:'new'},execution);
   assert.equal(horizontal.decision.ratio,'16:9');assert.equal(calls,2);
   const direct=await tool.execute(request({ratio:'9:16'}),execution);
   assert.equal(direct.decision.ratio,'9:16');assert.equal(direct.ratioSelection.status,'user_stated');assert.equal(calls,2);
@@ -173,20 +173,105 @@ test('完整新流程：简报默认值→方案持久化→一次规格与创�
   assert.ok(!JSON.stringify(stored).includes(key));
 });
 
-test('同一轮补充商品事实不重问画幅，跨目标、轮次和会话不沿用',async()=>{
+test('同一创作跨轮、会话包装对象、简报补充和规格调整不重问画幅；新作品和其他会话独立选择',async()=>{
   let calls=0,seq=5;
   const ctx={get:n=>n==='userQuestions'?{ask:async()=>{
     calls++;return {answers:[{id:'cgi_ratio',selected:['16:9 横屏']}]};
   }}:null};
   const session={...execution.agent.session,readEvents:async()=>[{type:'turn/start',seq}]};
-  const tool=makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='cgi_director_brief');
+  const tools=makeTools(ctx,{}, {configSource:()=>cfg()});
+  const tool=tools.find(t=>t.name==='cgi_director_brief');
   const run=(args,s=session)=>tool.execute(args,{agent:{session:s}});
   const args=request();delete args.ratio;
-  await run(args);
-  assert.equal((await run({...args,productFidelity:'creative_allowed'})).ratioSelection.reused,true);
-  await run({...args,ratio:'9:16'});
-  assert.equal((await run(args)).decision.ratio,'9:16');assert.equal(calls,1);
+  const first=await run({...args,briefMode:'new'});
+  assert.equal(first.decision.ratio,'16:9');
+  assert.equal((await run({...args,productFidelity:'creative_allowed'}, {...session})).ratioSelection.reused,true);
+  assert.equal((await run({...args,goal:'商品商业宣传大片',scene:'agriculture',durationSeconds:10,platform:'short_feed'}, {...session})).decision.ratio,'16:9');
+  seq++;
+  const continued=await run({...args,briefMode:'continue',goal:'补充事实后继续当前短片',durationSeconds:10},{...session});
+  assert.equal(continued.decision.ratio,'16:9');assert.equal(continued.decision.durationSeconds,10);
+  assert.equal(Object.hasOwn(continued.request,'briefMode'),false);assert.equal(calls,1);
+  // Draft open consumes the previously captured request and does not prompt.
+  const draft=tools.find(t=>t.name==='cgi_director_draft_open').execute({title:'今次广告'},{agent:{session}});
+  assert.ok(draft.draftId);assert.equal(calls,1);
+  await run({...args,ratio:'9:16',briefMode:'continue'});
+  seq++;assert.equal((await run({...args,briefMode:'continue'})).decision.ratio,'9:16');assert.equal(calls,1);
   await run(args,{...session,id:'another'});assert.equal(calls,2);
-  seq++;await run(args);assert.equal(calls,3);
-  await run({...args,goal:'新的短片'});assert.equal(calls,4);
+  seq++;await run({...args,briefMode:'new'});assert.equal(calls,3);
+  await run({...args,briefMode:'new',goal:'同一轮再次补充目标'});assert.equal(calls,3);
+  seq++;await run({...args,briefMode:'new'});assert.equal(calls,4);
+  await run({...args,subject:'民勤金红宝蜜瓜',briefMode:'continue'});assert.equal(calls,5);
+  seq++;await run({...args,subject:'民勤金红宝蜜瓜',briefMode:'reselect'});assert.equal(calls,6);
+  await run({...args,subject:'民勤金红宝蜜瓜',briefMode:'reselect'});assert.equal(calls,6);
+});
+test('旧宿主无轮次事件且会话对象重建时，当前目标选过画幅就不重复弹窗',async()=>{
+  let calls=0;
+  const ctx={get:n=>n==='userQuestions'?{ask:async()=>{calls++;return {answers:[{id:'cgi_ratio',selected:['9:16 竖屏']}]};}}:null};
+  const tool=makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='cgi_director_brief');
+  const args=request();delete args.ratio;
+  const run=a=>tool.execute(a,{agent:{session:{...execution.agent.session}}});
+  await run({...args,briefMode:'new'});
+  assert.equal((await run(args)).decision.ratio,'9:16');
+  assert.equal((await run({...args,briefMode:'continue',goal:'改写创意'})).decision.ratio,'9:16');
+  assert.equal(calls,1);
+  await run({...args,briefMode:'new'});assert.equal(calls,2);
+  await run({...args,briefMode:'new',subject:'不同产品'});assert.equal(calls,3);
+});
+test('并行简报只发出一次真实画幅问答，所有同一创作复用答复',async()=>{
+  let calls=0,answer;
+  const host=new Promise(resolve=>{answer=resolve;});
+  const ctx={get:n=>n==='userQuestions'?{ask:()=>{calls++;return host;}}:null};
+  const tool=makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='cgi_director_brief');
+  const args=request();delete args.ratio;
+  const run=a=>tool.execute(a,{agent:{session:{...execution.agent.session,readEvents:async()=>[{type:'turn/start',seq:12}]}}});
+  const first=run(args),second=run({...args,briefMode:'new',durationSeconds:10});
+  await new Promise(resolve=>setImmediate(resolve));assert.equal(calls,1);
+  answer({answers:[{id:'cgi_ratio',selected:['9:16 竖屏']}]});
+  const [a,b]=await Promise.all([first,second]);
+  assert.equal(a.decision.ratio,'9:16');assert.equal(b.decision.ratio,'9:16');
+  assert.equal(b.ratioSelection.reused,true);assert.equal(calls,1);
+});
+test('取消不自动重复弹窗，文字确认可以继续；缓存比例不支持时明确阻塞',async()=>{
+  let calls=0,seq=1,route=cfg().route;
+  const ctx={get:n=>n==='userQuestions'?{ask:async()=>{calls++;return undefined;}}:null};
+  const tool=makeTools(ctx,{}, {configSource:()=>({...cfg(),route})}).find(t=>t.name==='cgi_director_brief');
+  const args=request();delete args.ratio;
+  const run=a=>tool.execute(a,{agent:{session:{...execution.agent.session,readEvents:async()=>[{type:'turn/start',seq}]}}});
+  const cancelled=await run(args);assert.equal(cancelled.canPrepare,false);assert.equal(cancelled.ratioSelection.status,'cancelled');
+  seq++;const retry=await run({...args,briefMode:'continue'});assert.equal(retry.canPrepare,false);assert.equal(calls,1);
+  assert.equal((await run({...args,ratio:'9:16',briefMode:'continue'})).canPrepare,true);
+  route={...route,ratios:['16:9']};
+  const unsupported=await run({...args,briefMode:'continue'});
+  assert.equal(unsupported.decision.ratio,'9:16');assert.equal(unsupported.canPrepare,false);
+  assert.equal(unsupported.ratioSelection.status,'unsupported');assert.equal(calls,1);
+  assert.equal((await run({...args,ratio:'16:9',briefMode:'continue'})).canPrepare,true);
+});
+test('换新商品时停止旧问题，迟到答复不能覆盖最新简报',async()=>{
+  let calls=0,answer;
+  const firstAnswer=new Promise(resolve=>{answer=resolve;});
+  const ctx={get:n=>n==='userQuestions'?{ask:()=>++calls===1?firstAnswer:Promise.resolve({answers:[{id:'cgi_ratio',selected:['9:16 竖屏']}]})}:null};
+  const tools=makeTools(ctx,{}, {configSource:()=>cfg()});
+  const tool=tools.find(t=>t.name==='cgi_director_brief');
+  const args=request();delete args.ratio;
+  const first=tool.execute(args,execution);await new Promise(resolve=>setImmediate(resolve));
+  const second=await tool.execute({...args,subject:'车厘子',briefMode:'new'},execution);
+  answer({answers:[{id:'cgi_ratio',selected:['16:9 横屏']}]});
+  assert.equal((await first).ratioSelection.status,'superseded');
+  assert.equal(second.decision.ratio,'9:16');assert.equal(calls,2);
+  const draft=tools.find(t=>t.name==='cgi_director_draft_open').execute({title:'新商品广告'},execution);
+  assert.ok(draft.draftId);
+});
+test('真实文字画幅优先于未完成问答，迟到弹窗答案不能覆盖已明确比例',async()=>{
+  let calls=0,answer;
+  const pending=new Promise(resolve=>{answer=resolve;});
+  const ctx={get:n=>n==='userQuestions'?{ask:()=>{calls++;return pending;}}:null};
+  const tool=makeTools(ctx,{}, {configSource:()=>cfg()}).find(t=>t.name==='cgi_director_brief');
+  const args=request();delete args.ratio;
+  const first=tool.execute(args,execution);await new Promise(resolve=>setImmediate(resolve));
+  const direct=await tool.execute({...args,ratio:'9:16',briefMode:'continue'},execution);
+  answer({answers:[{id:'cgi_ratio',selected:['16:9 横屏']}]});
+  assert.equal((await first).ratioSelection.status,'superseded');
+  assert.equal(direct.decision.ratio,'9:16');
+  assert.equal((await tool.execute(args,execution)).decision.ratio,'9:16');
+  assert.equal(calls,1);
 });
