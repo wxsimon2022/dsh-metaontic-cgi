@@ -199,7 +199,7 @@ test('模拟已确认外观与切面的民勤蜜瓜：15秒完整创意、一段
 });
 
 test('产品创意编译只在所属段落执行高潮/收束，画幅由用户选择且不新增请求',()=>{
- const s=cgiStory();s.creative.request.ratio='9:16';s.creative.request.durationSeconds=20;
+ const s=cgiStory();s.creative.request.ratio='9:16';s.creative.request.durationSeconds=20;s.creative.request.goal='生成20秒天水花牛苹果宣传大片';
  const shots=s.storyboard.shots;
  for(const shot of shots){shot.startMs*=2;shot.endMs*=2;}
  // Explicit independent segment boundaries for demonstration; same source and product.

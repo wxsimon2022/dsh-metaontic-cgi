@@ -20,6 +20,8 @@ import {recommendBrief} from '../businesses/director/brief.js';
 import {resolveConfig} from '../providers/seedance/config.js';
 import {askVideoRatio} from './ratio-question.js';
 import {presentPlan,splitPromptVisibility,promptVisibilitySchema} from './plan-presentation.js';
+import {createDirectorDrafts,directorDraftSchema,draftCompileSchema} from './director-drafts.js';
+import {createDirectorIntent,currentTurn} from './director-intent.js';
 
 export function selectedPreset(context,ctx) {
   const agent=context?.agent, session=agent?.session;
@@ -43,6 +45,21 @@ export function makeTools(ctx,config={},dependencies={}) {
   const keyframeHost=dependencies.keyframeHost??createKeyframeHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
   const visualHost=dependencies.visualHost??createVisualHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),exec=>exec?.agent?.ctx?.get?.('llm')??ctx.get?.('llm'));
   const referenceAnalysis=dependencies.referenceAnalysis??createReferenceVideoAnalysis({getAttachments:exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),host:visualHost});
+  const drafts=dependencies.drafts??createDirectorDrafts();
+  const intent=dependencies.intent??createDirectorIntent();
+  function previewSource(source,includePrompts,exec){
+    let resolved;
+    try{resolved=(dependencies.configSource??(()=>resolveConfig(config)))();}
+    catch{throw Error('当前渠道配置不可读，请先提供文字草案或修复设置');}
+    intent.assertSource(exec,source,resolved.route);
+    const compile=attachmentLookup=>{
+      try{
+        const preview=storyboardPreview(compileDirectorSource(source,resolved.route,{attachmentLookup,researchLookup:(id,subject)=>research.lookup(sessionOwner(exec),id,subject),referenceLookup:id=>referenceAnalysis.lookup(sessionOwner(exec),id)}));
+        return presentPlan({...preview,configured:resolved.configured===true,canPrepare:resolved.configured===true&&preview.quality.readyForReview},includePrompts);
+      }catch(error){return storyboardLayoutFailure(error,{configured:resolved.configured===true});}
+    };
+    return source.storyboard?.references?.some?.(r=>r?.attachmentId)?materials.lookup(exec).then(compile):compile();
+  }
   return [
     ...referenceVideoTools(referenceAnalysis,guard,ctx),
     {name:'cgi_materials',description:'只读列出当前 DSH 会话真实用户上传的图片附件 ID、格式与尺寸；仅返回元数据，不返回路径或图片字节。不自动选图、不上传、不计费。用户提供照片或要求严格实物还原时优先调用；其他商品必须重新确认素材归属。',parameters:object({},[]),execute(args,exec){guard(exec,ctx);return materials.list(exec);}},
@@ -66,11 +83,7 @@ export function makeTools(ctx,config={},dependencies={}) {
         const session=exec.agent.session;
         // A pre-production draft has no project ID. Only reuse an answer within
         // the same host turn, and only for an unchanged creative objective.
-        let turn;
-        try{
-          const events=await session.readEvents?.();
-          turn=events?.findLast(e=>e.type==='turn/start')?.seq;
-        }catch{} // Missing turn identity must never imply a default ratio.
+        const turn=await currentTurn(exec); // Missing turn identity must never imply a default ratio.
         const key=Number.isSafeInteger(turn)?JSON.stringify([turn,args.subject,args.goal,args.scene,args.platform,args.durationSeconds,args.campaignType]):null;
         let brief=recommendBrief(args,route??null);
         let ratioSelection={status:brief.blockers.some(b=>b.code==='UNSUPPORTED_RATIO')?'unsupported':'user_stated'};
@@ -86,27 +99,31 @@ export function makeTools(ctx,config={},dependencies={}) {
         if(key&&brief.request.ratio&&brief.ratioOptions.includes(brief.request.ratio)&&!exec.signal?.aborted)
           ratios.set(session,{key,ratio:brief.request.ratio});
         else ratios.delete(session);
+        intent.capture(exec,brief,turn);
         const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,inlineImages:route.inlineImages===true,allowAudio:route.allowAudio}:null;
         return {...brief,ratioSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
       },
     },
     {
+      name:'cgi_director_draft',
+      description:'正式制作优先使用本工具分块暂存草稿，避免长 JSON 解析失败。start 仅传 title 和 creative，返回 draftId；write 传 draftId 与 part，每次只有一个字段：style、subject、location、shot（每次一镜）、reference、group、editorial、campaign、visualDesign（先主设计，含 productIdea/productionDesign，不含 effects/motionDesign）、effect（每次一镜）、motionArt、motionEvent（每次一镜）、typographyPlan 或 referenceTransfer。相同 ID 的条目完整替换，不重复追加。status 仅返回已经写入的模块和 ID。全部写完再调用 cgi_director_compile_draft；不裁剪完整内容、不提交、不计费，草稿仅限当前会话且临时保留一小时。',
+      parameters:directorDraftSchema,
+      execute(args,exec){guard(exec,ctx);if(args?.action==='start'){let route;try{route=(dependencies.configSource??(()=>resolveConfig(config)))().route;}catch{} intent.assertSource(exec,args,route);}return drafts.execute(args,sessionOwner(exec));},
+    },
+    {
+      name:'cgi_director_compile_draft',
+      description:'推荐的正式制作编译入口，只传实际草稿 draftId，不重发分镜。与 cgi_director_compile 执行完全相同的校验、素材绑定、质量规则及 Seedance 编译；错误按字段修复暂存模块后重试。正常制作省略 includePrompts，用户明确索取才 true。返回 previewDigest；质量通过后以 draftId、previewDigest 调用 cgi_video_prepare_draft。',
+      parameters:promptVisibilitySchema(draftCompileSchema),
+      execute(args,exec){guard(exec,ctx);const {source,includePrompts}=splitPromptVisibility(args);return previewSource(drafts.read(source.draftId,sessionOwner(exec)),includePrompts,exec);},
+    },
+    {
       name:'cgi_director_compile',
-      description:'只读预览专业分镜：输入 title、简报 creative、视觉一致性档案和结构化镜头 storyboard。visualBible 仅包含 style、subjects、locations；editorial、campaign、visualDesign 是 storyboard 同级字段。格式错误返回 needs_revision 与具体字段路径，Agent 内部修复再编译。按真实渠道配置自动分组或校验显式分组、原始台词、首尾状态和素材绑定，增加全片 editorial 与逐镜 beat，返回导演质量规则 quality（含 CGI Motion Design 动态事件与视觉交接、商业视觉契约、商品介绍及宣传大片创意契约、商品真实性档案、场景和素材依据；错误须整改、警告需核对），编译每段 Seedance 提示词并返回 previewDigest。默认只返回供用户审核的方案/镜头/规格，不返回完整执行提示词；只有用户主动要求查看才传 includePrompts=true。不会保存、提交、收费或评估实际成片。无密钥时仍可预览合法配置。',
+      description:'兼容短小的完整结构输入；复杂 CGI 不要使用此入口，改为 cgi_director_draft 与 cgi_director_compile_draft。只读预览专业分镜：输入 title、简报 creative、视觉一致性档案和结构化镜头 storyboard。visualBible 仅包含 style、subjects、locations；editorial、campaign、visualDesign 是 storyboard 同级字段。格式错误返回 needs_revision 与具体字段路径，Agent 内部修复再编译。按真实渠道配置自动分组或校验显式分组、原始台词、首尾状态和素材绑定，增加全片 editorial 与逐镜 beat，返回导演质量规则 quality（含 CGI Motion Design 动态事件与视觉交接、商业视觉契约、商品介绍及宣传大片创意契约、商品真实性档案、场景和素材依据；错误须整改、警告需核对），编译每段 Seedance 提示词并返回 previewDigest。默认只返回供用户审核的方案/镜头/规格，不返回完整执行提示词；只有用户主动要求查看才传 includePrompts=true。不会保存、提交、收费或评估实际成片。无密钥时仍可预览合法配置。',
       parameters:promptVisibilitySchema(directorSourceSchema),
       execute(args,exec){
         guard(exec,ctx);
-        let resolved;
-        try{resolved=(dependencies.configSource??(()=>resolveConfig(config)))();}
-        catch{throw Error('当前渠道配置不可读，请先提供文字草案或修复设置');}
         const {source,includePrompts}=splitPromptVisibility(args);
-        const compile=attachmentLookup=>{
-          try{
-            const preview=storyboardPreview(compileDirectorSource(source,resolved.route,{attachmentLookup,researchLookup:(id,subject)=>research.lookup(sessionOwner(exec),id,subject),referenceLookup:id=>referenceAnalysis.lookup(sessionOwner(exec),id)}));
-            return presentPlan({...preview,configured:resolved.configured===true,canPrepare:resolved.configured===true&&preview.quality.readyForReview},includePrompts);
-          }catch(error){return storyboardLayoutFailure(error,{configured:resolved.configured===true});}
-        };
-        return source.storyboard?.references?.some?.(r=>r?.attachmentId)?materials.lookup(exec).then(compile):compile();
+        return previewSource(source,includePrompts,exec);
       },
     },
     {
@@ -131,7 +148,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       execute(args,exec){guard(exec,ctx);return validatePlan(args);},
     },
     ...createKeyframeTools(ctx,config,guard,{...dependencies,materials,keyframeHost,visualHost}),
-    ...createVideoTools(ctx,config,guard,{...dependencies,materials,visualHost,referenceLookup:(owner,id)=>referenceAnalysis.lookup(owner,id),researchLookup:(owner,id,subject)=>research.lookup(owner,id,subject)}),
+    ...createVideoTools(ctx,config,guard,{...dependencies,drafts,intent,materials,visualHost,referenceLookup:(owner,id)=>referenceAnalysis.lookup(owner,id),researchLookup:(owner,id,subject)=>research.lookup(owner,id,subject)}),
   ];
 }
 export function mount(ctx,config={},dependencies={}) {
@@ -176,7 +193,10 @@ export function mount(ctx,config={},dependencies={}) {
     const keyframeHost=dependencies.keyframeHost??createKeyframeHost(attachmentFor);
     const referenceAnalysis=dependencies.referenceAnalysis??createReferenceVideoAnalysis({getAttachments:attachmentFor,host:visualHost});
     add(()=>referenceAnalysis.clear());
-    for(const tool of makeTools(ctx,config,{...dependencies,store,materials,visualHost,keyframeHost,referenceAnalysis,research:dependencies.research??research})) {
+    const drafts=dependencies.drafts??createDirectorDrafts();
+    const intent=dependencies.intent??createDirectorIntent();
+    add(()=>{drafts.clear();intent.clear();});
+    for(const tool of makeTools(ctx,config,{...dependencies,drafts,intent,store,materials,visualHost,keyframeHost,referenceAnalysis,research:dependencies.research??research})) {
       add(ctx.tools.register({
         output:{
           schema:{type:'object'},

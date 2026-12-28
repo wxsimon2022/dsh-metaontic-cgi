@@ -21,7 +21,11 @@ export function deliveryMetadata(value){
     !['16:9','9:16'].includes(value.ratio)||!['480p','720p'].includes(value.resolution))return null;
   return {version:1,projectId:value.projectId,segmentId:value.segmentId,owner:value.owner,
     localPath:value.localPath,bytes:value.bytes,durationMs:value.durationMs,segmentCount:value.segmentCount,segmentIndex:value.segmentIndex,
-    ratio:value.ratio,resolution:value.resolution,title:typeof value.title==='string'?value.title.slice(0,120):'视频'};
+    ratio:value.ratio,resolution:value.resolution,
+    ...(typeof value.subject==='string'&&value.subject.trim()?{subject:value.subject.slice(0,120)}:{}),
+    ...(Number.isSafeInteger(value.actualDurationMs)&&value.actualDurationMs>0?{actualDurationMs:value.actualDurationMs}:{}),
+    ...(['match','mismatch','inconclusive'].includes(value.technicalStatus)?{technicalStatus:value.technicalStatus}:{}),
+    title:typeof value.title==='string'?value.title.slice(0,120):'视频'};
 }
 function baseUrl(base){
   try{const url=new URL(base);return ['https:','http:'].includes(url.protocol)||url.protocol==='dsh-app:'&&url.host==='app'?url:null;}catch{return null;}

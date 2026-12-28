@@ -21,17 +21,20 @@ UI 未保存密钥时支持上述新的 CGI 环境变量和直接宿主配置；
 当前制作约束仅 16:9 / 9:16，480p / 720p。显式指定原生音频。保守使用纯文本、HTTPS 单首帧或首尾帧；全参考按配置启用但未使用真实渠道验证。本地图片附件可通过宿主读取并按显式开启的 Base64 能力提交，不需要另设上传服务。尚未实现视频/音频参考、编辑、延长等；不会假装支持。选择型号不是模型探活，实际 API 密钥权限、余额、分辨率和能力尚需真实验收。
 
 ## P2 创作需求到制作方案
+- 新商品必须使用新简报和新草稿。当前会话最新简报约束后续编译/保存中的商品名称、明确产地和制作规格；可核实同一宿主轮次时检查审核、提交、状态和取件项目是否匹配。历史项目仍可在另一个轮次显式取件。对单一、明确的目标原文片长（如“生成一个10S的车厘子宣传大片”）解析并保留，冲突不默认替换。此为结构约束，不是自然语言身份识别。
+- 8–15 秒默认产品 CGI：以商品独特特征设计主运动，商品事件预算不少于40%，长静止和过长显式末镜留停会阻止审核；明确慢节奏/极简/长镜头保留创作自由。实际效果仍需真实成片审查，不保证生成模型严格执行。
 - cgi_director_brief 为只读、无渠道网络/计费工具，输入同一个 Agent 从对话提取的主体、目标、题材、真实用户事实/硬约束、逐字台词和未决冲突。只传用户已经明确的制作规格；不把推断写成用户决策。
 - 默认推荐单段约15秒（受当前配置上限约束）、480p（以节省成本为目标，明确要求720p则保留）；画幅由用户明确选择16:9横屏或9:16竖屏，未提供即调用宿主单选问答，无法取得明确选择时返回 RATIO_CHOICE_REQUIRED 并等待文字回复；原生音频根据内容与配置能力推荐。明确用户选择优先，不支持的规格集中返回 blockers，不静默替换。已保存项目使用原冻结规格；旧默认720p方案若局部改稿会触发默认分辨率变化，要求明确保留或变更规格后重新编译完整方案。无法读取合法渠道配置仍允许设计草案，不能提交制作。
 - 返回 request、decision、sources（user_stated / director_proposed / user_choice_required）、ratioOptions、ratioSelection、模型/能力、分段建议和警告。sources 表示 Agent 提取、宿主画幅选择或工具推荐的来源，画幅选择不等同于制作审核/费用授权。已明确画幅不重复询问；取消、无效答复或宿主不可用不自动选定比例。缺少画幅的方案无法编译或保存。已保存历史方案继续使用冻结画幅；如果旧方案没有记录用户选择，局部改稿须确认画幅并重新编译完整方案。canPrepare 仅说明配置与简报允许保存草案，不代表渠道已探活或用户已审核。
-- cgi_video_prepare 新方案必需 title、creative:{request,treatment}、storyboard 及 previewDigest（P3 编译预览摘要），六项 treatment 为核心表达、开场、发展、结尾、视觉风格及声音设计。实际规格按当前 route 重新推荐并校验一致性；source 与 decision 由服务端计算。未决冲突不保存，台词按原文及顺序检查（说话人文本须明确出现在相应台词前；不等同于真实音色/口型审核）。台词时长仅作粗略提示。
+- 新制作方案通过 cgi_director_draft 分块写入 title、creative:{request,treatment} 与完整 storyboard，cgi_director_compile_draft 返回 previewDigest，cgi_video_prepare_draft 只传同一 draftId 及 previewDigest（P3 编译预览摘要）；六项 treatment 为核心表达、开场、发展、结尾、视觉风格及声音设计。实际规格按当前 route 重新推荐并校验一致性；source 与 decision 由服务端计算。未决冲突不保存，台词按原文及顺序检查（说话人文本须明确出现在相应台词前；不等同于真实音色/口型审核）。台词时长仅作粗略提示。
 - 方案摘要包含导演核心表达及推荐规格，Agent 先展示面向用户的核心创意、规格、分镜、原始台词/声音和参考素材用途，再通过 cgi_video_review 一次确认内容和规格；cgi_video_submit 仍单独取得本段费用授权。新简报及创意归入生产 digest，改稿不会沿用旧审核。P1 已保存项目继续支持查询、审核和提交，新制作须按 P4 契约。
 - 当前仅生成独立片段，长片无法保证合成；只写剧本/分镜/提示词时不触发视频生成。
 
 ## P3 专业分镜与镜头编译
 - 同一 Agent 根据题材策略设计结构化 storyboard：统一视觉档案（风格、主体、场景）、完整时间轴，以及可选的真实图片素材、生成段分组。每镜明确叙事目的、主体与场景、动作、景别、机位、运镜路径、构图、焦点、光色、声音、入镜与出镜状态及转场。镜头语言由 Agent 选择，编译器执行结构与一致性校验，不是第二个 Agent。
-- cgi_director_compile 按当前合法渠道能力校验时间轴、素材与原话，编译 Seedance 提示词。无参考时按合法镜头切点自动分组；有参考时显式绑定每段图片顺序和用途。连续镜头必须匹配场景与相邻状态，不能从连续动作中间跨请求切开；单镜超过时长上限时先调整分镜。
-- previewDigest 绑定实际规格、简报、视觉档案、分镜及生成提示词。正常对话和工具返回仅展示方案/分镜摘要，实际执行提示词留在编译和保存层；用户明确要求查看时，cgi_director_compile、cgi_video_revise_shot(s) 或 cgi_video_projects read 可传 includePrompts=true，读取完整原文。展示开关不改变摘要、实际请求或审核。禁止用宿主不支持的 HTML 折叠标签包裹提示词。预览不请求生成、不保存制作项目，素材 URL 预览仅展示标识、角色及主机名。准备项目时重新编译完整源数据，拒绝旧摘要或自行修改的提示词。
+- cgi_director_draft 的 start/write/status 分别新建、单模块或逐镜写入、查看条目摘要；同 ID 完整替换，草稿仅限当前会话，空闲一小时过期，重启不保留。单次写入最多 9000 JSON 字符，不截断源字段。删除条目、换商品或重构时新建草稿。兼容旧 cgi_director_compile / cgi_video_prepare 的短结构，但不再用于复杂 CGI 主流程。
+- cgi_director_compile_draft 按当前合法渠道能力校验时间轴、素材与原话，编译 Seedance 提示词。无参考时按合法镜头切点自动分组；有参考时显式绑定每段图片顺序和用途。连续镜头必须匹配场景与相邻状态，不能从连续动作中间跨请求切开；单镜超过时长上限时先调整分镜。
+- previewDigest 绑定实际规格、简报、视觉档案、分镜及生成提示词。正常对话和工具返回仅展示方案/分镜摘要，实际执行提示词留在编译和保存层；用户明确要求查看时，cgi_director_compile_draft（或兼容的 cgi_director_compile）、cgi_video_revise_shot(s) 或 cgi_video_projects read 可传 includePrompts=true，读取完整原文。展示开关不改变摘要、实际请求或审核。禁止用宿主不支持的 HTML 折叠标签包裹提示词。预览不请求生成、不保存制作项目，素材 URL 预览仅展示标识、角色及主机名。准备项目时重新编译完整源数据，拒绝旧摘要或自行修改的提示词。
 - cgi_video_revise_shot 指定已有项目及单镜，先 preview 再 prepare（提供匹配的新摘要），可修改动作、摄影、光色、声音、首尾状态或转场细节；不改变镜头时间、角色身份、素材、原始台词或其他镜头。返回受影响生成段，新计划保持独立，不继承旧审核、生成任务或下载结果。
 - 视觉一致性是提示词及结构约束，不保证实际模型身份保持、物理运动、表演、对白音色或真实成片质量；当前支持可选的真实画面抽样审查，不做完整音视频理解、连续续拍或自动拼接。
 
@@ -70,9 +73,9 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 ## 工具
 - cgi_director_brief：只读需求简报、画幅选择、规格推荐及冲突检查
 - cgi_director_rules / cgi_director_validate：本地导演知识、时间轴校验
-- cgi_director_compile：结构化分镜校验、编译、创意质量报告及只读预览
+- cgi_director_draft / cgi_director_compile_draft：分块暂存、短 ID 编译、创意质量报告及只读预览（兼容 cgi_director_compile）
 - cgi_video_config / cgi_video_plan：读取配置、计算合法生成段
-- cgi_video_prepare / cgi_video_review：重新编译校验摘要、保存与真实方案审核
+- cgi_video_prepare_draft / cgi_video_review（兼容 cgi_video_prepare）：重新编译校验摘要、保存与真实方案审核
 - cgi_video_revise_shot / cgi_video_revise_shots：单镜或多镜联合改稿预览与新草案
 - cgi_video_retake：同方案单段独立下一版草案，不继承审批或任务
 - cgi_video_result_feedback：只读匹配用户成片反馈与计划镜头
@@ -138,6 +141,7 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 - 所有 CGI 元素仅是同一个 Seedance 请求中的画面目标；不引入新 API、渲染器、视频参考上传、付费图片或额外生成。商品档案和真实参考不因视觉特效放宽；严格商品复原仍需真实参考。已保存旧方案保持冻结，改变整体动效契约需完整重编。
 
 ## 对话内视频交付
+- 视频卡展示原生成视频、计划与真实轨道片长（未知则标待核实）；技术检查不符时展示规格异常而非已验收成片。已绑定同会话其他项目/段的渠道任务 ID 不得复用；保留原文件及历史任务，不自动重拍。
 - cgi_video_download 仅在真实已成功、已取件且固定项目文件校验通过时，返回指定生成段的交付记录。DSH 工具的 presentationMeta 提供持久化结果，由 uiConversation 的独立会话节点渲染 HTML video（播放、暂停、进度、全屏、下载），不随工具过程折叠，不依赖 Agent 写 Markdown 链接。旧会话没有交付元数据时，在原会话再次调用下载工具即可复用文件，绝不重新生成。
 - 使用 DSH 已认证 connection.fetch 注册仅限项目/会话/生成段的 GET/HEAD 视频路由，按固定输出路径检查原任务状态、归属、大小、文件类型，支持单范围 Range、206/416；不接收任意路径，不返回渠道签名 URL。旧宿主尝试原生 /api/file（宿主默认大小限制），小文件播放失败时尝试同源有界 Blob，离开界面释放对象 URL，不上传视频。宿主缺少会话节点、文件已移动或编码不支持时保留本地文件，告知用户并提供下载/重试；不自动重拍。
 - 依据 [DSH 工具契约](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/core/tools/src/contracts.ts)、[会话媒体路由](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/api/session-controller/src/media-references.ts) 与宿主聊天节点扩展；仍需真实 DSH Mac/Windows 验证播放器渲染、历史恢复、编码兼容与媒体路由。

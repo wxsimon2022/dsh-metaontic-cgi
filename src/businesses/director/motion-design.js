@@ -58,6 +58,13 @@ export function assessMotionDesign(story,brief,add,referenceProfile){
   const product=active.filter(e=>e.kind!=='graphic'&&['product','feature','medium','use'].includes(e.carrier));
   if(required&&(!product.length||!product.some(e=>e.shotId===d.climaxShotId)&&d.productIdea?.climaxType!=='context_metaphor'))
     add('MOTION_PRODUCT_EVENT_MISSING','error','缺少以商品本身或真实特征为载体的动态高潮。','以真实轮廓、材料、结构或用途驱动动态事件。未知内部不可拆解。',[d.climaxShotId]);
+  if(required&&d.approach==='cgi_tvc'&&d.productIdea?.climaxType!=='context_metaphor'){
+    const duration=shots.at(-1).endMs,heavy=events.filter(e=>['product','feature','medium','use'].includes(e.carrier)&&!['hold','pose','graphic'].includes(e.kind));
+    const productMs=heavy.reduce((n,e)=>{const s=shots.find(x=>x.id===e.shotId);return n+s.endMs-s.startMs;},0);
+    const deliberate=/慢节奏|极简|一镜到底|长镜头|slow.paced|minimal|single.take/iu.test([brief.request.style,...brief.request.constraints].filter(Boolean).join('；'));
+    if(!deliberate&&duration>=8000&&duration<=15000&&productMs<duration*.4)
+      add('CGI_PRODUCT_EVENT_BUDGET','error','真实商品/特征的动态时间少于全片40%，背景图形或静态留停占据过多。','缩短环境装饰，设计可读的商品进入、真实表面或使用揭示、主体高潮及简洁收束；不强加水花或切面。');
+  }
   if(required&&shots.length>=3&&(new Set(active.map(e=>e.kind)).size<2||new Set(active.map(e=>e.tempo)).size<2))
     add('MOTION_RHYTHM_FLAT','error','动态事件或运动节奏重复。','安排至少两种互补事件和加速/减速节奏；无需增加素材或段数。');
   for(let i=0;i<events.length;i++){

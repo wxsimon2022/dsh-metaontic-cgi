@@ -7,7 +7,7 @@ const type=value=>value===undefined?'missing':value===null?'null':Array.isArray(
 const root='storyboard.visualBible';
 const issue=(path,message,expected,actualType)=>({
   code:'STORYBOARD_LAYOUT_INVALID',severity:'error',path,message,expected,actualType,
-  recommendation:'按该字段契约修正原分镜，再调用 cgi_director_compile。'
+  recommendation:'按该字段契约修正原分镜，分块草稿使用 cgi_director_compile_draft 重新编译；短结构兼容入口仍为 cgi_director_compile。'
 });
 
 export class StoryboardLayoutError extends Error{

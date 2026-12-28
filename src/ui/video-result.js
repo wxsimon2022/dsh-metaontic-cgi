@@ -70,11 +70,13 @@ export function createVideoResultNode(React,{getBase=()=>document.baseURI,reques
     const failed=!src&&!loading||stage===3;
     const primaryDownload=playbackUrl(getBase(),delivery,{download:true});
     const download=stage===1?native:blobUrl||primaryDownload||native;
-    const title=delivery.segmentCount===1?'完成视频':`生成片段 ${delivery.segmentIndex}/${delivery.segmentCount}`;
+    const title=delivery.technicalStatus==='mismatch'?'规格不符 · 原视频':delivery.segmentCount===1?'生成视频':`生成片段 ${delivery.segmentIndex}/${delivery.segmentCount}`;
     return h('figure',{className:'mcgi-video-card','data-metaontic-cgi-video':'true',style:{margin:'10px 0',border:'1px solid var(--dsw-alias-border-l2,#d8dce2)',borderRadius:12,overflow:'hidden',maxWidth:640}},
       h('figcaption',{style:{display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:8,padding:'10px 12px',flexWrap:'wrap'}},
         h('strong',{style:{fontSize:14,overflowWrap:'anywhere'}},title+' · '+delivery.title),
-        h('small',{style:{opacity:.7}},`${delivery.durationMs/1000} 秒 · ${delivery.ratio} · ${delivery.resolution}`)),
+        h('small',{style:{opacity:.7}},(delivery.actualDurationMs?`实际 ${delivery.actualDurationMs/1000} 秒 · 计划 ${delivery.durationMs/1000} 秒`:`计划 ${delivery.durationMs/1000} 秒 · 实际时长待核实`)+` · ${delivery.ratio} · ${delivery.resolution}`)),
+      delivery.subject?h('div',{style:{padding:'0 12px 8px',fontSize:12,opacity:.8}},'商品/主体：'+delivery.subject):null,
+      delivery.technicalStatus==='mismatch'?h('div',{role:'status',style:{padding:'0 12px 8px',fontSize:12,color:'#b45309'}},'实际文件与生成规格不符，保留原片供检查，未通过技术验收。'):null,
       src?h('video',{key:src,src,controls:true,playsInline:true,preload:'metadata',onError:error,'aria-label':title,referrerPolicy:'no-referrer',
         style:{display:'block',width:'100%',maxHeight:430,aspectRatio:delivery.ratio.replace(':',' / '),objectFit:'contain',background:'#111317'}}):
         h('div',{role:'status',style:{padding:18,fontSize:13}},

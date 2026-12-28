@@ -16,10 +16,11 @@ function planContext(project,segment,shots){
   const visual=project.spec.storyboard?.visualDesign;
   const idea=visual?.productIdea,production=visual?.productionDesign;
   const shotIds=new Set(shots.map(s=>s.id));
-  return {title:project.spec.title,expectedDurationMs:segment.endMs-segment.startMs,ratio:project.spec.ratio,
+  return {title:project.spec.title,requestedSubject:project.spec.creative?.request?.subject??null,expectedDurationMs:segment.endMs-segment.startMs,ratio:project.spec.ratio,
     shots,subjects:bible?.subjects?.filter(s=>shots.some(shot=>shot.subjectIds?.includes(s.id)))??[],
     locations:bible?.locations?.filter(l=>shots.some(shot=>shot.locationId===l.id))??[],
     coreMessage:project.spec.creative?.treatment?.coreMessage??null,
+    reviewPriority:'先核对用户商品类别与档案外观、果皮/材质自然度和实际画面产品识别，再判断开场是否吸引、主体是否有信息增量、高潮是否与商品直接因果相关、重复停留及结尾构图。无身份参考只能判断大类及可见外观，不鉴定品种或品牌。',
     visualStyle:bible?.style??null,
     requiredReviewDimensions:requiredVisualDimensions(Boolean(idea)),
     ...(idea?{commercialVisual:{subjectId:idea.subjectId,feature:idea.feature,

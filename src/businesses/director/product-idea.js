@@ -27,6 +27,8 @@ export function assessProductIdea(story,brief,direction,add){
   }
   const byShot=new Map(story.shots.map(s=>[s.id,s]));
   const subject=products.find(p=>p.id===idea.subjectId);
+  const requested=compact(brief.request.subject),origin=compact(brief.request.origin);
+  const canonical=name=>{const v=compact(name);return origin&&v.startsWith(origin)?v.slice(origin.length):v;};
   const proof=byShot.get(idea.proofShotId),climax=byShot.get(d.climaxShotId),hero=byShot.get(d.heroShotId);
   const effect=d.effects.find(e=>e.shotId===d.climaxShotId);
   const ids=[...new Set([idea.proofShotId,d.climaxShotId,d.heroShotId])];
@@ -34,6 +36,8 @@ export function assessProductIdea(story,brief,direction,add){
   if(!subject||!focus.has(idea.subjectId)){
     add('CGI_IDEA_SUBJECT','error','创意所选商品不是真正可见且核心传播的主体。','绑定 editorial.focusSubjectIds 中实际存在的商品；不能以光环、包装装饰或其他物体代替。',ids);
   }
+  if(required&&subject&&canonical(subject.name)!==canonical(requested))
+    add('CGI_IDEA_IDENTITY_MISMATCH','error','核心商品「'+subject.name+'」与用户明确商品「'+brief.request.subject+'」不一致。','核心档案使用用户原商品名称（可省略用户明确单列的产地），通用类名、别名或替代商品需先明确为同一对象；重建当前商品外观、参考和创意。',ids);
   if(!role(proof,'evidence')||!onScreen(proof)||!onScreen(climax)||!onScreen(hero)||proof.startMs>climax.startMs)
     add('CGI_IDEA_PROOF_CHAIN','error','商品的可见证据、高潮和最终主视觉没有连成同一商品链，或证据晚于高潮。','证据镜头明确呈现该商品并承担 evidence；高潮和末镜均出现同一商品。证据可与高潮共镜，不必额外增加切镜。',ids);
   if(story.campaign&&!story.campaign.evidence.some(e=>e.shotId===idea.proofShotId&&e.kind!=='origin_context'))
@@ -68,6 +72,13 @@ export function assessProductIdea(story,brief,direction,add){
   if(d.approach==='cgi_tvc'&&duration>=4000&&duration<=15000){
     const passiveMs=story.shots.filter(s=>s.id!==d.heroShotId&&(s.beat?.subjectMotion==='still'||['macro','extreme_close'].includes(s.camera.size)&&
       !d.effects.some(e=>e.shotId===s.id&&!['material_reveal','light_reveal','sensory_action'].includes(e.technique)))).reduce((n,s)=>n+s.endMs-s.startMs,0);
+    const deliberate=brief.request.constraints.some(x=>/长(?:时间|镜头)?(?:静止|定格|停留)|慢节奏|极简|一镜到底|长镜头|slow.paced|minimal|single.take/iu.test(x))||/慢节奏|极简|一镜到底|长镜头|slow.paced|minimal|single.take/iu.test(brief.request.style??'');
+    const heroMs=hero.endMs-hero.startMs;
+    const openingClimaxBudget=story.shots.filter(s=>s.id!==d.heroShotId&&s.startMs<climax.startMs&&s.beat?.subjectMotion==='still').reduce((n,s)=>n+s.endMs-s.startMs,0);
+    if(!deliberate&&duration>=8000&&heroMs>duration*.32&&d.heroHoldMs>duration*.25)
+      add('CGI_HERO_HOLD_EXCESS','error','短广告结尾静态留停预算过长，挤压高潮和商品信息。','8–15秒快速商品广告结束通常只需1–2秒稳定停留；缩短明确 heroHoldMs 或末镜，用腾出的时间表现产品动作与可见特征。用户明确偏好长停留时可保留。',[hero.id]);
+    if(!deliberate&&duration>=8000&&openingClimaxBudget>duration*.25)
+      add('CGI_PRE_PEAK_STATIC','error','高潮前大段时间静止，缺少实际商品视觉推进。','不要长时间等商品悬浮或摆拍；让主体进入、接触、真实特征揭示或明确改变空间状态，高潮前形成可读因果。');
     if(passiveMs>duration*.4)add('CGI_IDEA_PASSIVE_BUDGET','warning','静物及普通微距占比超过40%，可能挤压产品动作与高潮。','减少重复纹理和摆拍；保留真实证据时间，把更多时间交给可读的商品事件。');
     if(climax.startMs>duration*.7||climax.endMs-climax.startMs<1000)
       add('CGI_IDEA_CLIMAX_BUDGET','warning','高潮开始过晚或计划不足1秒，商品视觉事件可能不易理解。','提前建立事件、给明确开始/结束状态和收束时间，不为了满足节奏自动增加付费生成。',[d.climaxShotId]);
