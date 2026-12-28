@@ -28,6 +28,7 @@ export function reviewQuestion(project){
   else if(products.some(p=>p.referenceScopes?.includes('product_interior')&&!p.referenceScopes.some(s=>s==='product_exterior'||s==='product_full')))lines.push('部分整品外观没有实物参考。');
   if(fidelity?.locations?.some(l=>l.basis==='creative_design'))lines.push('部分场景为创意示意。');
   if(spec.keyframeBinding)lines.push('已选择 '+spec.keyframeBinding.frames.length+' 张 AI 设计图作全参考（非实物照片）。');
+  if(spec.quality?.voiceDesign?.requiresListeningReview)lines.push('原生旁白/对白需成片实际听审，读音约束不保证零错读。');
   lines.push('确认上方方案？本次不扣费。');
   return {id:'cgi_review',header:'确认方案',question:lines.join('\n'),approveLabel:illustrative?'确认创意示意方案':'确认方案',rejectLabel:'修改方案'};
 }

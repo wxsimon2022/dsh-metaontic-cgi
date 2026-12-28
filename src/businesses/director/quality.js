@@ -1,3 +1,4 @@
+import {assessVoiceDesign} from './voice-design.js';
 import {assessCgiQualityEngine} from './cgi-quality-engine.js';
 import {assessCreativeSelection} from './cgi-creative-lab.js';
 import {assessMotionDesign} from './motion-design.js';
@@ -9,7 +10,7 @@ import {assessProductIdea} from './product-idea.js';
 import {assessProductKnowledge} from './product-knowledge.js';
 import {assessCampaign,recommendCreativeDirection} from './creative-engine.js';
 import {assessProductFidelity} from './product-fidelity.js';
-export const QUALITY_VERSION='director-quality-v14';
+export const QUALITY_VERSION='director-quality-v15';
 const compact=v=>String(v??'').trim().replace(/[\s，。！、；：,.!;:]/gu,'');
 const genericLink=/^(?:自然(?:切换|衔接|过渡|转场)|流畅(?:衔接|过渡)|顺畅(?:衔接|过渡)|切镜|切换|转场|承接上一个镜头|承接上一镜|保持连贯)$/u;
 const role=(shot,name)=>shot.beat?.roles.includes(name)===true;
@@ -91,7 +92,8 @@ export function assessDirectorQuality(story,brief,researchEvidence=[],referenceP
   const cgiProduction=assessCgiProductionDesign(story,brief,add);
   const motionDesign=assessMotionDesign(story,brief,add,referenceProfile);
   const creativeSelection=assessCreativeSelection(story,brief,add);
-  const cgiDirector2=assessCgiQualityEngine(story,brief,add);
-  return {version:QUALITY_VERSION,...(cgiDirector2?{cgiDirector2}:{}),...(creativeSelection?{creativeSelection}:{}),...(motionDesign?{motionDesign}:{}),...(cgiProduction?{cgiProduction}:{}),...(productIdea?{productIdea}:{}),...(visualDirection?{visualDirection}:{}),...(productKnowledge?{productKnowledge}:{}),...(campaign?{campaign}:{}),...(productFidelity?{productFidelity}:{}),readyForReview:!issues.some(x=>x.severity==='error'),issues,
+  const cgiDirector3=assessCgiQualityEngine(story,brief,add);
+  const voiceDesign=assessVoiceDesign(story,brief,add);
+  return {version:QUALITY_VERSION,voiceDesign,...(cgiDirector3?{cgiDirector3}:{}),...(creativeSelection?{creativeSelection}:{}),...(motionDesign?{motionDesign}:{}),...(cgiProduction?{cgiProduction}:{}),...(productIdea?{productIdea}:{}),...(visualDirection?{visualDirection}:{}),...(productKnowledge?{productKnowledge}:{}),...(campaign?{campaign}:{}),...(productFidelity?{productFidelity}:{}),readyForReview:!issues.some(x=>x.severity==='error'),issues,
     notice:'仅检查创意设计字段与可解释编辑规则；不判断真实视频、自然语言创意优劣、模型执行效果或广告真实性。'};
 }

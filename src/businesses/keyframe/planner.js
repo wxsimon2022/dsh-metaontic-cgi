@@ -38,7 +38,7 @@ function compileFrame(story,shot,role,selected,ratio){
   for(const s of subjects){
     lines.push('主体「'+s.name+'」：'+s.appearance+'；锁定 '+s.lockedDetails+'。');
     if(s.knowledge){
-      if(s.knowledge.status==='illustrative')lines.push('商品外观仅为创意示意，不宣称具体实物还原。');
+      if(s.knowledge.status==='illustrative'||s.knowledge.identityKind==='specific'&&!refs.some(r=>s.referenceIds.includes(r.id)&&['product_exterior','product_full'].includes(r.scope)))lines.push('商品外观仅为创意示意，不宣称具体实物还原。');
       const known=s.knowledge.facts.filter(f=>['exterior','material','interior','usage','identity'].includes(f.aspect)).map(f=>f.statement);
       if(known.length)lines.push('已声明特征：'+known.join('；')+'。仅画本镜实际可见的信息。');
       if(s.knowledge.unknowns.length)lines.push('未知信息不要虚构：'+s.knowledge.unknowns.join('；')+'。');

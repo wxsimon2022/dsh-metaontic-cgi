@@ -1,4 +1,4 @@
-// CGI Director 2.0: explainable editorial budgets, not model capabilities or
+// CGI Director 3.0: explainable editorial budgets, not model capabilities or
 // visual quality scores. Never silently change the user's time/ratio/product.
 import {recommendCgiIndustry} from './cgi-industry.js';
 const artProfiles=Object.freeze({
@@ -17,7 +17,7 @@ const artProfiles=Object.freeze({
 export function recommendCgiQualityProfile(request,direction){
   if(direction?.approach!=='cgi_tvc'||!direction.commercialDesignRequired)return undefined;
   const industry=recommendCgiIndustry(request),[style,palette,material,motion]=artProfiles[industry.id]??artProfiles.general;
-  return {version:'cgi-director-quality-v2',industry:industry.id,artProfile:{style,palette,material,motion,
+  return {version:'cgi-director-quality-v3',industry:industry.id,artProfile:{style,palette,material,motion,
     space:'明确主体、辅助物、前中后景；各镜头沿统一视觉母题组织不同构图',light:'锁定主光方向、补光反差与高光规则；不同机位保持合理反射关系'},
     rhythm:{hook:'尽早让当前商品可辨或建立与商品直接相关的视觉悬念',proof:'安排实际可见证据，不用装饰替代卖点',climax:'一项主动态事件有可读的起势、关键变化、结果',hero:'收束到同一商品，避免末镜重新爆发复杂变化'},
     executionPriority:['商品身份及用户硬约束','可见状态与动态因果','构图/主运镜/统一光色','辅助图形与环境'],
@@ -52,6 +52,20 @@ export function assessCgiQualityEngine(story,brief,add){
     return {shotId:s.id,durationMs:ms,roles,productVisible:s.subjectIds.includes(subjectId),mainEvent:e?.kind??null,carrier:e?.carrier??null,
       mainEffect:effect?.technique??null,camera:s.camera.movement,mainDynamic,movingCamera,cautions};
   });
+  // A planned visible subject is not necessarily recognisable: extreme
+  // crops and very wide shots cannot alone establish a product silhouette.
+  const readableSizes=new Set(['full','medium','medium_close','close']);
+  const recognisable=shots.filter(s=>s.subjectIds.includes(subjectId)&&readableSizes.has(s.camera.size));
+  const firstReadable=recognisable[0];
+  const hero=shots.find(s=>s.id===focal.hero);
+  const suspendedMs=rows.filter(r=>r.mainEffect==='suspension').reduce((n,r)=>n+r.durationMs,0);
+  const intentional=/慢节奏|极简|一镜到底|长镜头|slow.paced|minimal|single.take/iu.test([brief.request.style,...brief.request.constraints].filter(Boolean).join('；'));
+  if(short&&!intentional&&(!firstReadable||firstReadable.startMs>2000))
+    add('CGI3_EARLY_PRODUCT_READABILITY',story.editorial?.openingReason?'warning':'error','前2秒缺少可读完整轮廓倾向的核心商品景别。','确保开场能辨认当前商品轮廓、颜色及关键外观；若有必要延迟揭示，给出具体开场理由。微距不能独自承担身份展示。',firstReadable?[firstReadable.id]:[shots[0].id]);
+  if(short&&hero&&!readableSizes.has(hero.camera.size))
+    add('CGI3_HERO_FRAMING','warning','末镜景别偏向极端裁切或遥远环境，可能无法记住完整商品。','主视觉应以商品清晰轮廓、自然材质及无遮挡关键特征收束；根据画幅安排中近景或完整景别。',[hero.id]);
+  if(short&&!intentional&&suspendedMs>duration*.4)
+    add('CGI3_SUSPENSION_DOMINATES','warning','悬浮效果占用超过40%计划时间，可能挤占真实商品信息与高潮。','保留有因果的起势、转折和落位；用真实特征揭示替代重复悬浮，不增加生成段。',rows.filter(r=>r.mainEffect==='suspension').map(r=>r.shotId));
   const productMs=rows.filter(x=>x.productVisible).reduce((n,x)=>n+x.durationMs,0);
   const actionMs=rows.filter(x=>x.productVisible&&x.mainDynamic&&['product','feature','medium','use'].includes(x.carrier)).reduce((n,x)=>n+x.durationMs,0);
   const primary=rows.filter(x=>x.roles.includes('climax')||x.roles.includes('proof'));
@@ -62,6 +76,7 @@ export function assessCgiQualityEngine(story,brief,add){
   return {version:profile.version,artProfile:profile.artProfile,selectedRoute:d.creativeSelection.selectedRoute,
     frozenArt:{palette:lock.paletteRule,motif:lock.formMotif,light:lock.lightHierarchy,space:lock.depthPlan,material:lock.materialContrast},
     artChecks:pairs.map(([facet,a,b])=>({facet,global:normalize(a),production:normalize(b),requiresSemanticReview:normalize(a)!==normalize(b)})),
+    identityReadability:{firstReadableShotId:firstReadable?.id??null,firstReadablePlannedMs:firstReadable?.startMs??null,heroReadableFraming:hero?readableSizes.has(hero.camera.size):null,suspendedPlannedMs:suspendedMs,notice:'由计划景别和主体判断，不是视频像素覆盖率或商品识别结果。'},
     timeline:{durationMs:duration,shotCount:shots.length,productVisiblePlannedMs:productMs,productComplexEventPlannedMs:actionMs,heroHoldMs:d.heroHoldMs,focal,shots:rows},
     priority:profile.executionPriority,notice:'时长和风险来自计划结构，不是实际视频测量、模型限制或质量评分；不同文字不构成美术矛盾，需人工判断。'};
 }

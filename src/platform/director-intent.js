@@ -26,6 +26,8 @@ export function createDirectorIntent(){
     if(!request||text(request.subject)!==text(active.request.subject)||text(request.origin)!==text(active.request.origin))
       throw Error('当前商品/主体与已确认导演简报不一致；请建立当前商品的新草稿，不沿用旧项目');
     if(active.request.productFidelity==='reference_required'&&request.productFidelity!=='reference_required')throw Error('不得将当前简报的严格实物还原要求降级为创意示意；请保留用户要求或在用户明确修改后重新建立简报');
+    if(request.narration!==active.request.narration)throw Error('用户原始旁白与当前简报不一致；不得擅自删改。');
+    if(JSON.stringify(request.pronunciations??[])!==JSON.stringify(active.request.pronunciations??[]))throw Error('用户明确提供的读音词典与当前简报不一致；不得擅自删除或改写。');
     for(const k of ['durationSeconds','ratio','resolution','generateAudio'])if(decision?.[k]!==active.decision[k])
       throw Error('当前制作规格与导演简报不一致：'+k+'；请保留用户目标或重新确认简报');
   }

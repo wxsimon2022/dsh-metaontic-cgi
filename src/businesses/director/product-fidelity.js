@@ -23,7 +23,7 @@ export function assessProductFidelity(story,brief,add){
     const referenceScopes=s.referenceIds.map(scope).filter(Boolean);
     if(s.basis==='reference'&&s.referenceIds.some(id=>!productScope(id)))add('PRODUCT_REFERENCE_SCOPE_MISSING','error','商品参考未声明可见商品范围，或被标成场景/风格图。','按实际可见内容标注整品外观、内部切面或二者都展示；不要混用。',shotIds);
     if(s.basis==='reference'&&referenceScopes.includes('product_interior')&&!referenceScopes.some(x=>x==='product_exterior'||x==='product_full'))
-      add('PRODUCT_EXTERIOR_UNREFERENCED','warning','该商品只有内部/切面参考，整品外观没有对应图片依据。','仅锁定可见切面；整品应基于用户明确提供的事实或使用示意，不得声称整品完全一致。需要严格整品还原则补实物整品照片。',shotIds);
+      add('PRODUCT_EXTERIOR_UNREFERENCED',strict&&focus.has(s.id)?'error':'warning','该商品只有内部/切面参考，整品外观没有对应图片依据。','仅锁定可见切面；整品应基于用户明确提供的事实或使用示意，不得声称整品完全一致。需要严格整品还原则补实物整品照片。',shotIds);
     if(s.basis!=='reference'){
       const mustReference=strict&&focus.has(s.id);
       add(mustReference?'PRODUCT_REFERENCE_REQUIRED':'PRODUCT_REFERENCE_MISSING',mustReference?'error':'warning',

@@ -13,6 +13,7 @@ export const FEEDBACK_GUIDANCE=Object.freeze({
   cinematography:'核对景别、机位、主运镜、构图、焦点与可见目标是否协调。',
   art_direction:'核对全片统一美术、背景空间、主补光、色彩和真实材质；局部构图问题优先检查对应关键帧，全片风格问题重新选择创意。',
   reference_style:'核对已实际分析的参考技法与原创新设计，明确缺失的视觉规律；不能照搬参考片主体或品牌。',
+  pronunciation:'按用户实际听到的错字、商品名/地名和原始台词核对发音；冻结正确读音词条并重新编排，不能假称已听审或自动进行付费重拍。',
   sound:'仅基于用户报告核对原始台词、声画时序、环境声；没有实闻证据不判断音质。',
   other:'核对用户目标与相应镜头的具体可见结果，再决定局部或完整改稿。',
 });
@@ -25,7 +26,7 @@ function revisionCandidate(project,observation){
   if(['identity','realism'].includes(category))strategy='verify_product_and_replan_source';
   else if(['creative_execution','effect_relevance','reference_style'].includes(category))strategy='review_creative_and_replan';
   else if(['pacing','transition','subject_motion','hook'].includes(category))strategy='review_timeline_and_adjacent_shots';
-  else if(category==='sound')strategy='review_sound_plan';
+  else if(['sound','pronunciation'].includes(category))strategy='review_sound_plan';
   else if(targetFrames.length&&['product_appeal','cinematography','art_direction'].includes(category))strategy='review_bound_keyframes';
   return {strategy,sourceProjectId:binding?.sourceProjectId??project.id,shotIds,targetFrames,
     ...(binding?.designMaster?{designMaster:binding.designMaster}:{}),requiresNewApproval:true,automaticSubmit:false,

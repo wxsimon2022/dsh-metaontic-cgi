@@ -11,7 +11,7 @@ export function recommendProductCognition(request){
   const strict=request.productFidelity==='reference_required';
   return {mode:strict?'reference_required':'creative_review',researchPolicy:'optional',
     nextAction:strict?'require_real_reference':'use_available_evidence_or_illustrate',
-    notice:strict?'严格还原需要真实商品参考；检索不能替代实物，不自动降级。':'优先现有事实和图片；检索失败时，明确商品类别即可先设计创意示意，保留具体商品身份和未知项，在生成前由用户确认。只有类别无法识别或事实冲突才集中澄清。'};
+    notice:strict?'严格还原需要真实商品参考；检索不能替代实物，不自动降级。':'优先真实商品照片及已知事实；具体品种即使文字认知充分，缺整品实物图也只能先设计创意示意，在生成前由用户确认。检索失败不阻断设计。只有类别无法识别或事实冲突才集中澄清。'};
 }
 const appearance=new Set(['exterior','interior','material']);
 
@@ -30,7 +30,7 @@ export function assessProductKnowledge(story,brief,researchEvidence,add){
     const k=subject.knowledge;
     const issue=(code,message,recommendation,severity='error')=>add(code,severity,'商品「'+subject.name+'」：'+message,recommendation,shotIds);
     if(!k){issue('PRODUCT_KNOWLEDGE_MISSING','缺少商品认知档案。','先识别商品类型、身份、已知外观与未知项，再设计视觉档案。');continue;}
-    if(story.campaign?.type==='regional_brand'&&k.identityKind!=='specific')issue('PRODUCT_IDENTITY_SCOPE','地域品牌商品不能以通用商品身份规避认知核对。','按具体地域商品声明身份与实际依据。');
+    if((story.campaign?.type==='regional_brand'||(brief.visualDirection?.approach==='cgi_tvc'&&brief.visualDirection.commercialDesignRequired&&brief.request.origin&&brief.request.subject.includes(brief.request.origin)&&(story.editorial?.focusSubjectIds??[]).includes(subject.id)))&&k.identityKind!=='specific')issue('PRODUCT_IDENTITY_SCOPE','地域品牌商品不能以通用商品身份规避认知核对。','按具体地域商品声明身份与实际依据。');
     const receipt=k.researchId?receipts.get(k.researchId):undefined;
     if(k.researchId&&(!receipt||receipt.subject!==subject.name))issue('PRODUCT_RESEARCH_RECEIPT_INVALID','检索凭据不存在、已过期或不属于当前商品。','重新使用当前会话和准确商品名称的真实检索结果；不能复用其他商品的凭据。');
     const sourceMap=new Map((receipt?.sources??[]).map(s=>[s.id,s]));
@@ -72,8 +72,21 @@ export function assessProductKnowledge(story,brief,researchEvidence,add){
       issue('PRODUCT_ILLUSTRATION_REVIEW_REQUIRED','具体商品外观尚未核实，可以先做创意方案。','明确按商品类别做示意，不宣称真实还原；生成前通过宿主审核确认示意风险。','warning');
     }
     if(k.status==='illustrative')issue('PRODUCT_KNOWLEDGE_ILLUSTRATION','当前按创意示意设计，不代表真实品种或具体实物。','在审核时简明说明未知项；不把推测当真实商品。','warning');
-    summaries.push({subjectId:subject.id,name:subject.name,identityKind:k.identityKind,status:k.status,unknowns:k.unknowns,sources:[...sources.values()]});
+    // Text facts (even valid evidence) cannot visually identify a specific
+    // cultivar, brand or model. Check the actual planned reference binding,
+    // not merely the knowledge label or presence of an arbitrary picture.
+    const exteriorReferenceIds=subject.referenceIds.filter(id=>{
+      const r=refs.get(id);
+      return r?.role==='reference_image'&&['user_provided','user_confirmed'].includes(r.source)&&['product_exterior','product_full'].includes(r.scope)&&
+        story.groups.filter(g=>g.shotIds.some(id=>shotIds.includes(id))).every(g=>g.referenceIds.includes(id));
+    });
+    const appearanceUnverified=k.identityKind==='specific'&&(k.status==='illustrative'||!exteriorReferenceIds.length);
+    if(appearanceUnverified&&k.status!=='illustrative'){
+      issue('PRODUCT_SPECIFIC_VISUAL_REFERENCE_MISSING','文字认知有依据，但缺少覆盖所有相关生成段的整品外观参考，具体身份仍不能视觉核实。','优先使用用户实拍整品照片并按真实可见范围绑定；无图可以先设计，制作时须明确接受创意示意，不能当作实物验收。','warning');
+    }
+    summaries.push({subjectId:subject.id,name:subject.name,identityKind:k.identityKind,status:k.status,unknowns:k.unknowns,sources:[...sources.values()],
+      exteriorReferenceIds,appearanceUnverified,visualRoute:appearanceUnverified?'illustration_review':exteriorReferenceIds.length?'real_reference_first':'generic_design'});
   }
-  const illustrativeProductIds=summaries.filter(p=>p.identityKind==='specific'&&p.status==='illustrative').map(p=>p.subjectId);
+  const illustrativeProductIds=summaries.filter(p=>p.appearanceUnverified).map(p=>p.subjectId);
   return {products:summaries,illustrativeProductIds,illustrationApprovalRequired:illustrativeProductIds.length>0,notice:'仅校验实际检索来源、引用片段及用户/参考范围声明；不自动判断来源权威性、摘要语义、图片品种或真实成片。'};
 }

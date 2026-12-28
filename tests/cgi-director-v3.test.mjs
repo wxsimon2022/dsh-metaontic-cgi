@@ -1,0 +1,130 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,dirname} from 'node:path';
+import {compileDirectorSource} from '../src/businesses/director/storyboard.js';
+import {recommendBrief} from '../src/businesses/director/brief.js';
+import {resolveConfig,digest} from '../src/providers/seedance/config.js';
+import {normalizePronunciations,shotVoicePlan} from '../src/businesses/director/voice-design.js';
+import {createAcceptanceService} from '../src/businesses/video/acceptance.js';
+import {createStore} from '../src/businesses/video/store.js';
+import {createVideoService} from '../src/businesses/video/service.js';
+import {requiresIllustrationApproval,reviewQuestion} from '../src/businesses/video/confirmation.js';
+import {videoFingerprint} from '../src/businesses/video/frame-sampler.js';
+import {exampleStory} from './fixtures/storyboard.mjs';
+import {cgiStory,applyCreativeLabFixture} from './fixtures/cgi-story.mjs';
+import {planKeyframes} from '../src/businesses/keyframe/planner.js';
+import {metadataMp4} from './fixtures/mp4-metadata.mjs';
+const cfg=resolveConfig({apiKey:'mock-v3-not-real',referenceImages:true,inlineImages:true},{}),compile=s=>compileDirectorSource(s,cfg.route);
+const modern=()=>applyCreativeLabFixture(cgiStory());
+
+test('具体品种有文字证据但无实物图仍需示意批准，关键帧和视频不可伪称实物',()=>{
+  const source=modern(),result=compile(source),p=result.spec.quality.productKnowledge;
+  assert.equal(p.products[0].status,'grounded');assert.equal(p.products[0].appearanceUnverified,true);
+  assert.equal(p.illustrationApprovalRequired,true);assert.equal(result.spec.quality.readyForReview,true);
+  assert.equal(requiresIllustrationApproval({spec:result.spec}),true);
+  assert.match(reviewQuestion({spec:result.spec}).question,/创意示意/);
+  const board=planKeyframes({id:'a'.repeat(64),digest:result.digest,spec:result.spec,route:cfg.route},{mode:'anchored'}).plan;
+  assert.equal(board.illustrationApprovalRequired,true);assert.match(board.frames[0].prompt,/商品外观仅为创意示意/);
+  const subject=source.storyboard.visualBible.subjects[0];
+  source.storyboard.references=[{id:'photo',kind:'image',role:'reference_image',url:'https://example.test/actual-user-confirmed.png',source:'user_confirmed',scope:'product_exterior'}];
+  subject.basis='reference';subject.referenceIds=['photo'];
+  source.storyboard.groups=[{id:'seg1',shotIds:source.storyboard.shots.map(s=>s.id),referenceIds:['photo']}];
+  const real=compile(source).spec.quality.productKnowledge;
+  assert.equal(real.illustrationApprovalRequired,false);assert.deepEqual(real.products[0].exteriorReferenceIds,['photo']);
+  source.storyboard.references[0].scope='product_interior';
+  assert.equal(compile(source).spec.quality.productKnowledge.illustrationApprovalRequired,true);
+  source.creative.request.productFidelity='reference_required';
+  assert.equal(compile(source).spec.quality.readyForReview,false);
+});
+test('具体地域主体不能用通用常识绕过身份门禁，其他普通商品不会强制搜索',()=>{
+  const source=modern(),subject=source.storyboard.visualBible.subjects[0];
+  subject.knowledge.identityKind='generic';
+  assert.ok(compile(source).spec.quality.issues.some(x=>x.code==='PRODUCT_IDENTITY_SCOPE'));
+  const generic=exampleStory({subject:'苹果',goal:'生成普通水果宣传片',scene:'product'});
+  generic.storyboard.visualBible.subjects[0].knowledge={identityKind:'generic',status:'grounded',facts:[{aspect:'exterior',basis:'general',statement:'自然果形'}],unknowns:[]};
+  assert.equal(compile(generic).spec.quality.productKnowledge.illustrationApprovalRequired,false);
+});
+test('前2秒仅有纹理微距不能当完整商品识别，明确悬念例外；最后微距发出警告',()=>{
+  const source=modern(),shots=source.storyboard.shots;
+  shots.slice(0,3).forEach(s=>{s.camera.size='macro';});
+  const q=compile(source).spec.quality;
+  assert.equal(q.cgiDirector3.identityReadability.firstReadablePlannedMs,8000);
+  assert.ok(q.issues.some(x=>x.code==='CGI3_EARLY_PRODUCT_READABILITY'&&x.severity==='error'));
+  source.storyboard.editorial.openingReason='有意先用棱线局部建立悬念，在主视觉揭示完整商品';
+  shots.at(-1).camera.size='macro';
+  const alternative=compile(source).spec.quality;
+  assert.ok(alternative.issues.some(x=>x.code==='CGI3_EARLY_PRODUCT_READABILITY'&&x.severity==='warning'));
+  assert.ok(alternative.issues.some(x=>x.code==='CGI3_HERO_FRAMING'));
+});
+test('用户旁白原文逐字冻结、术语读音仅附注；同一生成段无声镜不会添加旁白',()=>{
+  const source=exampleStory({generateAudio:true,narration:'民勤蜜瓜，自然之味。',pronunciations:[{term:'民勤',reading:'min2 qin2'}]});
+  const shots=source.storyboard.shots;shots[1].narration='民勤蜜瓜，';shots[2].narration='自然之味。';
+  shots[1].pronunciationHints=[{term:'民勤',reading:'min2 qin1'}];
+  const result=compile(source);
+  assert.equal(result.spec.quality.readyForReview,true);
+  const voice=result.spec.quality.voiceDesign;
+  assert.equal(voice.requiresListeningReview,true);
+  assert.deepEqual(voice.spokenShots[0].pronunciations.find(x=>x.term==='民勤'),{term:'民勤',reading:'min2 qin2',source:'user_stated'});
+  const prompt=result.spec.plan.segments[0].prompt;
+  assert.match(prompt,/“民勤蜜瓜，”/);assert.match(prompt,/民勤 min2 qin2/);assert.doesNotMatch(prompt,/min2 qin1/);
+  assert.match(prompt,/本镜无指定台词或画外旁白/);
+  assert.match(prompt,/不朗读、不显示拼音/);
+  shots[2].narration='香甜之味。';assert.throws(()=>compile(source),/用户原始旁白必须逐字保留/);
+  assert.ok(recommendBrief({...source.creative.request,generateAudio:false},cfg.route).blockers.some(x=>x.code==='DIALOGUE_AUDIO_CONFLICT'));
+  assert.throws(()=>normalizePronunciations([{term:'民勤',reading:'min2'}]),/数字声调拼音/);
+  assert.throws(()=>normalizePronunciations([{term:'民勤',reading:'min2 qin2'},{term:'民勤',reading:'min2 qin1'}]),/重复/);
+  assert.equal(shotVoicePlan({id:'a',narration:'天水苹果',pronunciationHints:[{term:'天水',reading:'tian1 shui2'}]},{}).pronunciations.find(x=>x.term==='天水').reading,'tian1 shui3');
+});
+test('不相关的发音词条不得进入执行，编译给出可修订错误',()=>{
+  const source=exampleStory({generateAudio:true});source.storyboard.shots[1].narration='自然之味。';source.storyboard.shots[1].pronunciationHints=[{term:'民勤',reading:'min2 qin2'}];
+  const result=compile(source);assert.ok(result.spec.quality.issues.some(x=>x.code==='VOICE_HINT_NOT_IN_SCRIPT'&&x.severity==='error'));
+  assert.doesNotMatch(result.spec.plan.segments[0].prompt,/min2 qin2/);
+});
+async function finished(t,{media=metadataMp4({audio:true})}={}){
+  const dir=await mkdtemp(join(tmpdir(),'cgi-v3-test-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+  const store=createStore(dir),owner='v3-owner',source=exampleStory({generateAudio:true,narration:'民勤蜜瓜。'});
+  source.storyboard.shots[1].narration=source.creative.request.narration;
+  const compiled=compile(source);
+  let posts=0;
+  const service=createVideoService({store,configSource:()=>cfg,ask:async()=>({approved:true}),
+    clientFactory:()=>({submit:async()=>({taskId:'test-'+(++posts)}),query:async id=>({id,state:'succeeded',model:cfg.route.model,videoUrl:'https://example.test/video.mp4'})}),
+    download:async(_url,path)=>{await mkdir(dirname(path),{recursive:true});await writeFile(path,media);return {localPath:path,bytes:media.length}}});
+  const v=await service.prepare({...source,previewDigest:compiled.digest},owner);
+  await service.review(v.projectId,owner);await service.submit(v.projectId,'seg1',owner);await service.status(v.projectId,'seg1',owner);
+  await service.downloadResult(v.projectId,'seg1',owner);
+  return {owner,store,projectId:v.projectId,segmentId:'seg1',file:store.outputPath(v.projectId,'seg1'),posts:()=>posts};
+}
+test('真实音轨存在不等于读音正确：人工验收绑定原文件，不自动重拍，不可传伪造授权',async t=>{
+  const f=await finished(t),args={projectId:f.projectId,segmentId:f.segmentId},questions=[];
+  let approved=false;
+  const accept=createAcceptanceService({store:f.store,ask:async(_e,q)=>{questions.push(q);return {approved}}});
+  const pending=await accept({...args,action:'read'},f.owner);
+  assert.equal(pending.status,'review_pending');assert.equal(pending.audioStatus,'listening_required');assert.equal(pending.identityStatus,'illustration_only');
+  assert.equal(pending.script[0].spoken[0].line,'民勤蜜瓜。');
+  assert.equal(questions.length,0);
+  await assert.rejects(accept({...args,action:'review',approved:true},f.owner),/参数无效/);
+  assert.equal((await accept({...args,action:'review'},f.owner)).status,'review_pending');
+  approved=true;
+  const checked=await accept({...args,action:'review'},f.owner);
+  assert.equal(checked.status,'user_reviewed');assert.equal(checked.audioStatus,'user_listened');assert.equal(checked.identityStatus,'illustration_only');
+  assert.equal((await accept({...args,action:'read'},f.owner)).status,'user_reviewed');
+  assert.equal((await accept({...args,action:'review'},f.owner)).status,'user_reviewed');assert.equal(questions.length,2);
+  await assert.rejects(accept({...args,action:'read'},'other'),/当前会话/);
+  const changed=metadataMp4({audio:true});changed[25]^=1;await writeFile(f.file,changed);
+  assert.equal((await accept({...args,action:'read'},f.owner)).status,'review_pending');
+  assert.equal(f.posts(),1);
+});
+test('错片长/无音轨或有真实抽样重大商品问题不能通过验收弹窗',async t=>{
+  const bad=await finished(t,{media:metadataMp4({ms:10000,audio:false})});
+  let calls=0;const ask=async()=>{calls++;return {approved:true}};
+  const hold=await createAcceptanceService({store:bad.store,ask})({projectId:bad.projectId,segmentId:'seg1',action:'review'},bad.owner);
+  assert.equal(hold.status,'quality_hold');assert.equal(hold.technicalStatus,'mismatch');assert.equal(calls,0);
+  const f=await finished(t),p=await f.store.read(f.projectId,f.owner),j=p.jobs.seg1;
+  const receipt={projectId:p.id,segmentId:'seg1',projectDigest:p.digest,videoHash:await videoFingerprint(f.file,j.bytes)};
+  receipt.evidenceId=digest(receipt);j.visualEvidence=receipt;j.visualReview={status:'issues_observed',evidenceId:receipt.evidenceId,issues:[{dimension:'appearance',severity:'major'}]};
+  await f.store.write(p);
+  const hold2=await createAcceptanceService({store:f.store,ask})({projectId:f.projectId,segmentId:'seg1',action:'review'},f.owner);
+  assert.equal(hold2.status,'quality_hold');assert.equal(calls,0);assert.equal(f.posts(),1);
+});

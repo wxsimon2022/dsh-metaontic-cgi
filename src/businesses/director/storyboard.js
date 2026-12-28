@@ -1,3 +1,4 @@
+import {normalizePronunciations,voicePromptLines} from './voice-design.js';
 import {prioritizedCgiLines,compiledPromptDiagnostics} from './cgi-quality-engine.js';
 import {normalizeCreativeSelection,selectedCreative,CGI_ROUTES} from './cgi-creative-lab.js';
 import {normalizeMotionDesign,motionEventLines} from './motion-design.js';
@@ -13,7 +14,7 @@ import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,normalizeReferenceLocator,publicReferenceLocator} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v15';
+export const COMPILER_VERSION='seedance-storyboard-v16';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
 const object=(v,keys,label)=>{
@@ -143,7 +144,7 @@ function normalizeBeat(value){
 function normalizeShots(input,bible,totalMs,audio){
   const subjects=mapBy(bible.subjects),locations=mapBy(bible.locations);
   const shots=arr(input,120,'镜头',1).map(s=>{
-    object(s,['id','startMs','endMs','purpose','subjectIds','locationId','action','camera','transitionIn','transitionDetail','entryState','exitState','light','sound','narration','dialogue','beat'],'镜头');
+    object(s,['id','startMs','endMs','purpose','subjectIds','locationId','action','camera','transitionIn','transitionDetail','entryState','exitState','light','sound','narration','dialogue','beat','pronunciationHints'],'镜头');
     const subjectIds=ids(s.subjectIds,12,'镜头主体');subset(subjectIds,subjects,'镜头主体');
     const locationId=id(s.locationId,'镜头场景');resolve(locations,locationId,'镜头场景');
     const shot={id:id(s.id,'镜头'),startMs:boundedInt(s.startMs,'镜头起点'),endMs:boundedInt(s.endMs,'镜头终点'),
@@ -161,9 +162,10 @@ function normalizeShots(input,bible,totalMs,audio){
     for(const [k,label] of [['transitionDetail','衔接说明'],['light','局部灯光'],['sound','场景声音'],['narration','画外旁白']]){
       const v=opt(s[k],k==='narration'?250:220,label);if(v!==undefined)shot[k]=v;
     }
+    if(s.pronunciationHints!==undefined)shot.pronunciationHints=normalizePronunciations(s.pronunciationHints);
     const beat=normalizeBeat(s.beat);if(beat!==undefined)shot.beat=beat;
     if(shot.endMs<=shot.startMs)throw Error('镜头时长无效：'+shot.id);
-    if(!audio&&(shot.dialogue.length||shot.sound||shot.narration))throw Error('无原生音频方案不得编入台词或声音字段');
+    if(!audio&&(shot.dialogue.length||shot.sound||shot.narration||shot.pronunciationHints?.length))throw Error('无原生音频方案不得编入台词或声音字段');
     if(shot.narration&&shot.dialogue.length)throw Error('同镜画外旁白与画内台词不能同时安排');
     if(shot.transitionIn==='match_cut'&&!shot.transitionDetail)throw Error('匹配剪辑需要明确连接动作或画面依据');
     return shot;
@@ -230,6 +232,7 @@ function normalizeGroups(input,shots,refs,route){
 }
 
 function verifyDialogue(request,shots,bible){
+  if(request.narration!==undefined&&shots.map(s=>s.narration??'').join('')!==request.narration)throw Error('用户原始旁白必须逐字保留，按镜头拆分不得删字、改字或增词');
   if(!request.dialogue.length)return;
   const subjects=mapBy(bible.subjects);
   const actual=shots.flatMap(s=>s.dialogue.map(d=>({speaker:subjects.get(d.speakerId).name,line:d.line})));
@@ -337,7 +340,7 @@ function compileSegment(group,storyboard,brief,treatment){
       const a=d.creativeSelection.artLock;
       lines.push('选定 CGI 创意路线：'+CGI_ROUTES[chosen.route].label+'；原创概念（仅执行本段安排）：'+chosen.concept+'。');
       lines.push('全片美术锁定：色彩 '+a.paletteRule+'；轮廓母题 '+a.formMotif+'；主补轮廓光 '+a.lightHierarchy+'；空间纵深 '+a.depthPlan+'；材质反差 '+a.materialContrast+'。');
-      lines.push('只执行本镜实际安排的主体互动和摄影路径；主体特征、状态、材质优先，特效仅服务真实商品，其他候选创意不进入画面。');
+      lines.push('只执行本镜实际安排的主体互动和摄影路径；商品轮廓、原色、真实材质优先。非自发光商品的反射光不能变成果皮或包装本体自发光；特效不改变主体，避免长时间悬浮、对称复位与重复旋转；其他候选创意不进入画面。');
     }else if(d.approach==='cgi_tvc')lines.push('本段按设计好的 CGI 动态商业广告执行，而非普通实景、常规慢推微距或静物商品摄影的拼接。画面内指定效果的主体或环境必须清楚发生可见状态变化；摄影机运动不能替代效果。仅执行以下实际镜头中的主事件，不添加未设计的背景或动作；避免主体长期悬浮不动、等幅旋转、完全对称构图复位、仅用外部水环/光环充当高潮。明确主体运动与介质因果；除非已设计且有依据，不添加无关水花、光轨、餐具或夸张玻璃/蜡质果皮。');
     if(d.motionDesign){const a=d.motionDesign.art;lines.push('动态品牌美术：图形母题 '+a.motif+'；空间 '+a.graphicSpace+'；景深层次 '+a.depth+'；安全区 '+a.typographyZone+'。动态文字只用抽象无字形状模拟节奏，不生成精确文案。');}
     if(d.productionDesign){
@@ -438,6 +441,7 @@ function compileSegment(group,storyboard,brief,treatment){
       if(s.sound)lines.push('现场声音：'+s.sound+'。');
       if(s.narration)lines.push('画外旁白（不新增画内说话人，仅朗读原文）：“'+s.narration+'”');
       for(const d of s.dialogue)lines.push('说话人「'+bySubject.get(d.speakerId).name+'」'+(d.delivery?'（'+d.delivery+'）':'')+'：“'+d.line+'”');
+      lines.push(...voicePromptLines(s,brief.request));
     }
   }
   if(brief.decision.generateAudio)lines.push('声音整体设计：'+treatment.soundDesign+'。保持声画关系，不新增未指定台词。');
@@ -478,7 +482,7 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   const referenceProfile=transfer?referenceLookup(transfer.profileId):null;
   if(referenceProfile?.profileId===transfer?.profileId&&referenceProfile)spec.referenceProfile=referenceProfile;
   spec.quality=assessDirectorQuality(story,brief,researchEvidence,spec.referenceProfile);
-  if(spec.quality.cgiDirector2)spec.quality.cgiDirector2.promptDiagnostics=compiledPromptDiagnostics(plan.segments);
+  if(spec.quality.cgiDirector3)spec.quality.cgiDirector3.promptDiagnostics=compiledPromptDiagnostics(plan.segments);
   const warnings=[...brief.warnings];
   if(story.groups.length>1&&!warnings.some(x=>x.includes('独立片段')))warnings.push('当前方案明确选择 '+story.groups.length+' 个独立生成段，尚不支持自动合成或连续续拍。');
   if(story.references.length===0)warnings.push('未绑定真实图片，视觉一致性依靠文本档案，不承诺角色或商品外观完全一致。');

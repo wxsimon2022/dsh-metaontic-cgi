@@ -1,0 +1,68 @@
+import {productionDigest} from './spec.js';
+import {digest} from '../../providers/seedance/config.js';
+import {videoFingerprint} from './frame-sampler.js';
+import {inspectTechnicalResult} from './technical-review.js';
+import {shotVoicePlan} from '../director/voice-design.js';
+
+const collectVoice=(p,s)=>(p.spec.storyboard?.shots??[]).filter(x=>x.startMs>=s.startMs&&x.endMs<=s.endMs)
+  .map(x=>shotVoicePlan(x,p.spec.creative?.request??{})).filter(x=>x.spoken.length)
+  .map(x=>({...x,startMs:x.startMs-s.startMs,endMs:x.endMs-s.startMs}));
+function verifiedVisual(job,p,s,videoHash){
+  const r=job.visualEvidence,v=job.visualReview;
+  if(!r||!v||r.videoHash!==videoHash||r.projectId!==p.id||r.segmentId!==s.id||r.projectDigest!==p.digest||r.evidenceId!==v.evidenceId)return null;
+  const {evidenceId,...rest}=r;
+  return digest(rest)===evidenceId?v:null;
+}
+// Only host-confirmed user judgments can close the manual listening gate.
+// This does not claim automated TTS, ASR, complete motion analysis or exact
+// product authentication. Receipts are scoped to original bytes and plan.
+export function createAcceptanceService({store,ask,fingerprint=videoFingerprint,inspect=inspectTechnicalResult}){
+  return async function acceptance(input,owner,exec){
+    if(!input||Object.keys(input).some(k=>!['projectId','segmentId','action'].includes(k))||!['read','review'].includes(input.action))throw Error('验收参数无效');
+    return store.lock(input.projectId,async()=>{
+      const p=await store.read(input.projectId,owner);
+      if(!p||productionDigest(p.spec,p.route)!==p.digest)throw Error('当前会话无法核实原项目');
+      const s=p.spec.plan.segments.find(x=>x.id===input.segmentId),j=s&&p.jobs[s.id];
+      if(!j||j.state!=='succeeded'||!j.videoUrl)throw Error('该段尚无确认成功的原任务');
+      const file=store.outputPath(p.id,s.id);
+      if(j.localPath!==file||!Number.isSafeInteger(j.bytes)||!await store.hasOutput(file,j.bytes))throw Error('请先下载原成片');
+      const videoHash=await fingerprint(file,j.bytes,exec?.signal).catch(()=>null);
+      if(!videoHash)return {status:'unavailable',notice:'无法验证原视频字节，不能验收。'};
+      const expected={durationSeconds:(s.endMs-s.startMs)/1000,ratio:p.spec.ratio,resolution:p.spec.resolution,generateAudio:p.spec.generateAudio};
+      const technical=await inspect(file,expected,{expectedBytes:j.bytes});
+      const visual=verifiedVisual(j,p,s,videoHash);
+      const script=collectVoice(p,s);
+      const products=p.spec.quality?.productKnowledge?.products??[];
+      const visibleIds=new Set((p.spec.storyboard?.shots??[]).filter(x=>x.startMs>=s.startMs&&x.endMs<=s.endMs).flatMap(x=>x.subjectIds??[]));
+      const illustration=products.some(x=>visibleIds.has(x.subjectId)&&x.identityKind==='specific'&&(x.status==='illustrative'||(x.appearanceUnverified??!p.spec.quality?.productFidelity?.products?.some(y=>y.subjectId===x.subjectId&&y.referenceBound&&y.sourceDeclared&&y.referenceScopes?.some(r=>['product_exterior','product_full'].includes(r))))));
+      const identityReferenceUnverified=products.some(x=>visibleIds.has(x.subjectId)&&x.identityKind==='specific')&&
+        !visual?.checks?.some(x=>x.dimension==='identity'&&x.status==='no_issue_seen');
+      const issues=visual?.issues??[];
+      const basis={projectDigest:p.digest,segmentId:s.id,videoHash,technicalStatus:technical.status,visualEvidenceId:visual?.evidenceId??null,
+        visualIssues:issues.map(x=>({dimension:x.dimension,severity:x.severity})),illustration,identityReferenceUnverified,script};
+      const basisDigest=digest(basis);
+      const blocked=technical.status!=='match'||issues.some(x=>x.severity==='major');
+      const existing=j.acceptance?.basisDigest===basisDigest&&j.acceptance?.source==='host_user_review'?j.acceptance:null;
+      const result={projectId:p.id,segmentId:s.id,status:blocked?'quality_hold':existing?'user_reviewed':'review_pending',
+        technicalStatus:technical.status,visualStatus:visual?.status??'not_reviewed',visualIssues:basis.visualIssues,
+        identityStatus:illustration?'illustration_only':identityReferenceUnverified?'unverified':'no_known_identity_block',
+        audioStatus:!p.spec.generateAudio?'no_audio_requested':existing?(script.length?'user_listened':'user_reviewed'):(script.length?'listening_required':'sound_review_pending'),
+        script, ...(existing?{reviewedAt:existing.at}:{}),
+        notice:'用户亲自查看/听取原视频才可记录人工验收；抽样、术语词典、音轨或计划不代表真实准确。原片始终保留，不自动重拍或付费。'};
+      if(input.action==='read'||blocked||existing)return result;
+      if(exec?.signal?.aborted)return result;
+      const lines=[p.spec.title+' · '+(s.endMs-s.startMs)/1000+'秒',
+        '请先完整观看已下载的本段原视频，核对商品外观、动态和结尾。'];
+      if(illustration)lines.push('此版本为创意示意，不能作为具体实物还原验收。');
+      else if(identityReferenceUnverified)lines.push('具体商品实物一致性仍未核实；人工确认不代表已鉴定。');
+      if(issues.length)lines.push('抽样仍有非重大问题，请先核对。');
+      if(p.spec.generateAudio)lines.push(script.length?'请对照上方台词原文实际听辨商品名、地名、每句发音与声画同步。':'请实际听辨环境声和音画配合，确认没有意外旁白。');
+      const response=await ask(exec,{id:'cgi_quality_accept',header:'成片人工验收',question:lines.join('\n'),approveLabel:'已观看并确认',rejectLabel:'暂不验收'});
+      if(!response?.approved||exec?.signal?.aborted)return {...result,...(response?.feedback?{feedback:response.feedback}:{}),reason:response?.timedOut?'确认超时':'未经真实用户确认'};
+      if(await fingerprint(file,j.bytes,exec?.signal).catch(()=>null)!==videoHash)throw Error('成片已变更，重新查看后再验收');
+      const at=new Date().toISOString();
+      j.acceptance={basisDigest,source:'host_user_review',at};p.updatedAt=at;await store.write(p);
+      return {...result,status:'user_reviewed',audioStatus:script.length?'user_listened':p.spec.generateAudio?'user_reviewed':'no_audio_requested',reviewedAt:at};
+    });
+  };
+}
