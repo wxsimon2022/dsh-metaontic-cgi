@@ -200,3 +200,28 @@ test('商品 CGI 抽样优先高潮两时点；真实交付的报告要求十维
  assert.equal(Object.keys(requiredVisualDimensions()).length,7);
  assert.equal(interpretVisualChecks({frames:e.frames,references:[]},base).checks.length,7);
 });
+
+test('CGI Director 2.0 实际样本整改及只读 A/B 对照：同原分镜独立任务，文件变更立即拒绝',async t=>{
+ const f=await fixture(t,{source:cgiStory()}),visual=createVisualReviewService({store:f.store,host:f.host,extract:fakeDecode(f)});
+ const first=await visual.inspect(f.input,f.owner,f.exec);f.deliver(first);
+ const checks=e=>[...observations(e),...Object.keys(CGI_VISUAL_DIMENSIONS).map(dimension=>({dimension,status:'uncertain',frameIds:[],observation:'合成测试：证据不足'}))];
+ const ca=checks(first),issue=ca.find(x=>x.dimension==='appearance');Object.assign(issue,{status:'issue',severity:'major',frameIds:[first.frames[0].frameId],observation:'合成测试：用户商品轮廓存在可见差异'});
+ const r=await visual.report({projectId:f.record.id,segmentId:'seg1',evidenceId:first.evidenceId,checks:ca},f.owner,f.exec);
+ assert.equal(r.revisionPlan.disposition,'identity_rework_before_delivery');assert.equal(r.revisionPlan.tasks[0].strategy,'verify_product_and_replan_source');
+ assert.equal(r.revisionPlan.tasks[0].automaticSubmit,false);assert.equal(r.revisionPlan.tasks[0].sampledFrames[0].frameId,first.frames[0].frameId);
+ const second=structuredClone(f.record);second.id=sha(f.record.id+':second-independent');second.jobs.seg1.taskId='fixture-task-b';
+ second.jobs.seg1.localPath=f.store.outputPath(second.id,'seg1');
+ await mkdir(dirname(second.jobs.seg1.localPath),{recursive:true});await writeFile(second.jobs.seg1.localPath,await readFile(f.file));await f.store.write(second);
+ const args={projectA:f.record.id,projectB:second.id};
+ await assert.rejects(visual.compare(args,f.owner,f.exec),/视觉报告/);
+ const other=await visual.inspect({projectId:second.id,segmentId:'seg1',action:'sample'},f.owner,f.exec);f.deliver(other);
+ await visual.report({projectId:second.id,segmentId:'seg1',evidenceId:other.evidenceId,checks:checks(other)},f.owner,f.exec);
+ const comparison=await visual.compare(args,f.owner,f.exec);
+ assert.equal(comparison.status,'samples_compared');assert.equal(comparison.identicalVideoBytes,true);assert.equal(comparison.dimensions.length,10);
+ assert.equal(comparison.a.taskId,'fixture-task');assert.equal(comparison.b.taskId,'fixture-task-b');
+ assert.equal(comparison.dimensions.find(x=>x.dimension==='appearance').a.status,'issue');assert.equal(comparison.winner,undefined);
+ assert.equal((await f.store.read(f.record.id,f.owner)).jobs.seg1.state,'succeeded');
+ const broken=await readFile(second.jobs.seg1.localPath);broken[broken.length-1]^=1;await writeFile(second.jobs.seg1.localPath,broken);
+ await assert.rejects(visual.compare(args,f.owner,f.exec),/视觉报告/);
+ await assert.rejects(visual.compare({projectA:f.record.id,projectB:f.record.id},f.owner,f.exec),/不同项目/);
+});

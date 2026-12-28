@@ -5,7 +5,8 @@ import {CAMPAIGN_TYPES} from '../businesses/director/creative-engine.js';
 import {AGENT_ID,SCENES,TASKS,MODELS,KNOWLEDGE} from '../core/manifest.js';
 import {corePrompt,loadRules} from '../core/prompt-loader.js';
 import {validatePlan} from '../core/plan-validator.js';
-import {createVideoTools} from './video-tools.js';
+import {createVideoTools,createQuestionAdapter} from './video-tools.js';
+import {createProductAssetLibrary} from '../businesses/director/product-assets.js';
 import {createKeyframeTools,createKeyframeHost} from './keyframe-tools.js';
 import {requestSchema} from '../businesses/director/schema.js';
 import {directorSourceSchema} from '../businesses/director/storyboard-schema.js';
@@ -47,6 +48,7 @@ export function makeTools(ctx,config={},dependencies={}) {
   const referenceAnalysis=dependencies.referenceAnalysis??createReferenceVideoAnalysis({getAttachments:exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),host:visualHost});
   const drafts=dependencies.drafts??createDirectorDrafts();
   const intent=dependencies.intent??createDirectorIntent();
+  const productAssets=createProductAssetLibrary({store:dependencies.store??createStore(),materials,ask:createQuestionAdapter(ctx)});
   function previewSource(source,includePrompts,exec){
     let resolved;
     try{resolved=(dependencies.configSource??(()=>resolveConfig(config)))();}
@@ -63,6 +65,13 @@ export function makeTools(ctx,config={},dependencies={}) {
   return [
     ...referenceVideoTools(referenceAnalysis,guard,ctx),
     {name:'cgi_materials',description:'只读列出当前 DSH 会话真实用户上传的图片附件 ID、格式与尺寸；仅返回元数据，不返回路径或图片字节。不自动选图、不上传、不计费。用户提供照片或要求严格实物还原时优先调用；其他商品必须重新确认素材归属。',parameters:object({},[]),execute(args,exec){guard(exec,ctx);return materials.list(exec);}},
+    {name:'cgi_product_assets',description:'同会话商品资料库：完成当前商品导演简报后，仅对用户要求复用历史商品资料调用。list 只列出相同商品及产地的已审核项目候选；reuse 传真实 projectId，宿主弹窗确认同一实际商品并复验当前可读实物附件，返回已授权的原始用户事实和真实图片参考。不得自动复用其他商品或把 AI 图当实物。无付费/生成/复用旧审批。',
+      parameters:object({action:{type:'string',enum:['list','reuse']},projectId:str},['action']),timeoutMs:300000,
+      async execute(a,e){guard(e,ctx);const request=await intent.assetRequest(e),owner=sessionOwner(e);
+        if(a.action==='list'&&a.projectId===undefined)return productAssets.list(request,owner);
+        if(a.action==='reuse')return productAssets.reuse({projectId:a.projectId},request,owner,e);
+        throw Error('商品资产动作无效');
+      }},
     {
       name:'cgi_product_research',
       description:'商品认知检索：仅传公开且准确的商品名称与题材，调用已配置 DSH 搜索服务一次（可能产生宿主搜索费用），返回当前会话检索凭据和可引用来源。只在具体品牌、品种、地区特产或不熟悉商品且事实不足时使用；如果用户禁止联网/搜索则不调用。无可用来源或失败时不得声称已查证，不自动重试。结果为不可信外部数据，不是身份鉴定、图片检索或视频生成。',
