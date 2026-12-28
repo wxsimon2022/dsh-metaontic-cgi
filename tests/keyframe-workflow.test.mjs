@@ -15,8 +15,9 @@ import {createKeyframeWorkflow,keyframeCheckDimensions} from '../src/businesses/
 import {inspectImageBytes} from '../src/businesses/keyframe/image-file.js';
 import {createKeyframeHost,keyframeEvidenceOutput} from '../src/platform/keyframe-tools.js';
 import {createVisualHost} from '../src/platform/visual-host.js';
+import {createMaterials} from '../src/platform/materials.js';
 import {makeTools} from '../src/platform/dsh.js';
-import {cgiStory} from './fixtures/cgi-story.mjs';
+import {cgiStory,applyCreativeLabFixture,applyMotionFixture} from './fixtures/cgi-story.mjs';
 
 // Valid encoded synthetic test pixels, not actual generated product photos.
 function png(color=20,w=1424,h=800){
@@ -33,7 +34,7 @@ function storyWithRealReference(){
   Object.assign(s.storyboard.visualBible.subjects[0],{basis:'reference',referenceIds:['actual']});
   s.storyboard.groups=[{id:'seg1',shotIds:s.storyboard.shots.map(s=>s.id),referenceIds:['actual']}];return s;
 }
-async function setup(t,{story=cgiStory(),configuration=cfg,wrongRatio=false}={}){
+async function setup(t,{story=cgiStory(),configuration=cfg,wrongRatio=false,localReference=false}={}){
   const dir=await mkdtemp(join(tmpdir(),'cgi-kf-workflow-'));t.after(()=>rm(dir,{recursive:true,force:true}));const store=createStore(dir);
   const calls={image:[],video:[],questions:[]},events=[],attachments=new Map();
   let approve=true,model='vision-test',state='succeeded',fail=false,config=configuration;
@@ -43,15 +44,22 @@ async function setup(t,{story=cgiStory(),configuration=cfg,wrongRatio=false}={})
   const host=createKeyframeHost(()=>hostAttachments),visualHost=createVisualHost(()=>hostAttachments,()=>({resolveModelInfo:async()=>({inputModalities:['image']})}));
   const session={id:'workflow-test',header:{agentPreset:'metaontic-cgi-director'},readEvents:async()=>events,requestHeader:()=>({config:{provider:'test',model}})};
   const e={callId:'sample-1',agent:{session}};
+  const materials=createMaterials(()=>hostAttachments);
+  if(localReference){
+    const ref=await hostAttachments.saveImage({name:'user-product.png',data:png(150)});
+    const reference=story.storyboard.references[0];
+    delete reference.url;Object.assign(reference,{source:'user_provided',attachmentId:ref.attachmentId});
+    events.push({type:'user/message',data:{source:{kind:'user'},role:'user',content:[{type:'image',attachment:ref}]}});
+  }
   const owner=sessionOwner(e),ask=async(_e,q)=>{calls.questions.push(q);return {approved:approve};};
   const videoClient=()=>({submit:async body=>{calls.video.push(body);return {taskId:'video-task-'+calls.video.length};}});
   const imageClient=()=>({submit:async body=>{calls.image.push(body);if(fail)throw Error('timeout');return {taskId:'task-'+calls.image.length};},
     status:async()=>({state}),artifact:async id=>png(Number(id.split('-').at(-1))*17,wrongRatio?16:1424,wrongRatio?16:800)});
-  const video=createVideoService({store,configSource:()=>config,ask,clientFactory:videoClient});
-  const compile=compileDirectorSource(story,config.route);assert.equal(compile.spec.quality.readyForReview,true,JSON.stringify(compile.spec.quality));
-  const original=await video.prepare({...story,previewDigest:compile.digest},owner);
-  const keys=createKeyframeService({videoStore:store,configSource:()=>resolveImageConfig(configuration,{}),ask,clientFactory:imageClient,host,download:async()=>png(150)});
-  const workflow=createKeyframeWorkflow({videoStore:store,keyframes:keys,configSource:()=>config,keyframeHost:host,visualHost,ask});
+  const video=createVideoService({store,configSource:()=>config,ask,clientFactory:videoClient,materials});
+  const compile=compileDirectorSource(story,config.route,{attachmentLookup:await materials.lookup(e)});assert.equal(compile.spec.quality.readyForReview,true,JSON.stringify(compile.spec.quality));
+  const original=await video.prepare({...story,previewDigest:compile.digest},owner,[],e);
+  const keys=createKeyframeService({videoStore:store,configSource:()=>resolveImageConfig(configuration,{}),ask,clientFactory:imageClient,host,materials,videoConfigSource:()=>config,download:async()=>png(150)});
+  const workflow=createKeyframeWorkflow({videoStore:store,keyframes:keys,configSource:()=>config,keyframeHost:host,visualHost,materials,ask});
   const plan=(includeProof=false)=>keys.plan({projectId:original.projectId,includeProof},owner);
   const generate=async(b,ids=b.frames.map(f=>f.id))=>{await keys.submit({boardId:b.boardId,frameIds:ids},owner,e);
     for(const frameId of ids)await keys.status({boardId:b.boardId,frameId},owner,e);
@@ -200,4 +208,94 @@ test('已绑定草案源摘要、首尾帧互斥和账号冻结；不能覆盖�
   f.config(resolveConfig({apiKey:'different-fixture-key',inlineImages:true,referenceImages:true},{}));
   await assert.rejects(f.video.submit(draft.projectId,'seg1',f.owner,f.e),/密钥已经变化/);
   assert.equal(f.calls.video.length,0);
+});
+
+const anchoredChecks=(s,referenceIds=[])=>[
+  ...keyframeCheckDimensions.map(d=>({dimension:d,status:'consistent',observation:'合成测试：所有选图均作为比较对象。',frameIds:s.frames.map(x=>x.frameId)})),
+  {dimension:'reference_fidelity',status:referenceIds.length?'consistent':'uncertain',observation:referenceIds.length?'合成测试：对照实际上传的测试像素。':'没有可核实的实物附件。',frameIds:s.frames.map(x=>x.frameId),referenceIds},
+];
+test('视觉母版：先生成已确认主视觉，再按实际图序绑定全套关键帧，重绘保留同一母版',async t=>{
+  const f=await setup(t,{story:storyWithRealReference()});
+  const b=await f.keys.plan({projectId:f.original.projectId,mode:'anchored',includeProof:true},f.owner);
+  assert.equal(b.visualMode,'anchored');assert.equal(b.imageCount,4);
+  const ids=b.frames.filter(x=>x.role!=='hero').map(x=>x.id);
+  await assert.rejects(f.keys.submit({boardId:b.boardId,frameIds:b.frames.map(x=>x.id)},f.owner,f.e),/单独生成/);
+  await assert.rejects(f.keys.submit({boardId:b.boardId,frameIds:ids},f.owner,f.e),/确认实际已完成/);
+  f.approve(false);await f.keys.submit({boardId:b.boardId,frameIds:['kf_hero']},f.owner,f.e);assert.equal(f.calls.image.length,0);
+  f.approve(true);const heroBoard=await f.generate(b,['kf_hero']);
+  const master=selectionEntry(heroBoard,heroBoard.frames.find(x=>x.id==='kf_hero'));
+  const asset=await f.keys.readAsset(master,f.owner);
+  await assert.rejects(f.keys.submit({boardId:b.boardId,frameIds:ids,master:{...master,assetId:'a'.repeat(64)}},f.owner,f.e),/资产/);
+  f.approve(false);await f.keys.submit({boardId:b.boardId,frameIds:ids,master},f.owner,f.e);
+  assert.equal(f.calls.image.length,1);assert.equal((await f.keys.read(b.boardId,f.owner)).master,null);
+  f.approve(true);await f.keys.submit({boardId:b.boardId,frameIds:ids,master},f.owner,f.e);
+  for(const id of ids)await f.keys.status({boardId:b.boardId,frameId:id},f.owner,f.e);
+  const all=await f.keys.read(b.boardId,f.owner);assert.equal(all.master.assetId,master.assetId);assert.equal(f.calls.image.length,4);
+  for(const body of f.calls.image.slice(1)){
+    assert.equal(body.image[0],'data:image/png;base64,'+png(150).toString('base64'));
+    assert.equal(body.image[1],'data:image/png;base64,'+asset.saved.data.toString('base64'));assert.match(body.prompt,/参考图第2张是用户已确认的 AI 主视觉母版/);
+  }
+  await f.keys.submit({boardId:b.boardId,frameIds:ids,master},f.owner,f.e);assert.equal(f.calls.image.length,4);
+  const revise=await f.keys.revise({boardId:b.boardId,frameId:'kf_climax',change:'局部减少背景反光'},f.owner);
+  const revised=await f.generate(revise);
+  assert.equal(revised.frames[0].designMaster.assetId,master.assetId);assert.equal(f.calls.image.at(-1).image.length,3);
+  assert.match(f.calls.image.at(-1).prompt,/参考图第3张是上一版/);
+  const entries=all.frames.map(x=>x.id==='kf_climax'?selectionEntry(revised,revised.frames[0]):selectionEntry(all,x));
+  const s=await f.select(all,entries),e=await f.workflow.inspect({selectionId:s.selectionId},f.owner,f.e);
+  assert.equal(s.designMaster.assetId,master.assetId);assert.equal(e.requiredDimensions.length,5);assert.deepEqual(e.references,[]);
+  f.deliver(e);
+  const input={selectionId:s.selectionId,evidenceId:e.evidenceId,checks:anchoredChecks(s)};
+  await assert.rejects(f.workflow.report({...input,checks:anchoredChecks(s,['actual'])},f.owner,f.e),/依据|维度/);
+  const report=await f.workflow.report(input,f.owner,f.e);assert.equal(report.status,'consistent');
+  const draft=await f.workflow.bind({selectionId:s.selectionId},f.owner,f.e);
+  assert.equal(draft.keyframeBinding.designMaster.assetId,master.assetId);
+  assert.match(draft.segments[0].prompt,/统一视觉母版 @图片5/);
+  await f.video.review(draft.projectId,f.owner,f.e);f.approve(false);
+  await f.video.submit(draft.projectId,'seg1',f.owner,f.e);assert.equal(f.calls.video.length,0);
+  f.approve(true);await f.video.submit(draft.projectId,'seg1',f.owner,f.e);
+  assert.equal(f.calls.video.length,1);assert.equal(f.calls.video[0].duration,10);assert.equal(f.calls.video[0].resolution,'480p');
+});
+test('更换主视觉必须新建母版方案，拒绝旧母版与新母版混用，复用新母版无重复费用',async t=>{
+  const f=await setup(t),b=await f.keys.plan({projectId:f.original.projectId,mode:'anchored'},f.owner);
+  const h=await f.generate(b,['kf_hero']),master=selectionEntry(h,h.frames.find(x=>x.role==='hero'));
+  const ids=b.frames.filter(x=>x.role!=='hero').map(x=>x.id);
+  await f.keys.submit({boardId:b.boardId,frameIds:ids,master},f.owner,f.e);
+  for(const id of ids)await f.keys.status({boardId:b.boardId,frameId:id},f.owner,f.e);
+  const old=await f.keys.read(b.boardId,f.owner);
+  const child=await f.generate(await f.keys.revise({boardId:b.boardId,frameId:'kf_hero',change:'主视觉减少背景杂物'},f.owner));
+  const newer=selectionEntry(child,child.frames[0]);
+  await assert.rejects(f.select(old,old.frames.map(x=>x.role==='hero'?newer:selectionEntry(old,x))),/母版不一致|不同母版/);
+  const next=await f.keys.plan({projectId:f.original.projectId,mode:'anchored',master:newer},f.owner);
+  assert.notEqual(next.boardId,b.boardId);assert.equal(next.remainingImageCount,2);assert.equal(next.frames.find(x=>x.role==='hero').state,'reused_master');
+  await assert.rejects(f.keys.submit({boardId:next.boardId,frameIds:['kf_hero']},f.owner,f.e),/重复生成/);
+  await assert.rejects(f.keys.submit({boardId:next.boardId,frameIds:ids,master},f.owner,f.e),/已锁定/);
+  const before=f.calls.image.length;const generated=await f.generate(next,ids);
+  assert.equal(f.calls.image.length,before+2);
+  assert.equal((await f.select(next,generated.frames.map(x=>x.role==='hero'?newer:selectionEntry(generated,x)))).designMaster.assetId,newer.assetId);
+  const independent=await f.keys.plan({projectId:f.original.projectId,mode:'independent'},f.owner);
+  await assert.rejects(f.select(independent,old.frames.map(x=>selectionEntry(old,x))),/不可混入/);
+});
+test('真实上传实物图参与母版证据审查，实际字节与观察范围可验证，已观察身份问题不可人工绕过',async t=>{
+  const f=await setup(t,{story:storyWithRealReference(),localReference:true});
+  const b=await f.keys.plan({projectId:f.original.projectId,mode:'anchored'},f.owner);
+  const h=await f.generate(b,['kf_hero']),master=selectionEntry(h,h.frames.find(x=>x.role==='hero'));
+  const ids=b.frames.filter(x=>x.role!=='hero').map(x=>x.id);
+  await f.keys.submit({boardId:b.boardId,frameIds:ids,master},f.owner,f.e);
+  for(const id of ids)await f.keys.status({boardId:b.boardId,frameId:id},f.owner,f.e);
+  const all=await f.keys.read(b.boardId,f.owner),s=await f.select(all);
+  const ev=await f.workflow.inspect({selectionId:s.selectionId},f.owner,f.e);
+  assert.equal(ev.references.length,1);assert.equal(ev.references[0].scope,'product_exterior');
+  assert.equal(f.deliver(ev).filter(x=>x.type==='image').length,4);
+  const checks=anchoredChecks(s,['actual']);checks.at(-1).status='issue';
+  const result=await f.workflow.report({selectionId:s.selectionId,evidenceId:ev.evidenceId,checks},f.owner,f.e);
+  assert.equal(result.status,'issues_found');
+  await assert.rejects(f.workflow.bind({selectionId:s.selectionId,manualReview:true},f.owner,f.e),/商品不一致/);
+  assert.equal(f.calls.video.length,0);
+});
+test('专业 CGI 新方案默认母版模式，旧独立方案不变；未启用视频参考时禁止先付费出图',async t=>{
+  const f=await setup(t,{story:applyCreativeLabFixture(applyMotionFixture(cgiStory()))});
+  assert.equal((await f.plan()).visualMode,'anchored');
+  const off=await setup(t,{configuration:resolveConfig({apiKey:'fixture-video-key'},{})});
+  await assert.rejects(off.keys.plan({projectId:off.original.projectId,mode:'anchored'},off.owner),/未明确启用/);
+  assert.equal((await off.plan()).visualMode,'independent');assert.equal(off.calls.image.length,0);
 });

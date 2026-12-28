@@ -1,3 +1,4 @@
+import {recommendCgiIndustry} from './cgi-industry.js';
 import {recommendCgiRoutes} from './cgi-creative-lab.js';
 import {SCENES} from '../../core/manifest.js';
 import {CAMPAIGN_TYPES,recommendCreativeDirection} from './creative-engine.js';
@@ -124,7 +125,7 @@ export function recommendBrief(input,route=null){
   if(!route&&(!Number.isSafeInteger(decision.durationSeconds)||decision.durationSeconds<4||decision.durationSeconds>300))block('UNSUPPORTED_DURATION','片长超出当前制作层4–300秒范围。');
   const creativeDirection=recommendCreativeDirection(request);
   const visualDirection=recommendVisualDirection(request,creativeDirection.type),cgiCreativeRoutes=recommendCgiRoutes(request,visualDirection);
-  return {request,decision,sources,ratioOptions,creativeDirection,visualDirection,...(cgiCreativeRoutes?{cgiCreativeRoutes}:{}),modelFamily:route?.family??'unknown',model:route?.model??null,
+  return {request,decision,sources,ratioOptions,creativeDirection,visualDirection,...(visualDirection.approach==='cgi_tvc'?{industryVisualGuidance:recommendCgiIndustry(request)}:{}),...(cgiCreativeRoutes?{cgiCreativeRoutes}:{}),modelFamily:route?.family??'unknown',model:route?.model??null,
     plannedRequestCount:windows?.requestCount??null,windows:windows?.windows??null,speechBudgetSeconds:speechBudget,blockers,warnings,
     notice:'推荐值不是用户授权；实际制作时必须集中展示并通过方案审核，之后仍独立确认费用。'};
 }

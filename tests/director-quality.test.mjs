@@ -113,7 +113,7 @@ test('已成功段用户反馈映射计划镜头，不读媒体、不改记录�
   await service.status(p.projectId,'seg1',owner,exec);
   const before=await store.read(p.projectId,owner);
   const result=await service.resultFeedback(input,owner);
-  assert.deepEqual(result.affectedShotIds,['s3','s4']);assert.equal(result.source,'user_report');
+  assert.deepEqual(result.affectedShotIds,['s3','s4']);assert.equal(result.source,'user_report');assert.equal(result.observations[0].revisionCandidate.strategy,'verify_product_and_replan_source');assert.equal(result.observations[0].revisionCandidate.automaticSubmit,false);
   assert.match(result.notice,/未读取或理解视频/);
   assert.deepEqual(await store.read(p.projectId,owner),before);assert.equal(posts,1);assert.equal(queries,1);
   await assert.rejects(service.resultFeedback({...input,observations:[{startMs:15000,endMs:16000,category:'realism',description:'越界'}]},owner),/合法时间/);
