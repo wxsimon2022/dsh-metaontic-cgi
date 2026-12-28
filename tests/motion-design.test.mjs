@@ -84,6 +84,9 @@ test('参考片原创迁移必须有真实本会话报告，指定镜头才编�
  assert.ok(codes(compile(s)).includes('MOTION_REFERENCE_UNVERIFIED'));
  const lookup=id=>f.analysis.lookup(sessionOwner(ex),id),c=compile(s,{referenceLookup:lookup});
  assert.equal(c.spec.quality.readyForReview,true,JSON.stringify(c.spec.quality.issues));assert.equal(c.spec.referenceProfile.profileId,profile.profileId);
+ const frames=planKeyframes({id:'test-source',spec:c.spec,route:cfg.route,digest:c.digest},{mode:'independent',includeProof:true}).plan.frames;
+ assert.ok(frames.some(x=>x.shotId==='s2'&&x.prompt.includes('独特测试设计')));
+ assert.ok(frames.filter(x=>x.shotId!=='s2').every(x=>!x.prompt.includes('独特测试设计')));
  assert.match(c.spec.plan.segments[0].prompt,/独特测试设计/);assert.doesNotMatch(c.spec.plan.segments[0].prompt,/合成测试观察/);
  const root=await mkdtemp(join(tmpdir(),'cgi-reference-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const service=createVideoService({store:createStore(root),configSource:()=>cfg,referenceLookup:(owner,id)=>f.analysis.lookup(owner,id)});

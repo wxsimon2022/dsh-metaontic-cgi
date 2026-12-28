@@ -1,3 +1,5 @@
+import {assertAnchoredVideoReady,anchorPrompt} from './visual-anchor.js';
+import {selectedCreative,CGI_ROUTES} from '../director/cgi-creative-lab.js';
 import {anchorState} from '../director/motion-design.js';
 import {SHOT_SIZES,ANGLES} from '../director/storyboard-schema.js';
 import {digest} from '../../providers/seedance/config.js';
@@ -44,6 +46,14 @@ function compileFrame(story,shot,role,selected,ratio){
       lines.push('商品真实性：'+[f.form,f.surface,f.material,f.interior,f.continuity,f.avoid].join('；')+'。未绑定真实商品图的输出为 AI 示意。');
     }
   }
+  const chosen=selectedCreative(story);
+  if(chosen){
+    const a=d.creativeSelection.artLock;
+    lines.push('选定创意（只画本镜，不引入其他镜头事件）：'+CGI_ROUTES[chosen.route].label+'，'+chosen.concept+'。');
+    lines.push('全片美术母题与一致性：'+[a.paletteRule,a.formMotif,a.lightHierarchy,a.depthPlan,a.materialContrast].join('；')+'。');
+  }
+  const adaptations=d.motionDesign?.referenceTransfer?.adaptations.filter(a=>a.shotIds.includes(shot.id))??[];
+  for(const a of adaptations)lines.push('本镜原创参考手法转译：'+a.originalDesign+'。只迁移已观察的视觉规律，不复制参考片身份、品牌、原始画面或未实际观察的效果；当前仍是独立静态关键帧。');
   refs.forEach((ref,i)=>{
     const owners=subjects.filter(s=>s.referenceIds.includes(ref.id)).map(s=>s.name);
     const usage=owners.length?owners.join('、')+' 的'+(scopeLabels[ref.scope]??'已确认可见身份特征'):
@@ -65,9 +75,11 @@ export function verifySource(project){
   if(project.spec.plan.segments.length!==1||project.spec.plan.totalDurationMs>15000||!d?.productIdea||!d.productionDesign||d.approach!=='cgi_tvc')throw Error('本期关键帧仅支持已有 CGI 商品创意和制作契约的4–15秒单段广告；其他场景可用原文字设计流程');
   return story;
 }
-export function planKeyframes(project,{includeProof=false}={}){
+export function planKeyframes(project,{includeProof=false,mode}={}){
   if(typeof includeProof!=='boolean')throw Error('关键帧证据选项无效');
   const story=verifySource(project),d=story.visualDesign,byId=new Map(story.shots.map(s=>[s.id,s]));
+  mode??=d.creativeSelection?'anchored':'independent';
+  if(!['anchored','independent'].includes(mode))throw Error('关键帧视觉模式无效');
   // One still per distinct shot. Deduplicate in priority order, then arrange
   // chronologically; never invent extra paid frames to reach an arbitrary count.
   const candidates=[['hero',d.heroShotId],['climax',d.climaxShotId],['opening',story.shots[0].id],...(includeProof?[['proof',d.productIdea.proofShotId]]:[])];
@@ -84,7 +96,11 @@ export function planKeyframes(project,{includeProof=false}={}){
   frames.sort((a,b)=>a.timeMs-b.timeMs);
   if(frames.length<3)warnings.push('部分创意镜头重合，已去重；不增加无必要的出图数量。');
   if(project.spec.quality?.cgiProduction?.references?.mode!=='reference_bound')warnings.push('未绑定商品实物图，关键帧仅为基于已声明信息的 AI 示意，不能证明真实商品外观。');
-  const plan={version:'keyframe-plan-v1',sourceProjectId:project.id,sourceDigest:project.digest,title:project.spec.title,ratio:project.spec.ratio,
+  if(mode==='anchored'){
+    assertAnchoredVideoReady(project,frames);
+    for(const f of frames)if(f.role!=='hero'){f.prompt+=anchorPrompt(f);if(f.prompt.length>12000)throw Error('加入母版后关键帧提示词过长，请精简冗余设计');}
+  }
+  const plan={version:'keyframe-plan-v1',...(mode==='anchored'?{visualStrategy:{mode:'anchored',masterFrameId:'kf_hero',notice:'先生成并确认主视觉母版，再以同一真实图片版本指导其他镜头；只作为 AI 美术参考。'}}:{}),sourceProjectId:project.id,sourceDigest:project.digest,title:project.spec.title,ratio:project.spec.ratio,
     resolution:'1K',size:IMAGE_SIZES[project.spec.ratio],model:SEEDREAM_MODEL,frames,warnings};
   return {plan,digest:digest(plan)};
 }

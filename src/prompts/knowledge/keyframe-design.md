@@ -8,3 +8,9 @@
 - cgi_keyframes_select 冻结同一原分镜每个镜头的实际 boardId/frameId/assetId；原方案或不同重绘版本可组合，不能替换其他商品或跨会话图。画幅必须实际匹配。建议当前对话视觉模型接收实际图片（可能消耗图像 token），调用 cgi_keyframes_consistency action=sample，再仅依据已投递图片提交 cgi_keyframes_consistency_report：visible_product_consistency（同一商品可见外观，不是实物鉴定）、art_direction（光色材质空间）、state_continuity（静态状态可衔接，不能肯定实际运动）、planned_composition（构图符合目标）。每维给具体观察与真实 frameIds，consistent / issue / uncertain；无依据应 uncertain。
 - 有问题先明确问题镜头，建议单帧重绘；禁止自动重绘。缺视觉能力或检查未通过时，用户实际看图明确人工确认后才能 manualReview=true。cgi_keyframes_bind 使用真实宿主版本确认，创建含已选 AI 设计图全参考的视频新草案；非首尾帧强制锚点，不改变原始真实商品参考及分镜，实际 Seedance 全参考顺序和动态时序由服务端编译。原始真实图优先，不把设计图冒充身份依据。
 - 仅使用绑定后实际 projectId 重新走视频方案审核、独立费用确认、任务查询和真实成片验收。绑定本身不扣费不生成视频。选择快创则按原未绑定项目；任何生成图片或视频均不跳过用户授权。成片是否匹配关键帧需实际观察，静态图无法保证目标时点或动态效果。
+
+## 同一视觉母版（专业模式）
+- 先只生成最终主视觉 kf_hero，真实回传并让用户确认。其他关键帧传入已确认母版实际 boardId/frameId/assetId；用户上传/确认的实物图排在母版之前。母版控制项目光色、空间、材质对比和可见外观倾向，不是实物或最终帧约束。
+- 参考影片原创迁移只将已冻结的本镜 originalDesign 描述融入静态状态，不套用其他镜头、原视频素材、角色或品牌。
+- 依赖帧重绘保留实际母版。换主视觉需新规划（可复用已生成母版），不把旧母版依赖图混入新选择。不多生成无必要图。
+- 视觉审查覆盖所有选图：内部四维加 reference_fidelity。真实实物附件只能比较已声明可见范围；缺少真实对照则 uncertain，内部通过不等于真实商品还原。已观察身份不符不得人工绕过。
