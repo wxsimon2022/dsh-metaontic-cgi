@@ -28,12 +28,17 @@ export function assessProductKnowledge(story,brief,researchEvidence,add){
     const sourceMap=new Map((receipt?.sources??[]).map(s=>[s.id,s]));
     const sources=new Map();
     let appearanceEvidence=false,validFacts=0;
-    for(const f of k.facts){
+    for(const [index,f] of k.facts.entries()){
       let valid=false;
       if(f.basis==='user'){
         const evidence=cleanEvidenceText(f.evidence);
         valid=!!evidence&&userFacts.some(x=>x===evidence)&&(f.aspect==='identity'||evidence!==cleanEvidenceText(brief.request.subject));
-        if(!valid)issue('PRODUCT_USER_FACT_UNSUPPORTED','用户事实未对应明确输入。','仅引用用户已经提供的 subject 或 facts；模型知识或搜索内容不能冒充用户事实。');
+        if(!valid){
+          const nameOnly=!!evidence&&evidence===cleanEvidenceText(brief.request.subject);
+          issue('PRODUCT_USER_FACT_UNSUPPORTED',`knowledge.facts[${index}]（${f.aspect}）缺少对应的用户证据。`,
+            nameOnly?'商品名仅支持 identity，重复写入 request.facts 也不能证明产地或外观。删除此项，将未证实信息记入 unknowns，保留已有身份事实。':
+              'evidence 需逐字引用用户提供的 request.facts 单项原文，identity 也可引用 request.subject。没有依据时删除此项并记录未知信息。');
+        }
       }else if(f.basis==='reference'){
         const ref=refs.get(f.referenceId);
         const scope=ref?.scope;

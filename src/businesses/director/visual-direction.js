@@ -83,7 +83,7 @@ export function assessVisualDesign(story,brief,direction,add){
     if(compact(e.startState)===compact(e.endState)||[e.element,e.motion,e.guard].some(v=>generic.test(compact(v))))
       add('VISUAL_EFFECT_GENERIC','error','效果没有具体载体、变化或可辨识结束态。','描述是什么元素、如何有序运动、如何结束及禁止变形；不要只写特效术语。',[e.shotId]);
     if(shot.endMs-shot.startMs<800)add('VISUAL_EFFECT_SHORT','warning','复杂动效镜头不到0.8秒，可能不可读。','简化或调整节拍，不自动拆分付费任务。',[e.shotId]);
-    if(shot.beat?.subjectMotion==='still'&&e.technique!=='light_reveal')add('VISUAL_EFFECT_STILL_CONFLICT','error','逐镜动态特效与有意静止的节拍冲突。','按实际动态元素修改节拍 subjectMotion，或移除此动效。',[e.shotId]);
+    if(shot.beat?.subjectMotion==='still'&&e.technique!=='light_reveal')add('VISUAL_EFFECT_STILL_CONFLICT','error','逐镜动态特效与有意静止的节拍冲突。','商品静止、周围特效运动时用 subjectMotion=environment，并在 visibleChange 写明变化；主体运动用 subject；全静止则移除此动效。',[e.shotId]);
   }
   return {recommended:direction.approach,approach:design.approach,designed:true,climaxShotId:climax.id,heroShotId:hero.id,typography:design.typography,
     notice:'仅检查提示词规划中的效果、高潮和主视觉契约，不验证特效渲染、模型执行、文字或实际视频质量。'};
