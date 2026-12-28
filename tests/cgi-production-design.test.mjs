@@ -57,7 +57,7 @@ test('有实物图时真实身份绑定优先：范围、当前段实际编号�
 test('三阶段及美术真正参与冻结摘要，仅有当前段对应高潮与末镜字段',()=>{
  const s=cgiStory(),a=compile(s);s.storyboard.visualDesign.productionDesign.peak.turn='尺度拉开，产品自然棱线与轮廓清晰显露';
  const b=compile(s);assert.notEqual(a.digest,b.digest);assert.match(b.spec.plan.segments[0].prompt,/尺度拉开，产品自然棱线与轮廓清晰显露/);
- s.creative.request.ratio='9:16';s.creative.request.durationSeconds=20;
+ s.creative.request.ratio='9:16';s.creative.request.durationSeconds=20;s.creative.request.goal='生成20秒天水花牛苹果宣传大片';
  for(const shot of s.storyboard.shots){shot.startMs*=2;shot.endMs*=2;}
  s.storyboard.groups=[{id:'seg1',shotIds:['s1','s2'],referenceIds:[],reason:'第一段表面证据'},{id:'seg2',shotIds:['s3','s4'],referenceIds:[],reason:'第二段商品高潮'}];
  const c=compile(s);assert.equal(c.spec.quality.readyForReview,true,JSON.stringify(c.spec.quality.issues));

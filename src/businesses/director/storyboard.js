@@ -11,7 +11,7 @@ import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,normalizeReferenceLocator,publicReferenceLocator} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v11';
+export const COMPILER_VERSION='seedance-storyboard-v12';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
 const object=(v,keys,label)=>{
@@ -321,12 +321,13 @@ function compileSegment(group,storyboard,brief,treatment){
   const length=shots.at(-1).endMs-base;
   const modelGuidance=brief.modelFamily==='seedance-2.5'&&length>15000?'较长单段内保持事件因果、角色和镜头时序一致。':'明确每次镜头切换，动作集中且连贯。';
   const lines=['按以下镜头时序拍摄本段，统一画面质感。每个镜头只执行指定主运镜和可见动作。'+modelGuidance,
+    '用户指定创作主体：'+brief.request.subject+'；本段准确 '+length/1000+' 秒，全片目标 '+brief.decision.durationSeconds+' 秒；按下面时间边界执行，不延长停留、不替换商品。',
     '全片核心表达（仅作为本段主题，不新增镜头或主体）：'+treatment.coreMessage+'。',
     '视觉风格：'+[style.mood,style.palette,style.lighting,style.texture].join('；')+'。'];
   if(storyboard.visualDesign){
     const d=storyboard.visualDesign;
     lines.push('商业视觉表现：'+VISUAL_LABELS[d.approach]+'（AI创意模拟，不伪造实拍）；商业美术：'+d.artDirection+'。商品真实形状、纹理、包装、材质优先于视觉效果。');
-    if(d.approach==='cgi_tvc')lines.push('本段按设计好的 CGI 动态商业广告执行，而非普通实景、常规慢推微距或静物商品摄影的拼接。画面内指定效果的主体或环境必须清楚发生可见状态变化；摄影机运动不能替代效果。仅执行以下实际镜头中的主事件，不添加未设计的背景或动作。');
+    if(d.approach==='cgi_tvc')lines.push('本段按设计好的 CGI 动态商业广告执行，而非普通实景、常规慢推微距或静物商品摄影的拼接。画面内指定效果的主体或环境必须清楚发生可见状态变化；摄影机运动不能替代效果。仅执行以下实际镜头中的主事件，不添加未设计的背景或动作；避免主体长期悬浮不动、等幅旋转、完全对称构图复位、仅用外部水环/光环充当高潮。明确主体运动与介质因果；除非已设计且有依据，不添加无关水花、光轨、餐具或夸张玻璃/蜡质果皮。');
     if(d.motionDesign){const a=d.motionDesign.art;lines.push('动态品牌美术：图形母题 '+a.motif+'；空间 '+a.graphicSpace+'；景深层次 '+a.depth+'；安全区 '+a.typographyZone+'。动态文字只用抽象无字形状模拟节奏，不生成精确文案。');}
     if(d.productionDesign){
       const a=d.productionDesign.art,idea=d.productIdea,subject=idea&&usedSubjects.find(s=>s.id===idea.subjectId);

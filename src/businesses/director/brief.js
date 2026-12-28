@@ -59,10 +59,22 @@ export function normalizeRequest(input){
   return request;
 }
 
+// Recover explicit short-film durations from the literal request/goal when
+// there is a single clear target. No inference from time ranges or multiple
+// durations (e.g. a product feature or a comparison).
+export function explicitGoalDuration(goal){
+  const value=String(goal??'').normalize('NFKC').trim();
+  const matches=[...value.matchAll(/(\d+)\s*(?:秒(?:钟)?|seconds?\b|s(?=\s|[^a-z0-9]|$))/giu)];
+  if(matches.length!==1||!/^(?:(?:请|帮我|给我|我想|我要|我希望|麻烦)\s*)*(?:(?:生成|制作|拍摄|做|创作|设计)\s*(?:(?:一个|一条|一部|一段|个|条|部|段)\s*)?)?\d+\s*(?:秒|seconds?\b|s(?=\s|[^a-z0-9]|$))/iu.test(value))return null;
+  const n=Number(matches[0][1]);return Number.isSafeInteger(n)?n:null;
+}
+
 // The conversational agent extracts only user-stated requirements. Defaults are
 // selected here, not represented as if the user had already agreed to them.
 export function recommendBrief(input,route=null){
   const request=normalizeRequest(input);
+  const explicit=explicitGoalDuration(request.goal);
+  if(explicit!==null&&!own(request,'durationSeconds'))request.durationSeconds=explicit;
   const defaults={
     durationSeconds:route?Math.max(route.minSeconds,Math.min(15,route.maxSeconds)):15,
     ratio:null, // a creative composition decision reserved for the user
@@ -81,6 +93,7 @@ export function recommendBrief(input,route=null){
   const blockers=request.unresolved.map(message=>({code:'NEEDS_CLARIFICATION',message}));
   const block=(code,message,options)=>blockers.push({code,message,...(options?{options}:{})});
   const warnings=[];
+  if(explicit!==null&&explicit!==decision.durationSeconds)block('DURATION_TEXT_MISMATCH','简报片长与目标原文中的明确片长不一致，请保留 '+explicit+' 秒或确认用户已修改片长。');
   const ratioOptions=route?route.ratios.filter(r=>VIDEO_RATIOS.includes(r)):[...VIDEO_RATIOS];
   if(decision.ratio===null)block('RATIO_CHOICE_REQUIRED','请先由用户选择视频画幅，不能按发布用途自动决定。',ratioOptions);
   else if(!ratioOptions.includes(decision.ratio))block('UNSUPPORTED_RATIO','当前制作层不支持所选画幅，请由用户确认替代画幅。',ratioOptions);

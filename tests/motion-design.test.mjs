@@ -93,7 +93,7 @@ test('参考片原创迁移必须有真实本会话报告，指定镜头才编�
  const revised=await service.reviseShot({projectId:p.projectId,action:'preview',shotId:'s2',changes:{camera:{focus:'微距真实商品轮廓边缘'}}},sessionOwner(ex),ex);
  assert.equal(revised.quality.readyForReview,true);
  const prepared=await service.reviseShot({projectId:p.projectId,action:'prepare',shotId:'s2',changes:{camera:{focus:'微距真实商品轮廓边缘'}},previewDigest:revised.previewDigest},sessionOwner(ex),ex);assert.equal(prepared.status,'draft');
- s.creative.request.durationSeconds=20;s.storyboard.shots.forEach(sh=>{sh.startMs*=2;sh.endMs*=2;});
+ s.creative.request.durationSeconds=20;s.creative.request.goal='生成20秒天水花牛苹果宣传大片';s.storyboard.shots.forEach(sh=>{sh.startMs*=2;sh.endMs*=2;});
  s.storyboard.groups=[{id:'seg1',shotIds:['s1','s2'],referenceIds:[],reason:'表面证据独立段'},{id:'seg2',shotIds:['s3','s4'],referenceIds:[],reason:'高潮独立段'}];
  const multi=compile(s,{referenceLookup:()=>c.spec.referenceProfile});
  assert.match(multi.spec.plan.segments[0].prompt,/独特测试设计/);assert.doesNotMatch(multi.spec.plan.segments[1].prompt,/独特测试设计/);

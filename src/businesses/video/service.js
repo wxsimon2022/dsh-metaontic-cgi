@@ -23,7 +23,7 @@ function projectStatus(p){
   return p.review?.digest===p.digest?'reviewed':'draft';
 }
 export function viewProject(p,{includePlan=false}={}){
-  return {projectId:p.id,title:p.spec.title,status:projectStatus(p),model:p.route.model,modelFamily:p.route.family,
+  return {projectId:p.id,title:p.spec.title,subject:p.spec.creative?.request?.subject??null,status:projectStatus(p),model:p.route.model,modelFamily:p.route.family,
     totalDurationMs:p.spec.plan.totalDurationMs,ratio:p.spec.ratio,resolution:p.spec.resolution,generateAudio:p.spec.generateAudio,
     reviewDigest:p.review?.digest??null,...(p.spec.keyframeBinding?{keyframeBinding:p.spec.keyframeBinding}:{}),updatedAt:p.updatedAt,...(p.take?{take:p.take}:{}),
     segments:p.spec.plan.segments.map(s=>{
@@ -40,6 +40,10 @@ export function viewProject(p,{includePlan=false}={}){
 export function createVideoService({store,configSource,clientFactory=createSeedanceClient,ask=async()=>({approved:false}),download=downloadVideo,pause=sleep,researchLookup=()=>null,referenceLookup=()=>null,materials=null}){
   async function get(id,owner){const p=await store.read(id,owner);if(!p)throw Error('当前会话找不到该项目，请核对项目 ID');return p;}
   async function save(p){p.updatedAt=now();await store.write(p);}
+  async function assertUniqueTask(p,segmentId,taskId){
+    if((await store.list(p.owner)).some(other=>Object.entries(other.jobs).some(([id,j])=>j.taskId===taskId&&(other.id!==p.id||id!==segmentId))))
+      throw Object.assign(Error('渠道任务ID已绑定当前会话其他项目或生成段，拒绝串片关联'),{code:'TASK_ID_ALREADY_BOUND'});
+  }
   function requireSegment(p,id){const job=p.jobs[id];if(!Object.hasOwn(p.jobs,id)||!job)throw Error('生成段不存在');return job;}
   const getConfig=()=>configSource();
   function verifyProject(p){
@@ -161,7 +165,10 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       try{
         const result=await clientFactory(cfg).submit(body,exec?.signal);
         if(!result?.taskId)throw Error('任务 ID 缺失');
-        j.taskId=result.taskId;j.state='queued';j.submittedAt=now();j.error=null;await save(p);
+        await store.lock(hash('cgi-task-binding:'+p.owner),async()=>{
+          await assertUniqueTask(p,segmentId,result.taskId);
+          j.taskId=result.taskId;j.state='queued';j.submittedAt=now();j.error=null;await save(p);
+        });
       }catch(error){
         j.state='submission_unknown';j.error=safeError(error);
         // If save fails, the durable submitting intent still prevents duplicate charge.
@@ -179,6 +186,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       try{
         const result=await clientFactory(cfg).query(j.taskId,exec?.signal);
         if(result.id!==j.taskId)throw Error('状态查询返回错误的任务 ID');
+        await assertUniqueTask(p,segmentId,j.taskId);
         // A late queued/running response must not downgrade a terminal result.
         if(!terminal.has(j.state)||j.state===result.state){
           j.state=result.state;
@@ -219,15 +227,20 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
   function downloadedView(p,segmentId){
     const view=viewProject(p),index=p.spec.plan.segments.findIndex(s=>s.id===segmentId),segment=p.spec.plan.segments[index],job=p.jobs[segmentId];
     const delivery=deliveryMetadata({version:1,owner:p.owner,projectId:p.id,segmentId,localPath:job.localPath,bytes:job.bytes,
-      title:p.spec.title,durationMs:segment.endMs-segment.startMs,segmentCount:p.spec.plan.segments.length,segmentIndex:index+1,
+      title:p.spec.title,subject:p.spec.creative?.request?.subject,
+      durationMs:segment.endMs-segment.startMs,
+      actualDurationMs:Number.isFinite(job.technicalReview?.metadata?.durationSeconds)?Math.round(job.technicalReview.metadata.durationSeconds*1000):null,
+      technicalStatus:job.technicalReview?.status??'inconclusive',
+      segmentCount:p.spec.plan.segments.length,segmentIndex:index+1,
       ratio:p.spec.ratio,resolution:p.spec.resolution});
-    return delivery?{...view,delivery}:view;
+    return delivery?{...view,delivery,deliveryAssessment:job.technicalReview?.status==='match'?'规格元数据匹配，实际创意质量仍需视觉审查':job.technicalReview?.status==='mismatch'?'取件成功但规格不符；原文件供检查，不是已验收成片':'取件成功，实际规格尚未核实；原文件供检查'}:view;
   }
   async function downloadResult(id,segmentId,owner,exec){
     return store.lock(id,async()=>{
       const p=await get(id,owner);const j=requireSegment(p,segmentId);
       if(productionDigest(p.spec,p.route)!==p.digest)throw Error('方案内容已发生变化，不能下载旧项目');
-      if(j.state!=='succeeded'||!j.videoUrl)throw Error('原任务还没有可验证的视频结果，请先查询任务');
+      if(j.state!=='succeeded'||!j.videoUrl||!j.taskId)throw Error('原任务还没有可验证的视频结果，请先查询任务');
+      await assertUniqueTask(p,segmentId,j.taskId);
       const file=store.outputPath(id,segmentId);
       if(j.localPath===file&&j.bytes>0&&await store.hasOutput(file,j.bytes)){j.technicalReview=await inspectLocal(p,segmentId);await save(p);return downloadedView(p,segmentId);}
       j.localPath=null;j.bytes=null;delete j.technicalReview;delete j.visualEvidence;delete j.visualReview;
@@ -242,14 +255,17 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     return store.lock(id,async()=>{
       const p=await get(id,owner);const j=requireSegment(p,segmentId);const cfg=verifyProject(p);
       if(!['submitting','submission_unknown'].includes(j.state)||j.taskId)throw Error('只允许为提交结果不明且尚无任务ID的段关联原任务');
-      if(Object.values(p.jobs).some(x=>x.taskId===taskId))throw Error('该任务已绑定同一项目中的其他段');
+      await assertUniqueTask(p,segmentId,taskId);
       const result=await clientFactory(cfg).query(taskId,exec?.signal);
       if(result.id!==taskId||result.model!==p.route.model)throw Error('原任务 ID 或模型与保存方案不匹配，不能关联');
       const confirmation=await ask(exec,reconcileQuestion(taskId));
       if(confirmation?.timedOut)return {...viewProject(p),pendingConfirmation:'reconcile',reason:'关联确认超时，未关联任务。'};
       if(!confirmation?.approved||exec?.signal?.aborted)return {...viewProject(p),reason:'未关联'};
       verifyProject(p);
-      j.taskId=taskId;j.state=result.state;j.videoUrl=result.videoUrl;j.error=result.errorCode?{code:result.errorCode}:null;await save(p);
+      await store.lock(hash('cgi-task-binding:'+p.owner),async()=>{
+        await assertUniqueTask(p,segmentId,taskId);
+        j.taskId=taskId;j.state=result.state;j.videoUrl=result.videoUrl;j.error=result.errorCode?{code:result.errorCode}:null;await save(p);
+      });
       return viewProject(p);
     });
   }

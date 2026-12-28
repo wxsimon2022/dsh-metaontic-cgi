@@ -12,7 +12,7 @@ const provider=route=>route.provider==='ark'?'火山方舟':'MetaOntic AI';
 export function reviewQuestion(project){
   const {spec}=project, count=spec.plan.segments.length;
   const lines=[
-    title(spec.title)+take(project),
+    title(spec.title)+take(project)+(spec.creative?.request?.subject?' · '+spec.creative.request.subject:''),
     specs(spec.plan.totalDurationMs/1000,spec.ratio,spec.resolution,spec.generateAudio)+(count>1?' · '+count+'段':''),
   ];
   // Retain essential authenticity caveats, without duplicating detailed
@@ -31,7 +31,7 @@ export function costQuestion(project,body,index,attachmentCount){
   const channel=provider(project.route);
   const model=body.model===DEFAULT_MODEL?'Seedance 2.0 mini':body.model;
   const lines=[
-    title(project.spec.title)+take(project)+(count>1?' · 第 '+(index+1)+'/'+count+' 段':''),
+    title(project.spec.title)+take(project)+(project.spec.creative?.request?.subject?' · '+project.spec.creative.request.subject:'')+(count>1?' · 第 '+(index+1)+'/'+count+' 段':''),
     specs(body.duration,body.ratio,body.resolution,body.generate_audio),
     channel+' · '+model,
   ];

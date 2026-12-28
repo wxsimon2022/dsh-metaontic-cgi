@@ -21,6 +21,7 @@ import {resolveConfig} from '../providers/seedance/config.js';
 import {askVideoRatio} from './ratio-question.js';
 import {presentPlan,splitPromptVisibility,promptVisibilitySchema} from './plan-presentation.js';
 import {createDirectorDrafts,directorDraftSchema,draftCompileSchema} from './director-drafts.js';
+import {createDirectorIntent,currentTurn} from './director-intent.js';
 
 export function selectedPreset(context,ctx) {
   const agent=context?.agent, session=agent?.session;
@@ -45,10 +46,12 @@ export function makeTools(ctx,config={},dependencies={}) {
   const visualHost=dependencies.visualHost??createVisualHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),exec=>exec?.agent?.ctx?.get?.('llm')??ctx.get?.('llm'));
   const referenceAnalysis=dependencies.referenceAnalysis??createReferenceVideoAnalysis({getAttachments:exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),host:visualHost});
   const drafts=dependencies.drafts??createDirectorDrafts();
+  const intent=dependencies.intent??createDirectorIntent();
   function previewSource(source,includePrompts,exec){
     let resolved;
     try{resolved=(dependencies.configSource??(()=>resolveConfig(config)))();}
     catch{throw Error('当前渠道配置不可读，请先提供文字草案或修复设置');}
+    intent.assertSource(exec,source,resolved.route);
     const compile=attachmentLookup=>{
       try{
         const preview=storyboardPreview(compileDirectorSource(source,resolved.route,{attachmentLookup,researchLookup:(id,subject)=>research.lookup(sessionOwner(exec),id,subject),referenceLookup:id=>referenceAnalysis.lookup(sessionOwner(exec),id)}));
@@ -80,11 +83,7 @@ export function makeTools(ctx,config={},dependencies={}) {
         const session=exec.agent.session;
         // A pre-production draft has no project ID. Only reuse an answer within
         // the same host turn, and only for an unchanged creative objective.
-        let turn;
-        try{
-          const events=await session.readEvents?.();
-          turn=events?.findLast(e=>e.type==='turn/start')?.seq;
-        }catch{} // Missing turn identity must never imply a default ratio.
+        const turn=await currentTurn(exec); // Missing turn identity must never imply a default ratio.
         const key=Number.isSafeInteger(turn)?JSON.stringify([turn,args.subject,args.goal,args.scene,args.platform,args.durationSeconds,args.campaignType]):null;
         let brief=recommendBrief(args,route??null);
         let ratioSelection={status:brief.blockers.some(b=>b.code==='UNSUPPORTED_RATIO')?'unsupported':'user_stated'};
@@ -100,6 +99,7 @@ export function makeTools(ctx,config={},dependencies={}) {
         if(key&&brief.request.ratio&&brief.ratioOptions.includes(brief.request.ratio)&&!exec.signal?.aborted)
           ratios.set(session,{key,ratio:brief.request.ratio});
         else ratios.delete(session);
+        intent.capture(exec,brief,turn);
         const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,inlineImages:route.inlineImages===true,allowAudio:route.allowAudio}:null;
         return {...brief,ratioSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
       },
@@ -108,7 +108,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       name:'cgi_director_draft',
       description:'正式制作优先使用本工具分块暂存草稿，避免长 JSON 解析失败。start 仅传 title 和 creative，返回 draftId；write 传 draftId 与 part，每次只有一个字段：style、subject、location、shot（每次一镜）、reference、group、editorial、campaign、visualDesign（先主设计，含 productIdea/productionDesign，不含 effects/motionDesign）、effect（每次一镜）、motionArt、motionEvent（每次一镜）、typographyPlan 或 referenceTransfer。相同 ID 的条目完整替换，不重复追加。status 仅返回已经写入的模块和 ID。全部写完再调用 cgi_director_compile_draft；不裁剪完整内容、不提交、不计费，草稿仅限当前会话且临时保留一小时。',
       parameters:directorDraftSchema,
-      execute(args,exec){guard(exec,ctx);return drafts.execute(args,sessionOwner(exec));},
+      execute(args,exec){guard(exec,ctx);if(args?.action==='start'){let route;try{route=(dependencies.configSource??(()=>resolveConfig(config)))().route;}catch{} intent.assertSource(exec,args,route);}return drafts.execute(args,sessionOwner(exec));},
     },
     {
       name:'cgi_director_compile_draft',
@@ -148,7 +148,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       execute(args,exec){guard(exec,ctx);return validatePlan(args);},
     },
     ...createKeyframeTools(ctx,config,guard,{...dependencies,materials,keyframeHost,visualHost}),
-    ...createVideoTools(ctx,config,guard,{...dependencies,drafts,materials,visualHost,referenceLookup:(owner,id)=>referenceAnalysis.lookup(owner,id),researchLookup:(owner,id,subject)=>research.lookup(owner,id,subject)}),
+    ...createVideoTools(ctx,config,guard,{...dependencies,drafts,intent,materials,visualHost,referenceLookup:(owner,id)=>referenceAnalysis.lookup(owner,id),researchLookup:(owner,id,subject)=>research.lookup(owner,id,subject)}),
   ];
 }
 export function mount(ctx,config={},dependencies={}) {
@@ -194,8 +194,9 @@ export function mount(ctx,config={},dependencies={}) {
     const referenceAnalysis=dependencies.referenceAnalysis??createReferenceVideoAnalysis({getAttachments:attachmentFor,host:visualHost});
     add(()=>referenceAnalysis.clear());
     const drafts=dependencies.drafts??createDirectorDrafts();
-    add(()=>drafts.clear());
-    for(const tool of makeTools(ctx,config,{...dependencies,drafts,store,materials,visualHost,keyframeHost,referenceAnalysis,research:dependencies.research??research})) {
+    const intent=dependencies.intent??createDirectorIntent();
+    add(()=>{drafts.clear();intent.clear();});
+    for(const tool of makeTools(ctx,config,{...dependencies,drafts,intent,store,materials,visualHost,keyframeHost,referenceAnalysis,research:dependencies.research??research})) {
       add(ctx.tools.register({
         output:{
           schema:{type:'object'},
