@@ -31,10 +31,13 @@ jobs:
         with:
           node-version: '22'
           package-manager-cache: false
-      - name: Validate tag, lockfile and registry version
+      - name: Validate tag and registry version
+        run: node scripts/npm-release.mjs registry "$GITHUB_REF_NAME"
+      - name: Synchronize package version from Git tag
+        # Only this checkout is modified; no commit, push, or token permission.
         run: |
+          node scripts/npm-release.mjs prepare "$GITHUB_REF_NAME"
           node scripts/npm-release.mjs validate "$GITHUB_REF_NAME"
-          node scripts/npm-release.mjs registry "$GITHUB_REF_NAME"
       - name: Install locked dependencies
         run: npm ci
       - name: Build and test
