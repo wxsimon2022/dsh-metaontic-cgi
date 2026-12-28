@@ -50,6 +50,7 @@ test('大型CGI分镜分块、短编译与保存 ID，与原编译 SHA256 冻结
  assert.equal(preview.previewDigest,legacy.previewDigest);
  assert.deepEqual(preview.segments,legacy.segments);
  const hidden=await invoke('cgi_director_compile_draft',{draftId});
+ assert.match(hidden.nextStep,/尚未保存/);
  assert.ok(hidden.segments.every(s=>!Object.hasOwn(s,'prompt')));
  assert.equal((await store.list(sessionOwner(exec))).length,0);
  const saved=await invoke('cgi_video_prepare_draft',{draftId,previewDigest:preview.previewDigest});
@@ -129,7 +130,7 @@ function microStage(send,id,source){
    }
    walk(value,'');
    let batch=[];
-   const fits=fields=>{const raw=JSON.stringify({draftId:id,section,...(entryId?{entryId}:{}),fields});return fields.length<=5&&raw.length<=900&&Buffer.byteLength(raw,'utf8')<=1800;};
+   const fits=fields=>{const raw=JSON.stringify({draftId:id,section,...(entryId?{entryId}:{}),fields});return fields.length<=12&&raw.length<=900&&Buffer.byteLength(raw,'utf8')<=1800;};
    for(const op of ops){if(!fits([...batch,op])){packet(section,entryId,batch);batch=[];}batch.push(op);}
    if(batch.length)packet(section,entryId,batch);
  }
@@ -176,6 +177,16 @@ test('新短字段路径：简报复用、完整商业分镜和冻结提示词�
  assert.throws(()=>use('cgi_director_compile_draft',{draftId}),/未完成文本片段/);
  await assert.rejects(use('cgi_video_prepare_draft',{draftId,previewDigest:'0'.repeat(64)}),/未完成文本片段/);
  use('cgi_director_draft_patch',{draftId,section:'shot',entryId:'s1',fields:[{path:'action',text:originalAction.slice(8),chunk:1}]});
+ const candidate=source.storyboard.visualDesign.creativeSelection.candidates[0];
+ const setConcept=text=>use('cgi_director_draft_patch',{draftId,section:'visualDesign',fields:[{path:'candidates.0.concept',text}]});
+ setConcept('高级感');
+ const blocked=await use('cgi_director_compile_draft',{draftId});
+ assert.equal(blocked.canPrepare,false);
+ assert.equal(blocked.status,'needs_revision');
+ assert.ok(!blocked.segments&&!blocked.previewDigest);
+ assert.ok(blocked.quality.issues.some(i=>i.recommendation.includes('creativeSelection.candidates.0.concept')));
+ assert.equal((await store.list(sessionOwner(exec))).length,0);
+ setConcept(candidate.concept);
  const direct=await use('cgi_director_compile',{...source,includePrompts:true});
  const preview=await use('cgi_director_compile_draft',{draftId,includePrompts:true});
  assert.equal(preview.quality.readyForReview,true);
@@ -252,4 +263,22 @@ test('蜜瓜草稿兼容同值 ID 和转折路径误写，冲突 ID 整包回滚
  const s=d.read(draftId,owner).storyboard;
  assert.deepEqual(s.visualBible.subjects,[{id:'melon',name:'民勤蜜瓜'}]);
  assert.deepEqual(s.campaign.shift,{visualChange:'静止到回弹'});
+});
+
+test('留停清除旧转折时间，候选路径补全，允许合并短字段',()=>{
+ const d=createDirectorDrafts(),owner='hold';
+ const {draftId}=d.open({title:'留停'},cgiStory().creative.request,owner);
+ const patch=fields=>d.patch({draftId,section:'motionEvent',entryId:'s04',fields},owner);
+ const event=()=>d.read(draftId,owner).storyboard.visualDesign.motionDesign.events[0];
+ const fields=[{path:'turnMs',number:12000},...Object.entries({kind:'pose',tempo:'steady',carrier:'product',element:'蜜瓜',trajectory:'向右',midState:'落下'}).map(([path,text])=>({path,text}))];
+ patch(fields);
+ assert.equal(event().turnMs,12000);
+ patch([{path:'kind',text:'hold'},{path:'tempo',text:'hold'}]);
+ assert.ok(!Object.hasOwn(event(),'turnMs'));
+ patch(fields);
+ patch([{path:'turnMs',empty:true}]);
+ assert.ok(!Object.hasOwn(event(),'turnMs'));
+ assert.throws(()=>patch([{path:'kind',empty:true}]));
+ const result=d.patch({draftId,section:'visualDesign',fields:[{path:'candidates.0.concept',text:'蜜瓜轻落绸面'}]},owner);
+ assert.deepEqual(result.written,['creativeSelection.candidates.0.concept']);
 });

@@ -33,9 +33,9 @@ const fieldSchema=object({
 export const directorDraftOpenSchema=object({title:{type:'string',maxLength:80}},['title']);
 export const directorDraftPatchSchema=object({
   draftId:str,section:{type:'string',enum:Object.keys(patchSections)},entryId:{type:'string',maxLength:80},
-  fields:{type:'array',minItems:1,maxItems:5,items:fieldSchema}
+  fields:{type:'array',minItems:1,maxItems:12,items:fieldSchema}
 },['draftId','section','fields']);
-export const draftPacketLimits=Object.freeze({characters:900,bytes:1800,text:240,fields:5});
+export const draftPacketLimits=Object.freeze({characters:900,bytes:1800,text:240,fields:12});
 export const draftCompileSchema=object({draftId:str},['draftId']);
 export const draftPrepareSchema=object({draftId:str,previewDigest:str},['draftId','previewDigest']);
 const maxPart=9000,maxDraft=600000,ttl=60*60*1000,maxDrafts=48;
@@ -248,16 +248,28 @@ export function createDirectorDrafts({now=Date.now}={}){
     const d=get(input.draftId,owner),source=structuredClone(d.source),fragments=structuredClone(d.fragments);
     const [root,key]=sectionTarget(source,input.section,input.entryId);
     const identity=listSections[input.section]?.[0];
-    const fields=input.fields.map(op=>input.section==='campaign'&&op?.path==='shift.visibleChange'
-      ? {...op,path:'shift.visualChange'} : op);
+    const fields=input.fields.map(op=>{
+      if(input.section==='campaign'&&op?.path==='shift.visibleChange')return {...op,path:'shift.visualChange'};
+      if(input.section==='visualDesign'&&typeof op?.path==='string'&&/^(candidates|selectedRoute|selectionReason|artLock)(\.|$)/.test(op.path))
+        return {...op,path:'creativeSelection.'+op.path};
+      return op;
+    });
     for(const op of fields){
       if(identity&&op?.path===identity&&op.text===input.entryId){
         checkKeys(op,['path','text']);
         continue;
       }
+      if(input.section==='motionEvent'&&op?.path==='turnMs'&&op.empty===true){
+        checkKeys(op,['path','empty']);
+        delete root[key].turnMs;
+        continue;
+      }
       const target=leafTarget(root,key,patchSections[input.section],op?.path,identity);
       writeField(target,op,fragments,JSON.stringify([input.section,input.entryId??'',op.path]));
     }
+    // Switching to a hold invalidates the previous event's timing.
+    if(input.section==='motionEvent'&&root[key].kind==='hold'&&fields.some(f=>f.path==='kind')&&!fields.some(f=>f.path==='turnMs'&&own(f,'number')))
+      delete root[key].turnMs;
     if(JSON.stringify(source).length>maxDraft||JSON.stringify([...fragments]).length>maxDraft*2)throw Error('导演草稿容量超限，请精简冗余文字但保留创意及约束');
     d.source=source;d.fragments=fragments;
     const pending=unfinished(fragments);

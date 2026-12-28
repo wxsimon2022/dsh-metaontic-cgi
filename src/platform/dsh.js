@@ -50,7 +50,7 @@ export function makeTools(ctx,config={},dependencies={}) {
   const drafts=dependencies.drafts??createDirectorDrafts();
   const intent=dependencies.intent??createDirectorIntent();
   const productAssets=createProductAssetLibrary({store:dependencies.store??createStore(),materials,ask:createQuestionAdapter(ctx)});
-  function previewSource(source,includePrompts,exec){
+  function previewSource(source,includePrompts,exec,draft=false){
     let resolved;
     try{resolved=(dependencies.configSource??(()=>resolveConfig(config)))();}
     catch{throw Error('当前渠道配置不可读，请先提供文字草案或修复设置');}
@@ -58,7 +58,14 @@ export function makeTools(ctx,config={},dependencies={}) {
     const compile=attachmentLookup=>{
       try{
         const preview=storyboardPreview(compileDirectorSource(source,resolved.route,{attachmentLookup,researchLookup:(id,subject)=>research.lookup(sessionOwner(exec),id,subject),referenceLookup:id=>referenceAnalysis.lookup(sessionOwner(exec),id)}));
-        return presentPlan({...preview,configured:resolved.configured===true,canPrepare:resolved.configured===true&&preview.quality.readyForReview},includePrompts);
+        if(draft&&!includePrompts&&!preview.quality.readyForReview){
+          return {status:'needs_revision',configured:resolved.configured===true,canPrepare:false,
+            quality:{readyForReview:false,issues:preview.quality.issues},
+            notice:'未保存。按错误建议用 cgi_director_draft_patch 局部修复同一草稿再编译，无需查文件。'};
+        }
+        return presentPlan({...preview,
+          ...(draft&&preview.quality.readyForReview?{nextStep:'先展示方案。尚未保存，用户确认方案或明确要求保存后才调用 cgi_video_prepare_draft。'}:{}),
+          configured:resolved.configured===true,canPrepare:resolved.configured===true&&preview.quality.readyForReview},includePrompts);
       }catch(error){return storyboardLayoutFailure(error,{configured:resolved.configured===true});}
     };
     return source.storyboard?.references?.some?.(r=>r?.attachmentId)?materials.lookup(exec,source.storyboard.references.map(r=>r.attachmentId).filter(Boolean)).then(compile):compile();
@@ -114,7 +121,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_draft_patch',
-      description:'新版唯一推荐写入方式，必须使用真实 draftId。section 选模块，subject/location/shot/reference/group/effect/motionEvent 必须给 entryId（effect/motionEvent 为对应 shotId，其他为条目 id）。fields 每次最多5个短字段，单次 JSON 不超过900字符/1800 UTF-8字节；优先2至3个小字段，每次 text 最多240字符，长段独立发。path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。失败先 status 核对 unfinished/nextChunk，仅重试失败字段。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
+      description:'新版唯一推荐写入方式，必须使用真实 draftId。section 选模块，subject/location/shot/reference/group/effect/motionEvent 必须给 entryId（effect/motionEvent 为对应 shotId，其他为条目 id）。fields 每次最多12个短字段，单次 JSON 不超过900字符/1800 UTF-8字节；在限额内合并同一条目的短字段，优先一次写完，每次 text 最多240字符，长段独立发。path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。失败先 status 核对 unfinished/nextChunk，仅重试失败字段。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
       parameters:directorDraftPatchSchema,
       execute(args,exec){guard(exec,ctx);return drafts.patch(args,sessionOwner(exec));},
     },
@@ -126,9 +133,9 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_compile_draft',
-      description:'推荐的正式制作编译入口，只传实际草稿 draftId，不重发分镜。与 cgi_director_compile 执行完全相同的校验、素材绑定、质量规则及 Seedance 编译；错误按字段修复暂存模块后重试。正常制作省略 includePrompts，用户明确索取才 true。返回 previewDigest；质量通过后以 draftId、previewDigest 调用 cgi_video_prepare_draft。',
+      description:'推荐的正式制作编译入口，只传实际草稿 draftId，不重发分镜。与 cgi_director_compile 执行完全相同的校验、素材绑定、质量规则及 Seedance 编译；错误按字段修复暂存模块后重试。禁止用系统工具查找插件源码、日志或草稿文件。正常制作省略 includePrompts，用户明确索取才 true。返回 previewDigest；质量通过后先展示方案，用户确认方案或明确要求保存后才以 draftId、previewDigest 调用 cgi_video_prepare_draft。',
       parameters:promptVisibilitySchema(draftCompileSchema),
-      execute(args,exec){guard(exec,ctx);const {source,includePrompts}=splitPromptVisibility(args);try{return previewSource(drafts.read(source.draftId,sessionOwner(exec),{production:true}),includePrompts,exec);}catch(error){return storyboardLayoutFailure(error);}},
+      execute(args,exec){guard(exec,ctx);const {source,includePrompts}=splitPromptVisibility(args);try{return previewSource(drafts.read(source.draftId,sessionOwner(exec),{production:true}),includePrompts,exec,true);}catch(error){return storyboardLayoutFailure(error);}},
     },
     {
       name:'cgi_director_compile',

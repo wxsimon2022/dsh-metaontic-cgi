@@ -61,10 +61,10 @@ export function assessCreativeSelection(story,brief,add){
   }
   if(new Set(s.candidates.map(c=>c.route)).size!==3||new Set(s.candidates.map(c=>compact(c.concept))).size!==3||new Set(s.candidates.map(c=>c.technique)).size<2)
     add('CREATIVE_CANDIDATES_DUPLICATE','error','三个候选不是不同的商业创意，或都套用同一种主效果。','用同一真实商品的特征构思三条不同路线，至少两种主效果，不以更换色名冒充创意差异。');
-  for(const c of s.candidates){
+  for(const [index,c] of s.candidates.entries()){
     if(!isKnown(subject,c.feature))add('CREATIVE_CANDIDATE_UNGROUNDED','error','候选「'+CGI_ROUTES[c.route].label+'」引用了当前商品未确认的特征。','逐一引用本商品 knowledge.facts 的原文，或已授权 illustrative 外观；不能借用别的商品事实。');
     if(!CGI_ROUTES[c.route].techniques.includes(c.technique)||!concrete(c.concept))
-      add('CREATIVE_CANDIDATE_GENERIC','error','候选「'+CGI_ROUTES[c.route].label+'」缺少可画出的创意，或主效果与路线不匹配。','按路线目录选择可实现效果，把真实商品特征转为具体可见事件，不构造无依据的功能。');
+      add('CREATIVE_CANDIDATE_GENERIC','error','候选「'+CGI_ROUTES[c.route].label+'」缺少可画出的创意，或主效果与路线不匹配。','在 visualDesign 修改 creativeSelection.candidates.'+index+(!CGI_ROUTES[c.route].techniques.includes(c.technique)?'.technique，当前 '+c.technique+' 与路线不匹配，可选 '+CGI_ROUTES[c.route].techniques.join('、'):'.concept，写清商品特征如何变成具体可见事件，至少六个有效字符。'));
     if(c.technique==='controlled_disassembly'&&!(c.feature.basis==='known_feature'&&['interior','usage'].includes(c.feature.aspect)))
       add('CREATIVE_CANDIDATE_STRUCTURE_UNKNOWN','error','候选主效果拆解商品，却没有相应已知内部或使用依据。','保留完整商品，以真实外观、表面或尺度变化替代未知结构拆解。');
     if(c.technique==='fluid'&&!(c.feature.basis==='known_feature'&&['interior','material'].includes(c.feature.aspect))&&!/外部|外置|虚拟|创意介质|external/iu.test(c.concept))
