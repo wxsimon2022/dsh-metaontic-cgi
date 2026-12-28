@@ -12,6 +12,8 @@ export const requestSchema=object({
   visualApproach:{type:'string',enum:VISUAL_APPROACHES,description:'仅提取用户明确选择的视觉风格；未明确省略，由简报推荐 CGI 或对应摄影方式。'},
   campaignType:{type:'string',enum:CAMPAIGN_TYPES,description:'按用户传播目标提取类型；不额外向普通用户询问。'},
   productFidelity:{type:'string',enum:['creative_allowed','reference_required'],description:'仅在用户明确要求严格还原具体实物时选 reference_required；普通真实摄影风格不强制参考。'},
+  referenceStyleRequired:{type:'boolean',description:'用户明确要求参考视频视觉风格时为 true；缺少真实档案先分析。仅用户明确同意改为无参考原创才取消。'},
+  referenceStyleProfileId:{type:'string',pattern:'^[a-f0-9]{64}$',description:'仅填写 cgi_reference_report 本会话实际返回、用户所选参考片的 profileId；不编造。'},
   facts:arr(str,20),constraints:arr(str,20),unresolved:arr(str,5),
   narration:{type:'string',maxLength:1000,description:'仅用户明确给出的完整画外旁白原文，逐字保留；导演创作的旁白填镜头 narration。'},
   pronunciations:{...pronunciationSchema,description:"仅填用户明确提供/纠正的普通话读音；导演建议使用镜头 pronunciationHints。"},

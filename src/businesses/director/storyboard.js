@@ -1,6 +1,7 @@
 import {normalizePronunciations,voicePromptLines} from './voice-design.js';
 import {prioritizedCgiLines,compiledPromptDiagnostics} from './cgi-quality-engine.js';
 import {normalizeCreativeSelection,selectedCreative,CGI_ROUTES} from './cgi-creative-lab.js';
+import {referenceArtLines} from './reference-style.js';
 import {normalizeMotionDesign,motionEventLines} from './motion-design.js';
 import {VISUAL_APPROACHES,VISUAL_EFFECTS,VISUAL_LABELS} from './visual-direction.js';
 import {PEAK_TARGETS,peakTargetLabel,productReferenceCoverage} from './cgi-production-design.js';
@@ -347,6 +348,7 @@ function compileSegment(group,storyboard,brief,treatment){
       lines.push('只执行本镜实际安排的主体互动和摄影路径；商品轮廓、原色、真实材质优先。非自发光商品的反射光不能变成果皮或包装本体自发光；特效不改变主体，避免长时间悬浮、对称复位与重复旋转；其他候选创意不进入画面。');
     }else if(d.approach==='cgi_tvc')lines.push('本段按设计好的 CGI 动态商业广告执行，而非普通实景、常规慢推微距或静物商品摄影的拼接。画面内指定效果的主体或环境必须清楚发生可见状态变化；摄影机运动不能替代效果。仅执行以下实际镜头中的主事件，不添加未设计的背景或动作；避免主体长期悬浮不动、等幅旋转、完全对称构图复位、仅用外部水环/光环充当高潮。明确主体运动与介质因果；除非已设计且有依据，不添加无关水花、光轨、餐具或夸张玻璃/蜡质果皮。');
     if(d.motionDesign){const a=d.motionDesign.art;lines.push('动态品牌美术：图形母题 '+a.motif+'；空间 '+a.graphicSpace+'；景深层次 '+a.depth+'；安全区 '+a.typographyZone+'。动态文字只用抽象无字形状模拟节奏，不生成精确文案。');}
+    lines.push(...referenceArtLines(storyboard));
     if(d.productionDesign){
       const a=d.productionDesign.art,idea=d.productIdea,subject=idea&&usedSubjects.find(s=>s.id===idea.subjectId);
       if(subject){
@@ -483,8 +485,9 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   }
   if(researchEvidence.length)spec.researchEvidence=researchEvidence;
   const transfer=story.visualDesign?.motionDesign?.referenceTransfer;
-  const referenceProfile=transfer?referenceLookup(transfer.profileId):null;
-  if(referenceProfile?.profileId===transfer?.profileId&&referenceProfile)spec.referenceProfile=referenceProfile;
+  const referenceId=brief.request.referenceStyleProfileId??transfer?.profileId;
+  const referenceProfile=referenceId?referenceLookup(referenceId):null;
+  if(referenceProfile?.profileId===referenceId&&referenceProfile)spec.referenceProfile=referenceProfile;
   spec.quality=assessDirectorQuality(story,brief,researchEvidence,spec.referenceProfile);
   if(spec.quality.cgiDirector3)spec.quality.cgiDirector3.promptDiagnostics=compiledPromptDiagnostics(plan.segments);
   const warnings=[...brief.warnings];

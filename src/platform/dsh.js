@@ -101,16 +101,19 @@ export function makeTools(ctx,config={},dependencies={}) {
         // Resolve against the current creative request, not the identity of a
         // transient host session wrapper or an exact wording of the brief.
         const turn=await currentTurn(exec);
-        let brief=recommendBrief(request,route??null);
+        let brief=recommendBrief(intent.inheritReferenceStyle(exec,request,briefMode),route??null);
         const ratioSelection=await ratios.resolve({owner:sessionOwner(exec),request:brief.request,options:brief.ratioOptions,turn,mode:briefMode,exec});
         if(ratioSelection.ratio!==undefined&&ratioSelection.ratio!==brief.request.ratio)
           brief=recommendBrief({...brief.request,ratio:ratioSelection.ratio},route??null);
+        const referenceStyleProfile=brief.request.referenceStyleProfileId?referenceAnalysis.lookup(sessionOwner(exec),brief.request.referenceStyleProfileId):null;
+        if(brief.request.referenceStyleProfileId&&!referenceStyleProfile)
+          brief.blockers.push({code:'REFERENCE_STYLE_PROFILE_UNAVAILABLE',message:'当前会话无法核实参考风格档案，请重新解析用户选定的参考视频。'});
         // A superseded or aborted popup must not replace another active brief.
         if(['superseded','cancelled'].includes(ratioSelection.status)&&!brief.blockers.some(b=>b.code==='RATIO_CHOICE_REQUIRED'))
           brief.blockers.push({code:'RATIO_SELECTION_INTERRUPTED',message:'画幅确认已取消或当前简报已变化；请继续最新有效简报。'});
         if(ratioSelection.status!=='superseded'&&!exec.signal?.aborted)intent.capture(exec,brief,turn);
         const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,inlineImages:route.inlineImages===true,allowAudio:route.allowAudio}:null;
-        return {...brief,ratioSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
+        return {...brief,...(referenceStyleProfile?{referenceStyleProfile}:{}),ratioSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
       },
     },
     {

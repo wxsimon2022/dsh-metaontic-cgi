@@ -1,5 +1,6 @@
 import {assertAnchoredVideoReady,anchorPrompt} from './visual-anchor.js';
 import {selectedCreative,CGI_ROUTES} from '../director/cgi-creative-lab.js';
+import {referenceArtLines} from '../director/reference-style.js';
 import {anchorState} from '../director/motion-design.js';
 import {SHOT_SIZES,ANGLES} from '../director/storyboard-schema.js';
 import {digest} from '../../providers/seedance/config.js';
@@ -53,6 +54,7 @@ function compileFrame(story,shot,role,selected,ratio){
     lines.push('选定创意（只画本镜，不引入其他镜头事件）：'+CGI_ROUTES[chosen.route].label+'，'+chosen.concept+'。');
     lines.push('全片美术母题与一致性：'+[a.paletteRule,a.formMotif,a.lightHierarchy,a.depthPlan,a.materialContrast].join('；')+'。');
   }
+  lines.push(...referenceArtLines(story));
   const adaptations=d.motionDesign?.referenceTransfer?.adaptations.filter(a=>a.shotIds.includes(shot.id))??[];
   for(const a of adaptations)lines.push('本镜原创参考手法转译：'+a.originalDesign+'。只迁移已观察的视觉规律，不复制参考片身份、品牌、原始画面或未实际观察的效果；当前仍是独立静态关键帧。');
   refs.forEach((ref,i)=>{

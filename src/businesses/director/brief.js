@@ -25,7 +25,7 @@ const list=(v,max,label)=>{
 };
 const PLATFORMS=['short_feed','widescreen','unspecified'];
 export const VIDEO_RATIOS=['16:9','9:16'];
-const REQUEST_FIELDS=['scene','subject','goal','audience','style','platform','durationSeconds','ratio','resolution','generateAudio','facts','constraints','dialogue','unresolved','productFidelity','campaignType','origin','visualApproach','pronunciations','narration'];
+const REQUEST_FIELDS=['scene','subject','goal','audience','style','platform','durationSeconds','ratio','resolution','generateAudio','facts','constraints','dialogue','unresolved','productFidelity','campaignType','origin','visualApproach','pronunciations','narration','referenceStyleRequired','referenceStyleProfileId'];
 const TREATMENT_FIELDS=['coreMessage','hook','development','ending','visualStyle','soundDesign'];
 
 export function normalizeRequest(input){
@@ -40,6 +40,15 @@ export function normalizeRequest(input){
     facts:list(input.facts,20,'用户事实'),constraints:list(input.constraints,20,'用户硬约束'),
     unresolved:list(input.unresolved,5,'需要用户澄清的矛盾')};
   if(own(input,'productFidelity'))request.productFidelity=input.productFidelity;
+  if(own(input,'referenceStyleRequired')){
+    if(typeof input.referenceStyleRequired!=='boolean')fail('参考风格要求');
+    request.referenceStyleRequired=input.referenceStyleRequired;
+  }
+  if(own(input,'referenceStyleProfileId')){
+    if(typeof input.referenceStyleProfileId!=='string'||!/^[a-f0-9]{64}$/.test(input.referenceStyleProfileId)||input.referenceStyleRequired===false)fail('参考风格档案');
+    request.referenceStyleRequired=true;
+    request.referenceStyleProfileId=input.referenceStyleProfileId;
+  }
   if(own(input,'pronunciations'))request.pronunciations=normalizePronunciations(input.pronunciations);
   if(own(input,'narration'))request.narration=requiredText(input.narration,1000,'用户原始旁白');
   if(own(input,'campaignType'))request.campaignType=input.campaignType;
@@ -100,6 +109,7 @@ export function recommendBrief(input,route=null){
   const blockers=request.unresolved.map(message=>({code:'NEEDS_CLARIFICATION',message}));
   const block=(code,message,options)=>blockers.push({code,message,...(options?{options}:{})});
   const warnings=[];
+  if(request.referenceStyleRequired&&!request.referenceStyleProfileId)block('REFERENCE_STYLE_PROFILE_REQUIRED','用户要求参考视频风格，先解析真实参考并关联档案；不可静默改为无参考原创。');
   if(explicit!==null&&explicit!==decision.durationSeconds)block('DURATION_TEXT_MISMATCH','简报片长与目标原文中的明确片长不一致，请保留 '+explicit+' 秒或确认用户已修改片长。');
   const ratioOptions=route?route.ratios.filter(r=>VIDEO_RATIOS.includes(r)):[...VIDEO_RATIOS];
   if(decision.ratio===null)block('RATIO_CHOICE_REQUIRED','请先由用户选择视频画幅，不能按发布用途自动决定。',ratioOptions);
