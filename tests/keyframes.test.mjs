@@ -163,3 +163,17 @@ test('实际 DSH 工具入口：单 Agent、宿主费用确认与生成图素材
   const catalog=await invoke('cgi_materials',{});
   assert.ok(!JSON.stringify(catalog).includes(ref.attachmentId));
 });
+
+test('一批关键帧共享查询窗口，延迟取件不重提；完成帧再次查询不请求渠道',async t=>{
+ const f=await setup(t),b=await f.plan(),args={boardId:b.boardId,frameIds:b.frames.map(x=>x.id)};
+ await f.service.submit(args,owner,exec);
+ f.state('running');const running=await f.service.status(args,owner,exec);
+ assert.ok(running.frames.every(x=>x.state==='running'));assert.equal(f.calls.statuses,3);
+ f.state('succeeded');f.artifactFail(true);
+ const pending=await f.service.status(args,owner,exec);assert.ok(pending.frames.every(x=>x.state==='artifact_pending'));
+ f.artifactFail(false);const done=await f.service.status(args,owner,exec);assert.ok(done.frames.every(x=>x.state==='succeeded'));
+ const counts=[f.calls.statuses,f.calls.artifacts];await f.service.status(args,owner,exec);assert.deepEqual([f.calls.statuses,f.calls.artifacts],counts);
+ assert.equal(f.calls.posts.length,3);assert.equal(f.calls.asks.length,1);
+ await assert.rejects(f.service.status({...args,frameId:args.frameIds[0]},owner,exec),/二选一/);
+ await assert.rejects(f.service.status({...args,frameIds:[args.frameIds[0],args.frameIds[0]]},owner,exec),/不同 ID/);
+});

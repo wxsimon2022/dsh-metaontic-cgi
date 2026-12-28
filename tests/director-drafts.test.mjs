@@ -282,3 +282,48 @@ test('留停清除旧转折时间，候选路径补全，允许合并短字段',
  const result=d.patch({draftId,section:'visualDesign',fields:[{path:'candidates.0.concept',text:'蜜瓜轻落绸面'}]},owner);
  assert.deepEqual(result.written,['creativeSelection.candidates.0.concept']);
 });
+
+test('性能批量草稿：缩减调用次数、无损重复字段派生、摘要与真实执行提示词完全一致',async t=>{
+ const source=applyCreativeLabFixture(applyMotionFixture(cgiStory()));
+ const root=await mkdtemp(join(tmpdir(),'cgi-perf-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const drafts=createDirectorDrafts(),tools=new Map(makeTools({}, {},{drafts,store:createStore(root),configSource:cfg,clientFactory:()=>{throw Error('不得付费');}}).map(x=>[x.name,x]));
+ const use=(name,args,e=exec)=>tools.get(name).execute(args,e);
+ await use('cgi_director_brief',source.creative.request);
+ const {draftId}=use('cgi_director_draft_open',{title:source.title,compact:true});
+ const reduced=structuredClone(source),s=reduced.storyboard,v=s.visualDesign;
+ delete v.productIdea.feature;delete s.campaign.concept;delete v.productionDesign.peak.start;delete v.productionDesign.peak.end;delete v.motionDesign.events.find(e=>e.shotId===v.climaxShotId).midState;
+ // Compare against real micro packets; aggregate within both runtime caps.
+ const single=microStage(()=>{},draftId,source).length;
+ const packets=microStage(()=>{},draftId,reduced).map(x=>{const {draftId,...p}=JSON.parse(x);return p;});
+ let batch=[],batches=0;
+ const fits=items=>items.length<=4&&items.reduce((n,p)=>n+p.fields.length,0)<=24&&JSON.stringify({draftId,packets:items}).length<=2400&&Buffer.byteLength(JSON.stringify({draftId,packets:items}))<=4800;
+ const flush=()=>{if(batch.length){use('cgi_director_draft_batch',{draftId,packets:batch});batches++;batch=[];}};
+ for(const p of packets){if(!fits([...batch,p]))flush();batch.push(p);}flush();
+ assert.ok(batches<single*.65,JSON.stringify({single,batches}));
+ const direct=await use('cgi_director_compile',{...source,includePrompts:true});
+ const full=await use('cgi_director_compile_draft',{draftId,includePrompts:true});
+ assert.equal(full.quality.readyForReview,true,JSON.stringify(full.quality.issues));
+ assert.equal(full.previewDigest,direct.previewDigest);
+ assert.deepEqual(full.segments,direct.segments);
+ const compact=await use('cgi_director_compile_draft',{draftId});
+ const detail=await use('cgi_director_compile_draft',{draftId,includeDetails:true});
+ assert.equal(compact.previewDigest,detail.previewDigest);assert.equal(compact.detailsAvailable,true);
+ assert.ok(JSON.stringify(compact).length<JSON.stringify(detail).length);
+ const saved=await use('cgi_video_prepare_draft',{draftId,previewDigest:compact.previewDigest});
+ assert.equal(saved.status,'draft');assert.ok(saved.detailsAvailable);assert.equal(saved.ratio,'16:9');
+ console.log('PERF_FIXTURE',JSON.stringify({single,batches,compactChars:JSON.stringify(compact).length,detailChars:JSON.stringify(detail).length}));
+ // Explicit conflicts must not be repaired or hidden by derivation.
+ use('cgi_director_draft_patch',{draftId,section:'visualDesign',fields:[{path:'productionDesign.peak.start',text:'一个与入镜状态不一致的明确状态'}]});
+ assert.equal((await use('cgi_director_compile_draft',{draftId})).quality.readyForReview,false);
+});
+test('原子批量失败不部分写入；禁止跨会话、微包或整体超限；文本续写保持幂等',()=>{
+ const d=createDirectorDrafts(),owner='a',{draftId}=d.open({title:'批量测试',compact:true},{subject:'测试'},owner);
+ const packet={section:'treatment',fields:[{path:'hook',text:'第一段',chunk:0,more:true}]};
+ assert.throws(()=>d.batch({draftId,packets:[packet,{section:'treatment',fields:[{path:'bad',text:'x'}]}]},owner),/规范/);
+ assert.equal(d.execute({action:'status',draftId},owner).unfinishedCount,0);
+ assert.throws(()=>d.batch({draftId,packets:[packet]},'b'),/当前会话/);
+ assert.throws(()=>d.batch({draftId,packets:Array(5).fill(packet)},owner),/超限/);
+ d.batch({draftId,packets:[packet]},owner);d.batch({draftId,packets:[packet]},owner);
+ d.batch({draftId,packets:[{section:'treatment',fields:[{path:'hook',text:'第二段',chunk:1}]}]},owner);
+ assert.equal(d.read(draftId,owner).creative.treatment.hook,'第一段第二段');
+});

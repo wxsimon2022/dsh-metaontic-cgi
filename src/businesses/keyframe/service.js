@@ -253,44 +253,57 @@ export function createKeyframeService({videoStore,configSource,videoConfigSource
     }));
   }
   async function status(input,owner,exec){
-    if(!safeKeys(input,['boardId','frameId','waitSeconds'])||!Number.isSafeInteger(input.waitSeconds??0)||(input.waitSeconds??0)<0||(input.waitSeconds??0)>90)throw Error('查询参数无效');
+    if(!safeKeys(input,['boardId','frameId','frameIds','waitSeconds'])||!Number.isSafeInteger(input.waitSeconds??0)||(input.waitSeconds??0)<0||(input.waitSeconds??0)>90)throw Error('查询参数无效');
+    const multiple=Object.hasOwn(input,'frameIds');
+    if(multiple===Object.hasOwn(input,'frameId'))throw Error('请指定 frameId 或 frameIds（二选一）');
+    const ids=multiple?input.frameIds:[input.frameId];
+    if(!Array.isArray(ids)||ids.length<1||ids.length>4||ids.some(id=>typeof id!=='string')||new Set(ids).size!==ids.length)throw Error('关键帧查询需要1–4个不同 ID');
     return store.lock(input.boardId,async()=>{
-      const b=await get(input.boardId,owner),f=frameFor(b,input.frameId),job=b.jobs[f.id];
-      if(job.state==='succeeded'){
-        try{await files.read(b.id,f.id,job.asset);return viewBoard(b);}
-        catch{job.state='artifact_pending';await save(b);}
-      }
-      if(!pending.has(job.state)||!validImageTaskId(job.taskId))return viewBoard(b);
-      const deadline=Date.now()+(input.waitSeconds??0)*1000;
-      for(;;){
-        if(exec?.signal?.aborted)return {...viewBoard(b),reason:'查询取消，保留原任务'};
-        const config=configSource();assertImageConfig(config,b);
-        const client=clientFactory(config);
-        try{
-          if(job.state!=='artifact_pending'){
-            const reply=await client.status(job.taskId,exec?.signal);
-            if(!['running','succeeded','failed'].includes(reply?.state))throw Error('状态不明');
-            job.state=reply.state==='succeeded'?'artifact_pending':reply.state;
-            delete job.queryError;await save(b);
-          }
-          if(job.state==='artifact_pending'){
-            assertImageConfig(configSource(),b);
-            const raw=Buffer.from(await client.artifact(job.taskId,exec?.signal)),meta=inspectImageBytes(raw);
-            if(job.asset&&job.asset.sha256!==meta.sha256)throw Error('取回结果与原图不一致');
-            await files.save(b.id,f.id,raw);
-            // Persist only the actual measured metadata and immutable content ID.
-            job.asset={...meta,sizeMismatch:b.plan.size!==meta.width+'x'+meta.height,ratioMismatch:Math.abs(meta.width/meta.height-(b.plan.ratio==='16:9'?16/9:9/16))>.03};
-            job.state='succeeded';delete job.queryError;await save(b);
-            return viewBoard(b);
-          }
-          if(job.state==='failed'||Date.now()>=deadline)return viewBoard(b);
-        }catch{
-          job.queryError=job.state==='artifact_pending'?'ARTIFACT_PENDING':'QUERY_FAILED';await save(b);
-          return {...viewBoard(b),reason:'读取原任务或取件失败；稍后查询原任务，不重新提交'};
+      const b=await get(input.boardId,owner),frames=ids.map(id=>frameFor(b,id)),waiting=[];
+      let errorSeen=false;
+      for(const f of frames){
+        const job=b.jobs[f.id];
+        if(job.state==='succeeded'){
+          try{await files.read(b.id,f.id,job.asset);continue;}
+          catch{job.state='artifact_pending';await save(b);}
         }
+        if(pending.has(job.state)&&validImageTaskId(job.taskId))waiting.push(f);
+      }
+      const deadline=Date.now()+(input.waitSeconds??0)*1000;
+      while(waiting.length){
+        // One shared deadline, each pending task gets a query per round.
+        // All writes remain in one board lock; one failed task does not
+        // prevent other already-paid tasks from being retrieved.
+        for(const f of [...waiting]){
+          if(exec?.signal?.aborted)return {...viewBoard(b),reason:'查询取消，保留原任务'};
+          const job=b.jobs[f.id],config=configSource();assertImageConfig(config,b);
+          const client=clientFactory(config);
+          try{
+            if(job.state!=='artifact_pending'){
+              const reply=await client.status(job.taskId,exec?.signal);
+              if(!['running','succeeded','failed'].includes(reply?.state))throw Error('状态不明');
+              job.state=reply.state==='succeeded'?'artifact_pending':reply.state;
+              delete job.queryError;await save(b);
+            }
+            if(job.state==='artifact_pending'){
+              assertImageConfig(configSource(),b);
+              const raw=Buffer.from(await client.artifact(job.taskId,exec?.signal)),meta=inspectImageBytes(raw);
+              if(job.asset&&job.asset.sha256!==meta.sha256)throw Error('取回结果与原图不一致');
+              await files.save(b.id,f.id,raw);
+              job.asset={...meta,sizeMismatch:b.plan.size!==meta.width+'x'+meta.height,ratioMismatch:Math.abs(meta.width/meta.height-(b.plan.ratio==='16:9'?16/9:9/16))>.03};
+              job.state='succeeded';delete job.queryError;await save(b);
+            }
+          }catch{
+            job.queryError=job.state==='artifact_pending'?'ARTIFACT_PENDING':'QUERY_FAILED';await save(b);errorSeen=true;
+          }
+          if(job.queryError||!pending.has(job.state))waiting.splice(waiting.indexOf(f),1);
+        }
+        if(!waiting.length||Date.now()>=deadline)break;
         try{await pause(Math.min(3000,Math.max(0,deadline-Date.now())),undefined,{signal:exec?.signal});}
         catch{return {...viewBoard(b),reason:'查询已取消，保留原任务'};}
+        if(Date.now()>=deadline)break;
       }
+      return {...viewBoard(b),...(errorSeen?{reason:'读取原任务或取件失败；稍后查询原任务，不重新提交'}:{})};
     });
   }
   async function getImage(input,owner,exec){

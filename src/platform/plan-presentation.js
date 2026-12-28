@@ -13,3 +13,20 @@ export function splitPromptVisibility(input){
 export function promptVisibilitySchema(schema){
   return {...schema,properties:{...schema.properties,includePrompts:{type:'boolean',description:'仅当用户明确要求查看完整实际编译提示词时传 true；正常制作省略。'}}};
 }
+
+// A compact view for the new draft flow only. Never change frozen content,
+// digest, review readiness or actual execution prompt.
+export function summarizeProduction(result){
+  if(!result?.storyboard)return result;
+  const {storyboard:s,quality:q,shots:_duplicateShots,references:_duplicateRefs,...rest}=result;
+  const v=s.visualDesign;
+  return {...rest,storyboard:{
+    editorial:s.editorial,campaign:s.campaign,
+    shots:s.shots.map(({id,startMs,endMs,purpose,action,camera,light,sound,narration,dialogue,pronunciationHints,subjectIds,locationId,beat})=>({id,startMs,endMs,purpose,action,camera,light,sound,narration,dialogue,pronunciationHints,subjectIds,locationId,roles:beat?.roles,visibleChange:beat?.visibleChange})),
+    references:s.references??[],
+    subjects:s.visualBible?.subjects?.map(({id,name,kind,basis,referenceIds,knowledge})=>({id,name,kind,basis,referenceIds,...(knowledge?{knowledge}: {})})),
+    ...(v?{visualDesign:{climaxShotId:v.climaxShotId,heroShotId:v.heroShotId,productIdea:v.productIdea,productionDesign:v.productionDesign,selectedRoute:v.creativeSelection?.selectedRoute,referenceTransfer:v.motionDesign?.referenceTransfer}}:{})
+  },...(q?{quality:{readyForReview:q.readyForReview,issues:q.issues,creativeProof:q.creativeSelection?.creativeProof,voiceDesign:q.voiceDesign,productKnowledge:q.productKnowledge,
+    identityReadability:q.cgiDirector3?.identityReadability,referenceStyle:q.referenceStyle,productFidelity:q.productFidelity}}:{}),
+    detailsAvailable:true};
+}

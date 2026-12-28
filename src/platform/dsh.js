@@ -21,8 +21,9 @@ import {recommendBrief,durationSupported} from '../businesses/director/brief.js'
 import {resolveConfig} from '../providers/seedance/config.js';
 import {askVideoSpecs} from './brief-question.js';
 import {createBriefSelection} from './brief-selection.js';
-import {presentPlan,splitPromptVisibility,promptVisibilitySchema} from './plan-presentation.js';
-import {createDirectorDrafts,directorDraftSchema,draftCompileSchema,directorDraftOpenSchema,directorDraftPatchSchema} from './director-drafts.js';
+import {presentPlan,splitPromptVisibility,promptVisibilitySchema,summarizeProduction} from './plan-presentation.js';
+import {createDirectorDrafts,directorDraftSchema,draftCompileSchema,directorDraftOpenSchema,directorDraftPatchSchema,directorDraftBatchSchema} from './director-drafts.js';
+import {createPerformanceTracker} from './performance.js';
 import {createDirectorIntent,currentTurn} from './director-intent.js';
 
 export function selectedPreset(context,ctx) {
@@ -49,8 +50,10 @@ export function makeTools(ctx,config={},dependencies={}) {
   const referenceAnalysis=dependencies.referenceAnalysis??createReferenceVideoAnalysis({getAttachments:exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),host:visualHost});
   const drafts=dependencies.drafts??createDirectorDrafts();
   const intent=dependencies.intent??createDirectorIntent();
+  const performance=dependencies.performance??createPerformanceTracker();
+  dependencies.addCleanup?.(()=>performance.clear());
   const productAssets=createProductAssetLibrary({store:dependencies.store??createStore(),materials,ask:createQuestionAdapter(ctx)});
-  function previewSource(source,includePrompts,exec,draft=false){
+  function previewSource(source,includePrompts,exec,draft=false,compact=false){
     let resolved;
     try{resolved=(dependencies.configSource??(()=>resolveConfig(config)))();}
     catch{throw Error('当前渠道配置不可读，请先提供文字草案或修复设置');}
@@ -63,14 +66,15 @@ export function makeTools(ctx,config={},dependencies={}) {
             quality:{readyForReview:false,issues:preview.quality.issues},
             notice:'未保存。按错误建议用 cgi_director_draft_patch 局部修复同一草稿再编译，无需查文件。'};
         }
-        return presentPlan({...preview,
+        const result=presentPlan({...preview,
           ...(draft&&preview.quality.readyForReview?{nextStep:'先展示方案。尚未保存，用户确认方案或明确要求保存后才调用 cgi_video_prepare_draft。'}:{}),
           configured:resolved.configured===true,canPrepare:resolved.configured===true&&preview.quality.readyForReview},includePrompts);
+        return compact&&!includePrompts?summarizeProduction(result):result;
       }catch(error){return storyboardLayoutFailure(error,{configured:resolved.configured===true});}
     };
     return source.storyboard?.references?.some?.(r=>r?.attachmentId)?materials.lookup(exec,source.storyboard.references.map(r=>r.attachmentId).filter(Boolean)).then(compile):compile();
   }
-  return [
+  const toolList=[
     ...referenceVideoTools(referenceAnalysis,guard,ctx),
     {name:'cgi_materials',description:'只读列出当前 DSH 会话真实用户上传的图片或商品素材包内原图 ID、格式、尺寸与用户选择的用途；仅返回元数据，不返回路径或图片字节。不自动选图、不上传、不计费。素材包不是对话模型视觉输入，须匹配本条消息实际文件名称并按 referenceScope 绑定，不能冒充已看图。用户提供照片或要求严格实物还原时优先调用；其他商品必须重新确认素材归属。',parameters:object({},[]),execute(args,exec){guard(exec,ctx);return materials.list(exec);}},
     {name:'cgi_product_assets',description:'同会话商品资料库：完成当前商品导演简报后，仅对用户要求复用历史商品资料调用。list 只列出相同商品及产地的已审核项目候选；reuse 传真实 projectId，宿主弹窗确认同一实际商品并复验当前可读实物附件，返回已授权的原始用户事实和真实图片参考。不得自动复用其他商品或把 AI 图当实物。无付费/生成/复用旧审批。',
@@ -123,15 +127,21 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_draft_open',
-      description:'新版正式制作入口：先完成 cgi_director_brief、选择比例与时长并解决阻塞，再仅传短标题 title（不重传 creative 或 request）。自动复用当前会话简报原文和规格，返回 draftId。随后用 cgi_director_draft_patch 短字段逐步写入。无生成、无计费。',
+      description:'新版正式制作入口：先完成 cgi_director_brief、选择比例与时长并解决阻塞，再仅传短标题 title（不重传 creative 或 request）。自动复用当前会话简报原文和规格，返回 draftId。新流程 compact=true，然后优先短字段批量写入。无生成、无计费。',
       parameters:directorDraftOpenSchema,
       execute(args,exec){guard(exec,ctx);return drafts.open(args,intent.draftRequest(exec),sessionOwner(exec));},
     },
     {
       name:'cgi_director_draft_patch',
-      description:'新版唯一推荐写入方式，必须使用真实 draftId。section 选模块，subject/location/shot/reference/group/effect/motionEvent 必须给 entryId（effect/motionEvent 为对应 shotId，其他为条目 id）。fields 每次最多12个短字段，单次 JSON 不超过900字符/1800 UTF-8字节；在限额内合并同一条目的短字段，优先一次写完，每次 text 最多240字符，长段独立发。path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。失败先 status 核对 unfinished/nextChunk，仅重试失败字段。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
+      description:'微包回退与定点修复方式，必须使用真实 draftId。section 选模块，subject/location/shot/reference/group/effect/motionEvent 必须给 entryId（effect/motionEvent 为对应 shotId，其他为条目 id）。fields 每次最多12个短字段，单次 JSON 不超过900字符/1800 UTF-8字节；在限额内合并同一条目的短字段，优先一次写完，每次 text 最多240字符，长段独立发。path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。失败先 status 核对 unfinished/nextChunk，仅重试失败字段。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
       parameters:directorDraftPatchSchema,
       execute(args,exec){guard(exec,ctx);return drafts.patch(args,sessionOwner(exec));},
+    },
+    {
+      name:'cgi_director_draft_batch',
+      description:'批量短字段草稿：同一 draftId 的1–4个 packets，优先1400字符内，合计硬上限24字段/2400字符/4800 UTF-8字节。每 packet 遵循 cgi_director_draft_patch 的字段、大小、分段约束，不重复 draftId。原子写入，任一字段错误全部不写；JSON传输失败查 status 再用微包。无生成或计费。',
+      parameters:directorDraftBatchSchema,
+      execute(args,exec){guard(exec,ctx);return drafts.batch(args,sessionOwner(exec));},
     },
     {
       name:'cgi_director_draft',
@@ -142,8 +152,8 @@ export function makeTools(ctx,config={},dependencies={}) {
     {
       name:'cgi_director_compile_draft',
       description:'推荐的正式制作编译入口，只传实际草稿 draftId，不重发分镜。与 cgi_director_compile 执行完全相同的校验、素材绑定、质量规则及 Seedance 编译；错误按字段修复暂存模块后重试。禁止用系统工具查找插件源码、日志或草稿文件。正常制作省略 includePrompts，用户明确索取才 true。返回 previewDigest；质量通过后先展示方案，用户确认方案或明确要求保存后才以 draftId、previewDigest 调用 cgi_video_prepare_draft。',
-      parameters:promptVisibilitySchema(draftCompileSchema),
-      execute(args,exec){guard(exec,ctx);const {source,includePrompts}=splitPromptVisibility(args);try{return previewSource(drafts.read(source.draftId,sessionOwner(exec),{production:true}),includePrompts,exec,true);}catch(error){return storyboardLayoutFailure(error);}},
+      parameters:promptVisibilitySchema({...draftCompileSchema,properties:{...draftCompileSchema.properties,includeDetails:{type:'boolean'}}}),
+      execute(args,exec){guard(exec,ctx);const {source,includePrompts}=splitPromptVisibility(args);try{const owner=sessionOwner(exec);return previewSource(drafts.read(source.draftId,owner,{production:true}),includePrompts,exec,true,drafts.compactMode?.(source.draftId,owner)===true&&source.includeDetails!==true);}catch(error){return storyboardLayoutFailure(error);}},
     },
     {
       name:'cgi_director_compile',
@@ -161,10 +171,11 @@ export function makeTools(ctx,config={},dependencies={}) {
         scene:{type:'string',enum:SCENES},task:{type:'string',enum:TASKS},modelFamily:{type:'string',enum:MODELS},
         visualApproach:{type:'string',enum:VISUAL_APPROACHES,description:'传简报 visualDirection.approach，按实际视觉方式加载商业美术与CGI动效模块。'},
         campaignType:{type:'string',enum:CAMPAIGN_TYPES,description:'传简报 creativeDirection.type；按真实传播目的加载，不增加用户问询。'},
+        profile:{type:'string',enum:['focused','full'],description:'默认 focused；只有明确复杂专项需要才 full。'},referenceStyleRequired:{type:'boolean'},
         auxiliaryScenes:{type:'array',maxItems:2,items:{type:'string',enum:SCENES}},
         extras:{type:'array',maxItems:3,items:{type:'string',enum:KNOWLEDGE}}
       },['scene','task','modelFamily']),
-      execute(args,exec){guard(exec,ctx);return loadRules(args);},
+      execute(args,exec){guard(exec,ctx);return loadRules({...args,profile:args.profile??'focused'});},
     },
     {
       name:'cgi_director_validate', description:'只读检查结构化分镜时间轴、生成段合法时长和素材引用。不会执行生成或评估实际成片。',
@@ -179,6 +190,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     ...createKeyframeTools(ctx,config,guard,{...dependencies,materials,keyframeHost,visualHost}),
     ...createVideoTools(ctx,config,guard,{...dependencies,drafts,intent,materials,visualHost,referenceLookup:(owner,id)=>referenceAnalysis.lookup(owner,id),researchLookup:(owner,id,subject)=>research.lookup(owner,id,subject)}),
   ];
+  return [...toolList.map(t=>performance.wrap(t)),{name:'cgi_performance_report',description:'只读当前会话本地工具耗时与JSON字符/字节聚合指标；非模型token或供应商测速，不联网、不计费。',parameters:object({},[]),execute(_a,e){guard(e,ctx);return performance.report(sessionOwner(e));}}];
 }
 export function mount(ctx,config={},dependencies={}) {
   const cleanups=[];
@@ -226,7 +238,7 @@ export function mount(ctx,config={},dependencies={}) {
     const intent=dependencies.intent??createDirectorIntent();
     const selections=dependencies.selections??createBriefSelection((exec,options)=>askVideoSpecs(ctx,exec,options));
     add(()=>{drafts.clear();intent.clear();selections.clear();});
-    for(const tool of makeTools(ctx,config,{...dependencies,drafts,intent,selections,store,materials,visualHost,keyframeHost,referenceAnalysis,research:dependencies.research??research})) {
+    for(const tool of makeTools(ctx,config,{...dependencies,addCleanup:add,drafts,intent,selections,store,materials,visualHost,keyframeHost,referenceAnalysis,research:dependencies.research??research})) {
       add(ctx.tools.register({
         output:{
           schema:{type:'object'},

@@ -1,13 +1,13 @@
 import {VIDEO_RESULT_KIND,deliveryMetadata,playbackUrl} from '../shared/video-delivery.js';
 
-// Only replay tool-owned, successfully completed cgi_video_download metadata.
+// Only replay tool-owned, successfully completed download/status metadata.
 // Do not parse assistant prose or generic JSON as media references.
 export function videoDeliveryFromEvent(event){
   const d=event?.data,message=d?.message;
   if(event?.type!=='tool/result'||!Number.isSafeInteger(event.seq)||event.seq<0||
     !Number.isSafeInteger(d?.turn)||d.turn<0||message?.role!=='tool'||message.source?.kind!=='tool'||message.isError||d.isError)return null;
   const name=d.name??d.call?.name??message.source?.name;
-  if(name!==undefined&&name!=='cgi_video_download')return null;
+  if(name!==undefined&&!['cgi_video_download','cgi_video_status'].includes(name))return null;
   return deliveryMetadata(d.meta?.metaonticCgiVideo);
 }
 

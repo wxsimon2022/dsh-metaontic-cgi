@@ -30,11 +30,14 @@ const fieldSchema=object({
   chunk:{type:'integer',minimum:0,description:'仅长文本分段使用，从 0 开始依次递增。'},
   more:{type:'boolean',description:'分段文本还有后续时填 true；最后一段省略或 false。'}
 },['path']);
-export const directorDraftOpenSchema=object({title:{type:'string',maxLength:80}},['title']);
+export const directorDraftOpenSchema=object({title:{type:'string',maxLength:80},compact:{type:'boolean'}},['title']);
 export const directorDraftPatchSchema=object({
   draftId:str,section:{type:'string',enum:Object.keys(patchSections)},entryId:{type:'string',maxLength:80},
   fields:{type:'array',minItems:1,maxItems:12,items:fieldSchema}
 },['draftId','section','fields']);
+const batchPacketSchema=object({section:directorDraftPatchSchema.properties.section,entryId:directorDraftPatchSchema.properties.entryId,fields:directorDraftPatchSchema.properties.fields},['section','fields']);
+export const directorDraftBatchSchema=object({draftId:str,packets:{type:'array',minItems:1,maxItems:4,items:batchPacketSchema}},['draftId','packets']);
+export const draftBatchLimits=Object.freeze({packets:4,fields:24,characters:2400,bytes:4800});
 export const draftPacketLimits=Object.freeze({characters:900,bytes:1800,text:240,fields:12});
 export const draftCompileSchema=object({draftId:str},['draftId']);
 export const draftPrepareSchema=object({draftId:str,previewDigest:str},['draftId','previewDigest']);
@@ -234,18 +237,37 @@ export function createDirectorDrafts({now=Date.now}={}){
     }
   }
   function open(input,request,owner){
-    checkKeys(input,['title']);
+    checkKeys(input,['title','compact']);
+    if(input.compact!==undefined&&typeof input.compact!=='boolean')throw Error('compact 必须为布尔值');
     if(typeof input.title!=='string'||!input.title.trim()||input.title.length>80||!isObject(request))throw Error('请先完成导演简报，再用短标题建立草稿');
     if(typeof owner!=='string'||!owner)throw Error('导演草稿需要可识别的会话');
     const source=structuredClone({title:input.title,creative:{request,treatment:{}},storyboard:{visualBible:{subjects:[],locations:[]},shots:[]}});
     if(JSON.stringify(source).length>maxDraft)throw Error('导演草稿容量超限');
     prune();if(drafts.size>=maxDrafts)throw Error('临时导演草稿容量已满，请稍后重试');
-    const id=randomUUID();drafts.set(id,{owner,source,fragments:new Map(),modern:true,touched:now()});
+    const id=randomUUID();drafts.set(id,{owner,source,fragments:new Map(),modern:true,compact:input.compact===true,touched:now()});
     return summarize(id,source);
   }
   function patch(input,owner){
     validatePacket(input);
     const d=get(input.draftId,owner),source=structuredClone(d.source),fragments=structuredClone(d.fragments);
+    const fields=applyPacket(source,fragments,input);
+    commit(d,source,fragments);
+    const pending=unfinished(fragments);
+    return {draftId:input.draftId,status:'written',section:input.section,...(input.entryId?{entryId:input.entryId}:{}),written:fields.map(f=>f.path),unfinished:pending.filter(p=>p.section===input.section&&p.entryId===input.entryId).slice(0,10),unfinishedCount:pending.length};
+  }
+  function batch(input,owner){
+    checkKeys(input,['draftId','packets']);
+    const l=draftBatchLimits,serialized=JSON.stringify(input);
+    if(!Array.isArray(input.packets)||!input.packets.length||input.packets.length>l.packets||serialized.length>l.characters||Buffer.byteLength(serialized)>l.bytes)throw Error('批量草稿参数超限；改用较少 packets 或微包');
+    const packets=input.packets.map(p=>{checkKeys(p,['section','entryId','fields']);const packet={...p,draftId:input.draftId};validatePacket(packet);return packet;});
+    if(packets.reduce((n,p)=>n+p.fields.length,0)>l.fields)throw Error('批量字段数量超限');
+    const d=get(input.draftId,owner),source=structuredClone(d.source),fragments=structuredClone(d.fragments);
+    const written=packets.map(p=>({section:p.section,...(p.entryId?{entryId:p.entryId}:{}),written:applyPacket(source,fragments,p).map(f=>f.path)}));
+    commit(d,source,fragments);
+    const pending=unfinished(fragments);
+    return {draftId:input.draftId,status:'written',written,unfinished:pending.slice(0,10),unfinishedCount:pending.length};
+  }
+  function applyPacket(source,fragments,input){
     const [root,key]=sectionTarget(source,input.section,input.entryId);
     const identity=listSections[input.section]?.[0];
     const fields=input.fields.map(op=>{
@@ -270,17 +292,20 @@ export function createDirectorDrafts({now=Date.now}={}){
     // Switching to a hold invalidates the previous event's timing.
     if(input.section==='motionEvent'&&root[key].kind==='hold'&&fields.some(f=>f.path==='kind')&&!fields.some(f=>f.path==='turnMs'&&own(f,'number')))
       delete root[key].turnMs;
+    return fields;
+  }
+  function commit(d,source,fragments){
     if(JSON.stringify(source).length>maxDraft||JSON.stringify([...fragments]).length>maxDraft*2)throw Error('导演草稿容量超限，请精简冗余文字但保留创意及约束');
     d.source=source;d.fragments=fragments;
-    const pending=unfinished(fragments);
-    return {draftId:input.draftId,status:'written',section:input.section,...(input.entryId?{entryId:input.entryId}:{}),written:fields.map(f=>f.path),unfinished:pending.filter(p=>p.section===input.section&&p.entryId===input.entryId).slice(0,10),unfinishedCount:pending.length};
   }
+  function compactMode(id,owner){return get(id,owner).compact===true;}
   function read(id,owner,{production=false}={}){
     const d=get(id,owner),pending=unfinished(d.fragments);
     if(pending.length)throw Error('导演草稿有未完成文本片段；请先用 status 核对并续写：'+JSON.stringify(pending.slice(0,5)));
     const source=structuredClone(d.source);
     // The model cannot opt out of the new route contract in new production
     // drafts. Old frozen projects/full-input callers remain compatible.
+    if(d.compact)deriveExactFields(source);
     const visual=source.storyboard.visualDesign;
     if(production&&d.modern&&source.storyboard.visualBible.subjects.some(s=>s.kind==='product')){
       const request=source.creative.request,direction=recommendVisualDirection(request,recommendCreativeDirection(request).type);
@@ -295,5 +320,24 @@ export function createDirectorDrafts({now=Date.now}={}){
     if(m)m.events.sort((a,b)=>s.shots.findIndex(x=>x.id===a.shotId)-s.shots.findIndex(x=>x.id===b.shotId));
     return source;
   }
-  return {execute,open,patch,read,clear:()=>drafts.clear()};
+  return {execute,open,patch,batch,read,compactMode,clear:()=>drafts.clear()};
+}
+
+// Only exact duplicate contract fields. No guessed facts, timing, action,
+// direction or overriding authored conflicting fields; the full compiler
+// continues to validate all derived fields and the preview digest.
+function deriveExactFields(source){
+  const s=source.storyboard,v=s.visualDesign;
+  if(!v)return;
+  const selected=v.creativeSelection?.candidates?.find(c=>c.route===v.creativeSelection.selectedRoute);
+  const fill=(obj,key,value)=>{if(obj&&!Object.hasOwn(obj,key)&&value!==undefined)obj[key]=structuredClone(value);};
+  if(selected?.feature?.aspect&&selected.feature.basis&&selected.feature.statement)fill(v.productIdea,'feature',selected.feature);
+  if(typeof selected?.concept==='string')fill(s.campaign,'concept',selected.concept);
+  const shot=s.shots.find(x=>x.id===v.climaxShotId),peak=v.productionDesign?.peak;
+  if(shot&&peak){
+    if(typeof shot.entryState==='string')fill(peak,'start',shot.entryState);
+    if(typeof shot.exitState==='string')fill(peak,'end',shot.exitState);
+    const event=v.motionDesign?.events?.find(e=>e.shotId===shot.id);
+    if(typeof peak.turn==='string')fill(event,'midState',peak.turn);
+  }
 }
