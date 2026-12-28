@@ -38,6 +38,7 @@ function compileFrame(story,shot,role,selected,ratio){
   for(const s of subjects){
     lines.push('主体「'+s.name+'」：'+s.appearance+'；锁定 '+s.lockedDetails+'。');
     if(s.knowledge){
+      if(s.knowledge.status==='illustrative')lines.push('商品外观仅为创意示意，不宣称具体实物还原。');
       const known=s.knowledge.facts.filter(f=>['exterior','material','interior','usage','identity'].includes(f.aspect)).map(f=>f.statement);
       if(known.length)lines.push('已声明特征：'+known.join('；')+'。仅画本镜实际可见的信息。');
       if(s.knowledge.unknowns.length)lines.push('未知信息不要虚构：'+s.knowledge.unknowns.join('；')+'。');
@@ -100,7 +101,9 @@ export function planKeyframes(project,{includeProof=false,mode}={}){
     assertAnchoredVideoReady(project,frames);
     for(const f of frames)if(f.role!=='hero'){f.prompt+=anchorPrompt(f);if(f.prompt.length>12000)throw Error('加入母版后关键帧提示词过长，请精简冗余设计');}
   }
-  const plan={version:'keyframe-plan-v1',...(mode==='anchored'?{visualStrategy:{mode:'anchored',masterFrameId:'kf_hero',notice:'先生成并确认主视觉母版，再以同一真实图片版本指导其他镜头；只作为 AI 美术参考。'}}:{}),sourceProjectId:project.id,sourceDigest:project.digest,title:project.spec.title,ratio:project.spec.ratio,
+  const illustrationApprovalRequired=project.spec.quality?.productKnowledge?.illustrationApprovalRequired===true;
+  if(illustrationApprovalRequired)warnings.push('具体商品外观未核实，本次为创意示意，不承诺实物还原。');
+  const plan={version:'keyframe-plan-v1',...(illustrationApprovalRequired?{illustrationApprovalRequired:true}:{}),...(mode==='anchored'?{visualStrategy:{mode:'anchored',masterFrameId:'kf_hero',notice:'先生成并确认主视觉母版，再以同一真实图片版本指导其他镜头；只作为 AI 美术参考。'}}:{}),sourceProjectId:project.id,sourceDigest:project.digest,title:project.spec.title,ratio:project.spec.ratio,
     resolution:'1K',size:IMAGE_SIZES[project.spec.ratio],model:SEEDREAM_MODEL,frames,warnings};
   return {plan,digest:digest(plan)};
 }

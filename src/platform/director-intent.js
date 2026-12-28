@@ -14,7 +14,9 @@ const text=v=>String(v??'').normalize('NFKC').trim();
 export function createDirectorIntent(){
   const entries=new Map();
   function capture(exec,brief,turn){
-    const owner=sessionOwner(exec);
+    const owner=sessionOwner(exec),previous=entries.get(owner);
+    if(Number.isSafeInteger(turn)&&previous?.turn===turn&&text(previous.request.subject)===text(brief.request.subject)&&previous.request.productFidelity==='reference_required'&&brief.request.productFidelity!=='reference_required')
+      throw Error('同一轮内不得将严格实物还原要求降级为创意示意；只有用户明确变更需求后才可重新建立简报');
     if(entries.size>=64&&!entries.has(owner))entries.delete(entries.keys().next().value);
     entries.set(owner,{request:structuredClone(brief.request),decision:structuredClone(brief.decision),blocked:brief.blockers.length>0,turn});
   }
@@ -23,6 +25,7 @@ export function createDirectorIntent(){
     if(active.blocked)throw Error('当前导演简报尚未确认，请先解决阻塞项再制作');
     if(!request||text(request.subject)!==text(active.request.subject)||text(request.origin)!==text(active.request.origin))
       throw Error('当前商品/主体与已确认导演简报不一致；请建立当前商品的新草稿，不沿用旧项目');
+    if(active.request.productFidelity==='reference_required'&&request.productFidelity!=='reference_required')throw Error('不得将当前简报的严格实物还原要求降级为创意示意；请保留用户要求或在用户明确修改后重新建立简报');
     for(const k of ['durationSeconds','ratio','resolution','generateAudio'])if(decision?.[k]!==active.decision[k])
       throw Error('当前制作规格与导演简报不一致：'+k+'；请保留用户目标或重新确认简报');
   }

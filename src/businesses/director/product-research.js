@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {cleanEvidenceText} from './product-knowledge.js';
 const MAX_SOURCES=6,TTL=30*60*1000,MAX_RECEIPTS=64;
-const facets={agriculture:'品种 外观 生产方式 产地 权威介绍',food:'品种 食材 外观 材质 制作',product:'官方 产品 型号 外观 规格',commercial:'商品 官方 外观 规格 真实用途',general:'商品 官方 真实外观 特征'};
+const facets={agriculture:'品种 外观',food:'食材 外观',product:'官方 外观 规格',commercial:'商品 外观',general:'商品 外观'};
 const sensitive=/https?:\/\/|bearer\s+|(?:api[_ -]?key|token|secret|password)\s*[:=]|\bsk-[A-Za-z0-9_-]{10,}/iu;
 const safeText=(v,n)=>typeof v==='string'?cleanEvidenceText(v).slice(0,n):'';
 function sourceUrl(value){
@@ -13,27 +13,34 @@ function sourceUrl(value){
     u.hash='';return u.href;
   }catch{return null;}
 }
-const unavailable=(status,code)=>({status,code,offline:true,sources:[],notice:'未取得检索证据，改用离线创作，不自动重试。不得冒充已查证商品；使用用户实际提供的事实/图片，或明确请求补充资料、确认创意示意。'});
+const unavailable=(status,code)=>({status,code,offline:true,sources:[],researchRequired:false,
+  nextAction:status==='cancelled'?'stop_cancelled':'use_available_evidence_or_illustrate',
+  notice:status==='cancelled'?'检索已取消，不继续本次请求。':'未取得检索证据，不自动重试。普通创意按已知事实/图片或明确类别设计示意，具体外观列为未知并在生成前确认；仅类别无法识别或严格实物还原缺证据时询问用户。不得冒充已查证商品。'});
 export function createProductResearch(getWebService,{now=Date.now,timeoutMs=25000}={}){
-  const receipts=new Map(),pending=new Map();
+  const receipts=new Map(),pending=new Map(),failedAttempts=new Map();
   function sweep(){
     for(const [id,r] of receipts)if(now()-r.createdAt>=TTL)receipts.delete(id);
+    for(const [key,r] of failedAttempts)if(now()-r.createdAt>=TTL)failedAttempts.delete(key);
+    while(failedAttempts.size>MAX_RECEIPTS)failedAttempts.delete(failedAttempts.keys().next().value);
     while(receipts.size>MAX_RECEIPTS)receipts.delete(receipts.keys().next().value);
   }
   function lookup(owner,id,subject){
     sweep();const r=receipts.get(id);
     return r&&r.owner===owner&&r.subject===subject?structuredClone(r.public):null;
   }
-  async function search(args,owner,exec){
+  async function search(args,owner,exec,turn=null){
     if(!args||Object.keys(args).some(k=>!['subject','scene'].includes(k))||typeof args.subject!=='string'||!args.subject.trim()||args.subject.length>160||sensitive.test(args.subject)||!Object.hasOwn(facets,args.scene))throw Error('商品检索仅接受公开商品名称与题材，不允许网址、密钥、私密信息或自由指令');
     const subject=args.subject.trim(),query=subject+' '+facets[args.scene];
+    if(exec?.signal?.aborted)return unavailable('cancelled','RESEARCH_CANCELLED');
     sweep();
     const key=owner+'\n'+subject+'\n'+args.scene;
     for(const r of receipts.values())if(r.key===key)return {...structuredClone(r.public),cached:true};
+    const failureKey=Number.isSafeInteger(turn)?JSON.stringify([key,turn]):null;
+    if(failureKey&&failedAttempts.has(failureKey))return {...structuredClone(failedAttempts.get(failureKey).result),cached:true};
     if(pending.has(key))return pending.get(key);
     if(pending.size>=16)return unavailable('unavailable','RESEARCH_BUSY');
     const work=(async()=>{
-      let service;try{service=getWebService?.();}catch{}
+      let service;try{service=getWebService?.(exec);}catch{}
       if(typeof service?.search!=='function')return unavailable('unavailable','DSH_WEB_UNAVAILABLE');
       if(exec?.signal?.aborted)return unavailable('cancelled','RESEARCH_CANCELLED');
       try{
@@ -64,7 +71,11 @@ export function createProductResearch(getWebService,{now=Date.now,timeoutMs=2500
       }
     })();
     pending.set(key,work);
-    try{return await work;}finally{pending.delete(key);}
+    try{
+      const result=await work;
+      if(failureKey&&['empty','failed'].includes(result.status)){failedAttempts.set(failureKey,{createdAt:now(),result});sweep();}
+      return result;
+    }finally{pending.delete(key);}
   }
-  return {search,lookup,clear(){receipts.clear();pending.clear();}};
+  return {search,lookup,clear(){receipts.clear();pending.clear();failedAttempts.clear();}};
 }

@@ -1,11 +1,12 @@
 // Session-local catalogue of immutable, previously reviewed project assets.
 // No new file storage, network fetch, image model, or cross-session sharing.
+import {hasProductionReview} from '../video/confirmation.js';
 import {productionDigest} from '../video/spec.js';
 import {hash} from '../../providers/seedance/config.js';
 const scopeSet=new Set(['product_exterior','product_interior','product_full']);
 const text=v=>String(v??'').normalize('NFKC').trim();
 function matchProject(p,request){
-  if(!p?.spec?.storyboard||!p.spec.quality?.readyForReview||p.review?.digest!==p.digest||productionDigest(p.spec,p.route)!==p.digest)return null;
+  if(!p?.spec?.storyboard||!p.spec.quality?.readyForReview||!hasProductionReview(p)||productionDigest(p.spec,p.route)!==p.digest)return null;
   const original=p.spec.creative?.request,story=p.spec.storyboard;
   if(!original||text(original.subject)!==text(request.subject)||text(original.origin)!==text(request.origin))return null;
   const products=story.visualBible.subjects.filter(s=>s.kind==='product'&&story.editorial?.focusSubjectIds.includes(s.id));

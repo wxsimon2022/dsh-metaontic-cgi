@@ -49,7 +49,7 @@ export function assessProductIdea(story,brief,direction,add){
     add('CGI_IDEA_UNGROUNDED','error','创意锚点不对应当前商品认知档案里的同一可见事实。','从此商品 knowledge.facts 原样选择 statement 与 aspect；不能把甜度、功效、内部结构等猜测冒充事实。',ids);
   if(feature.basis==='illustrative'){
     if(subject?.knowledge?.status!=='illustrative'||!['exterior','material'].includes(feature.aspect)||feature.statement!==subject?.appearance)
-      add('CGI_IDEA_ILLUSTRATION_SCOPE','error','创意示意超出了已声明的商品外观范围。','示意仅限标记 illustrative 的商品及其 appearance 原文、外观/材质；具体商品仍需原有用户示意授权。不凭示意切开或演示功效。',ids);
+      add('CGI_IDEA_ILLUSTRATION_SCOPE','error','创意示意超出了已声明的商品外观范围。','示意仅限标记 illustrative 的商品及其 appearance 原文、外观/材质；具体商品生成前通过实际宿主弹窗确认示意风险。不凭示意切开或演示功效。',ids);
   }
   if([feature.statement,idea.mechanism,idea.climaxResult,idea.heroResult].some(v=>compact(v).length<4||generic.test(compact(v)))||
       compact(idea.climaxResult)===compact(idea.heroResult))

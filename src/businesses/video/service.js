@@ -4,7 +4,7 @@ import {createSeedanceClient} from '../../providers/seedance/client.js';
 import {buildBody,normalizeSpec,productionDigest,publicReferenceLocator} from './spec.js';
 import {readBoundKeyframeImages,effectiveKeyframePrompt} from '../keyframe/binding.js';
 import {downloadVideo} from './download.js';
-import {reviewQuestion,costQuestion,reconcileQuestion} from './confirmation.js';
+import {reviewQuestion,costQuestion,reconcileQuestion,hasProductionReview,requiresIllustrationApproval} from './confirmation.js';
 import {compileDirectorSource,publicStoryboard,storyboardPreview,reviseShotsSource} from '../director/storyboard.js';
 import {createKeyframePreview} from '../director/keyframe-preview.js';
 import {mapResultFeedback} from '../director/result-feedback.js';
@@ -20,12 +20,12 @@ function projectStatus(p){
   if(values.some(j=>j.state==='submitting'||j.state==='submission_unknown'))return 'submission_unknown';
   if(values.some(j=>active.has(j.state)))return 'generating';
   if(values.some(j=>terminal.has(j.state)))return 'partial';
-  return p.review?.digest===p.digest?'reviewed':'draft';
+  return hasProductionReview(p)?'reviewed':'draft';
 }
 export function viewProject(p,{includePlan=false}={}){
   return {projectId:p.id,title:p.spec.title,subject:p.spec.creative?.request?.subject??null,status:projectStatus(p),model:p.route.model,modelFamily:p.route.family,
     totalDurationMs:p.spec.plan.totalDurationMs,ratio:p.spec.ratio,resolution:p.spec.resolution,generateAudio:p.spec.generateAudio,
-    reviewDigest:p.review?.digest??null,...(p.spec.keyframeBinding?{keyframeBinding:p.spec.keyframeBinding}:{}),updatedAt:p.updatedAt,...(p.take?{take:p.take}:{}),
+    reviewDigest:hasProductionReview(p)?p.review.digest:null,...(p.spec.keyframeBinding?{keyframeBinding:p.spec.keyframeBinding}:{}),updatedAt:p.updatedAt,...(p.take?{take:p.take}:{}),
     segments:p.spec.plan.segments.map(s=>{
       const j=p.jobs[s.id];
       return {segmentId:s.id,startMs:s.startMs,endMs:s.endMs,state:j.state==='submitting'?'submission_unknown':j.state,
@@ -130,11 +130,11 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
   async function review(id,owner,exec){
     return store.lock(id,async()=>{
       const p=await get(id,owner);verifyProject(p);
-      if(p.review?.digest===p.digest)return viewProject(p,{includePlan:true});
+      if(hasProductionReview(p))return viewProject(p,{includePlan:true});
       const result=await ask(exec,reviewQuestion(p));
       if(result?.timedOut)return {...viewProject(p),pendingConfirmation:'review',reason:'方案审核超时，草案已保留。用户确认继续后重新发起审核。'};
       if(!result?.approved||exec?.signal?.aborted)return {...viewProject(p),feedback:result?.feedback??null,reason:'未获得方案审核通过'};
-      verifyProject(p);p.review={digest:p.digest,at:now()};await save(p);
+      verifyProject(p);p.review={digest:p.digest,at:now(),...(requiresIllustrationApproval(p)?{illustrationAccepted:true}:{})};await save(p);
       return viewProject(p,{includePlan:true});
     });
   }
@@ -143,7 +143,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       const p=await get(id,owner);const cfg=verifyProject(p);
       const j=requireSegment(p,segmentId);
       if(j.state!=='draft')return {...viewProject(p),reason:'该段已有提交记录或状态不确定，禁止再次提交'};
-      if(p.review?.digest!==p.digest)throw Error('必须先通过当前方案的真实用户审核');
+      if(!hasProductionReview(p))throw Error('必须先通过当前方案的真实用户审核');
       const index=p.spec.plan.segments.findIndex(s=>s.id===segmentId);
       if(index>0){const preceding=p.jobs[p.spec.plan.segments[index-1].id];if(preceding.state!=='succeeded'||!preceding.videoUrl)throw Error('请先生成并检查上一段的真实结果；本阶段只生成独立片段');}
       const summaryBody=buildBody(p.spec,segmentId,p.route,{validateOnly:true});

@@ -5,6 +5,14 @@ export const KNOWLEDGE_STATES=Object.freeze(['grounded','illustrative','unresolv
 export const KNOWLEDGE_ASPECTS=Object.freeze(['identity','exterior','interior','material','origin','usage']);
 export const KNOWLEDGE_BASES=Object.freeze(['user','reference','research','general']);
 export const cleanEvidenceText=text=>String(text??'').replace(/\s+/gu,' ').trim();
+// Search is evidence enrichment, not a prerequisite for designing a concept.
+export function recommendProductCognition(request){
+  if(!['commercial','product','food','agriculture'].includes(request.scene)&&request.productFidelity!=='reference_required')return null;
+  const strict=request.productFidelity==='reference_required';
+  return {mode:strict?'reference_required':'creative_review',researchPolicy:'optional',
+    nextAction:strict?'require_real_reference':'use_available_evidence_or_illustrate',
+    notice:strict?'严格还原需要真实商品参考；检索不能替代实物，不自动降级。':'优先现有事实和图片；检索失败时，明确商品类别即可先设计创意示意，保留具体商品身份和未知项，在生成前由用户确认。只有类别无法识别或事实冲突才集中澄清。'};
+}
 const appearance=new Set(['exterior','interior','material']);
 
 export function assessProductKnowledge(story,brief,researchEvidence,add){
@@ -56,11 +64,16 @@ export function assessProductKnowledge(story,brief,researchEvidence,add){
       }
       if(valid){validFacts++;if(appearance.has(f.aspect))appearanceEvidence=true;}
     }
-    if(k.status==='unresolved')issue('PRODUCT_IDENTITY_UNRESOLVED','商品关键身份或外观仍无法辨认。','先获得实物图、准确商品规格或可靠资料；不自动付费尝试。');
+    if(k.status==='unresolved')issue('PRODUCT_IDENTITY_UNRESOLVED','核心商品类别或身份仍无法辨认。','只问一个关键问题，获取商品类别、实物图或准确规格；若类别已明确但具体外观未知，可用 illustrative 设计并在审核时确认（严格还原除外）。');
     if(k.status==='grounded'&&(!validFacts||!appearanceEvidence))issue('PRODUCT_APPEARANCE_EVIDENCE_MISSING','没有足够的外观、材质或内部可见依据。','核对真实商品外观；仅有名称、产地或宣传口号不足以设计准确商品。');
-    if(k.identityKind==='specific'&&k.status==='illustrative'&&brief.request.productFidelity!=='creative_allowed')issue('PRODUCT_ILLUSTRATION_NOT_CONFIRMED','具体商品只能按示意设计，但用户尚未明确同意。','获取可靠资料/实物图，或让用户明确选择创意示意（creative_allowed）。');
+    if(k.status==='illustrative'&&brief.request.productFidelity==='reference_required')issue('PRODUCT_STRICT_ILLUSTRATION_FORBIDDEN','严格还原不能使用未核实的创意示意替代实物。','补充真实对应图片与可见特征；不得擅自改变还原要求。');
+    if(k.identityKind==='specific'&&k.status==='illustrative'){
+      if(!k.unknowns.length)issue('PRODUCT_ILLUSTRATION_UNKNOWNS_MISSING','具体商品示意缺少未知外观记录。','记录未确认的品种、包装、外观或其他关键细节。');
+      issue('PRODUCT_ILLUSTRATION_REVIEW_REQUIRED','具体商品外观尚未核实，可以先做创意方案。','明确按商品类别做示意，不宣称真实还原；生成前通过宿主审核确认示意风险。','warning');
+    }
     if(k.status==='illustrative')issue('PRODUCT_KNOWLEDGE_ILLUSTRATION','当前按创意示意设计，不代表真实品种或具体实物。','在审核时简明说明未知项；不把推测当真实商品。','warning');
     summaries.push({subjectId:subject.id,name:subject.name,identityKind:k.identityKind,status:k.status,unknowns:k.unknowns,sources:[...sources.values()]});
   }
-  return {products:summaries,notice:'仅校验实际检索来源、引用片段及用户/参考范围声明；不自动判断来源权威性、摘要语义、图片品种或真实成片。'};
+  const illustrativeProductIds=summaries.filter(p=>p.identityKind==='specific'&&p.status==='illustrative').map(p=>p.subjectId);
+  return {products:summaries,illustrativeProductIds,illustrationApprovalRequired:illustrativeProductIds.length>0,notice:'仅校验实际检索来源、引用片段及用户/参考范围声明；不自动判断来源权威性、摘要语义、图片品种或真实成片。'};
 }
