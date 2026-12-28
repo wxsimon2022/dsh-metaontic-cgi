@@ -53,3 +53,23 @@ export function applyMotionFixture(s){
  events:s.storyboard.shots.map((shot,i,all)=>({shotId:shot.id,kind:i===0?'graphic':i===1?'scale':i===all.length-1?'hold':'reveal',carrier:i===0?'graphic':i===1?'feature':'product',element:'可见的'+shot.purpose,trajectory:'沿该镜头规划的运动路径推进：'+shot.camera.path,tempo:i===0?'accelerate':i===all.length-1?'hold':i===1?'steady':'burst_release',midState:shot.beat.visibleChange,...(i?{handoff:{via:'shape',connection:shot.transitionDetail}}:{})}))};
  return s;
 }
+
+// Synthetic director-authored candidates, not generated media or fixed runtime
+// templates. Product facts in these tests are hypothetical user descriptions.
+export function applyCreativeLabFixture(s,{route='geometric_space',alternateRoutes=['luxury_sculpture','surreal_scale'],alternateTechniques=['gravity_motion','ordered_assembly'],concepts,artLock}={}){
+ const d=s.storyboard.visualDesign,p=s.storyboard.visualBible.subjects.find(x=>x.id===d.productIdea.subjectId),f=d.productIdea.feature;
+ const peak=d.effects.find(x=>x.shotId===d.climaxShotId);
+ d.creativeSelection={candidates:[
+   {route,feature:structuredClone(f),concept:s.storyboard.campaign.concept,technique:peak.technique},
+   ...alternateRoutes.map((r,i)=>({route:r,feature:structuredClone(f),concept:concepts?.[i]??(i===0? p.name+'沿弧面接触滚动并由轮廓柔光揭示':p.name+'以独立整品错落聚合显示真实外形'),technique:alternateTechniques[i]}))
+ ],selectedRoute:route,selectionReason:'按当前'+p.name+'的已知视觉特征组织主事件，产品在短片时间内持续可辨，复杂程度可控',
+ artLock:artLock??{paletteRule:s.storyboard.visualBible.style.palette+'，保持商品原色',formMotif:s.storyboard.editorial.visualMotif+'，统一画面边界',lightHierarchy:d.productionDesign.art.lighting,depthPlan:d.productionDesign.art.space,materialContrast:d.productionDesign.art.surface+'，背景低反光不抢主体'}};
+ for(const [i,e] of d.motionDesign.events.entries()){
+   if(e.kind==='hold')continue;
+   const shot=s.storyboard.shots[i];
+   e.turnMs=shot.startMs+Math.round((shot.endMs-shot.startMs)*.4);
+   e.causality={driver:shot.action,response:shot.exitState};
+   if(e.shotId===d.climaxShotId)e.midState=d.productionDesign.peak.turn;
+ }
+ return s;
+}

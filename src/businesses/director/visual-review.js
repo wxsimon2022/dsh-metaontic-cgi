@@ -27,6 +27,26 @@ const guidance={
   effect_relevance:'检查效果是否揭示同一商品卖点、形成实际视觉事件；若只见光环、粒子、背景装饰及普通微距，重做产品创意机制而非增加更多特效。',
   story:'对照用户原始传播意图重新判断核心表达、商品出现时点、可见证据及最后主视觉；商品介绍不能只呈现切开/轮转动作或无关风景；存在结构问题则完整重新规划。',
 };
+// Priority weights are editorial priorities, not measured quality percentages.
+const cgiPriorities=Object.freeze([
+  ['商品真实性与一致性',25,['appearance','identity','artifacts']],
+  ['商业创意与商品关联',20,['creative_execution','effect_relevance']],
+  ['CGI 动态设计',15,['action']],
+  ['材质、光影与美术',15,['cinematography','product_appeal']],
+  ['镜头连续性',10,['continuity']],
+  ['视觉叙事与主视觉',10,['story']],
+  ['声音与声画配合',5,[]]
+]);
+function cgiAudit(reviews){
+  const priorities=cgiPriorities.map(([label,weight,dimensions])=>{
+    const relevant=reviews.filter(r=>dimensions.includes(r.dimension));
+    const status=!relevant.length?'unassessed':relevant.some(r=>r.status==='issue')?'issue':relevant.some(r=>r.status==='uncertain')?'uncertain':'no_issue_seen_in_samples';
+    return {label,weight,dimensions,status};
+  });
+  const identityBlocker=reviews.some(r=>['appearance','identity'].includes(r.dimension)&&r.status==='issue'&&r.severity==='major');
+  return {priorities,identityBlocker,disposition:identityBlocker?'identity_rework_required':reviews.some(r=>r.status==='issue')?'review_observed_issues':'manual_review_required',
+    notice:'权重仅用于整改优先级，未计算质量总分；静帧不能检查声音、完整事件或证明商品真实，无实际身份参考时不能验收实物一致性。'};
+}
 const statuses=['issue','uncertain','no_issue_seen'];
 const allowed=(value,fields)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).every(k=>fields.includes(k));
 const safeText=text=>typeof text==='string'&&text.trim()&&text.length<=500&&!/https?:\/\/|Bearer\s+[A-Za-z0-9_-]+|base64,/i.test(text);
@@ -64,7 +84,7 @@ export function interpretVisualChecks(receipt,checks,{productIdea=false}={}){
   });
   const issues=reviews.filter(r=>r.status==='issue'),uncertain=reviews.filter(r=>r.status==='uncertain');
   const fullReplan=issues.some(r=>['identity','appearance','story','creative_execution','product_appeal','effect_relevance'].includes(r.dimension)&&r.severity==='major');
-  return {status:issues.length?'issues_observed':uncertain.length===reviews.length?'inconclusive':'no_issue_seen_in_samples',checks:reviews,issues,uncertainDimensions:uncertain.map(r=>r.dimension),
+  return {...(productIdea?{cgiAudit:cgiAudit(reviews)}:{}),status:issues.length?'issues_observed':uncertain.length===reviews.length?'inconclusive':'no_issue_seen_in_samples',checks:reviews,issues,uncertainDimensions:uncertain.map(r=>r.dimension),
     affectedShotIds:[...new Set(issues.flatMap(r=>r.plannedShotIds))],
     nextStep:issues.length?(fullReplan?'review_identity_or_story_then_replan':'review_targeted_shots'):'manual_review_before_delivery',
     notice:'由当前同一 Agent 对实际抽样帧进行视觉判断；不是逐帧视频理解、实物鉴定、声音审核或质量保证。采样时点是真实画面时间，关联镜头为计划区间，未证明模型实际剪辑切点。仅记录建议，不自动修改、重拍、提交或支付。'};

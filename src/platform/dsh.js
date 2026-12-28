@@ -126,7 +126,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       name:'cgi_director_compile_draft',
       description:'推荐的正式制作编译入口，只传实际草稿 draftId，不重发分镜。与 cgi_director_compile 执行完全相同的校验、素材绑定、质量规则及 Seedance 编译；错误按字段修复暂存模块后重试。正常制作省略 includePrompts，用户明确索取才 true。返回 previewDigest；质量通过后以 draftId、previewDigest 调用 cgi_video_prepare_draft。',
       parameters:promptVisibilitySchema(draftCompileSchema),
-      execute(args,exec){guard(exec,ctx);const {source,includePrompts}=splitPromptVisibility(args);return previewSource(drafts.read(source.draftId,sessionOwner(exec)),includePrompts,exec);},
+      execute(args,exec){guard(exec,ctx);const {source,includePrompts}=splitPromptVisibility(args);try{return previewSource(drafts.read(source.draftId,sessionOwner(exec),{production:true}),includePrompts,exec);}catch(error){return storyboardLayoutFailure(error);}},
     },
     {
       name:'cgi_director_compile',

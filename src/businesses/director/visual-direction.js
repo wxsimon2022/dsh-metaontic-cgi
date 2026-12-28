@@ -1,7 +1,7 @@
 // Visual expression is independent of dissemination intent. This recommendation
 // and the contract below describe a prompted look, not a real 3D renderer.
 export const VISUAL_APPROACHES=Object.freeze(['cgi_tvc','hybrid_tvc','motion_graphics','surreal','premium_live_action','food_sensory','natural']);
-export const VISUAL_EFFECTS=Object.freeze(['suspension','material_reveal','controlled_disassembly','fluid','particles','geometric_motion','scale_transition','graphic_motion','light_reveal','sensory_action']);
+export const VISUAL_EFFECTS=Object.freeze(['suspension','material_reveal','controlled_disassembly','fluid','particles','geometric_motion','scale_transition','graphic_motion','light_reveal','sensory_action','gravity_motion','ordered_assembly','surface_travel']);
 export const VISUAL_LABELS=Object.freeze({cgi_tvc:'CGI 商业广告',hybrid_tvc:'实景与 CGI 混合广告',motion_graphics:'动态视觉广告',surreal:'超现实商业创意',premium_live_action:'高端商业摄影',food_sensory:'食品感官广告',natural:'自然叙事'});
 const designed=new Set(['cgi_tvc','hybrid_tvc','motion_graphics','surreal','food_sensory']);
 const ads=new Set(['brand_film','regional_brand','product_ad','sales_video']);

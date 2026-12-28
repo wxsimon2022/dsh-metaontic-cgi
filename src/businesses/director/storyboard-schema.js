@@ -1,3 +1,4 @@
+import {creativeSelectionSchema} from './cgi-creative-lab.js';
 import {motionDesignSchema} from './motion-design.js';
 import {VISUAL_APPROACHES,VISUAL_EFFECTS} from './visual-direction.js';
 import {PEAK_TARGETS} from './cgi-production-design.js';
@@ -55,7 +56,7 @@ const productionArt=object({surface:str,lighting:str,space:str,props:str},['surf
 const productionPeak=object({target:enumOf(PEAK_TARGETS),start:str,turn:str,end:str},['target','start','turn','end']);
 const productionDesign=object({art:productionArt,openingImage:str,peak:productionPeak,heroComposition:str},['art','openingImage','peak','heroComposition']);
 export const visualDesignSchema=object({approach:enumOf(VISUAL_APPROACHES),artDirection:str,escalation:str,climaxShotId:str,heroShotId:str,
-  heroHoldMs:int,typography:enumOf(['none','post_production']),effects:arr(visualEffect,120),motionDesign:{...motionDesignSchema,description:'商品 CGI 必填：独立动态事件链，逐镜对应真实时间轴，图形美术、节奏和相邻视觉交接。'},productionDesign:{...productionDesign,description:'纯商品 CGI 商业广告必填。镜头可执行的光学材质、空间、布光、道具策略，开场、三阶段商品状态和末镜构图。'},productIdea:{...productIdea,description:'商品 CGI 商业方案必填；绑定真实核心商品事实、证据镜头与产品视觉高潮，不以装饰特效冒充产品卖点。'}},['approach','artDirection','escalation','climaxShotId','heroShotId','heroHoldMs','typography','effects']);
+  heroHoldMs:int,creativeSelection:{...creativeSelectionSchema,description:'新商品 CGI：三条商品专属候选、选定路线及理由、统一美术；仅选中方案进入执行。'},typography:enumOf(['none','post_production']),effects:arr(visualEffect,120),motionDesign:{...motionDesignSchema,description:'商品 CGI 必填：独立动态事件链，逐镜对应真实时间轴，图形美术、节奏和相邻视觉交接。'},productionDesign:{...productionDesign,description:'纯商品 CGI 商业广告必填。镜头可执行的光学材质、空间、布光、道具策略，开场、三阶段商品状态和末镜构图。'},productIdea:{...productIdea,description:'商品 CGI 商业方案必填；绑定真实核心商品事实、证据镜头与产品视觉高潮，不以装饰特效冒充产品卖点。'}},['approach','artDirection','escalation','climaxShotId','heroShotId','heroHoldMs','typography','effects']);
 export const visualBibleSchema=object({style,subjects:arr(subject,12),locations:{...arr(location,12),minItems:1}},['style','subjects','locations']);
 // These three misplaced sibling modules alone have a lossless compatibility
 // path. New plans must use the canonical root-level fields.

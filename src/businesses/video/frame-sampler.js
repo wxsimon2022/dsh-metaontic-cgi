@@ -23,7 +23,7 @@ export async function videoFingerprint(file,expectedBytes,signal){
 
 // Target the first/last visible moments and planned shot midpoints, then
 // fill the largest remaining temporal gaps. Targets are not claimed as PTS.
-export function sampleTargets(durationMs,shots,limit=MAX_REVIEW_FRAMES,{climaxShotId,threePhase=false}={}){
+export function sampleTargets(durationMs,shots,limit=MAX_REVIEW_FRAMES,{climaxShotId,threePhase=false,climaxTurnMs}={}){
   if(!Number.isSafeInteger(durationMs)||durationMs<200||durationMs>60000||!Number.isSafeInteger(limit)||limit<2||limit>MAX_REVIEW_FRAMES)throw Error('当前仅审查0.2–60秒的独立生成段');
   const last=Math.max(0,durationMs-Math.min(200,Math.floor(durationMs/4)));
   const points=new Set([0,last]);
@@ -35,7 +35,10 @@ export function sampleTargets(durationMs,shots,limit=MAX_REVIEW_FRAMES,{climaxSh
   const climax=shots.find(s=>climaxShotId&&s.id===climaxShotId);
   if(climax&&limit>=5){
     const from=Math.max(0,climax.startMs),to=Math.min(last,climax.endMs);
-    if(to-from>=300)for(const t of (threePhase&&limit>=6?[.15,.5,.85]:[.25,.75]).map(f=>Math.round(from+(to-from)*f))){
+    const plannedTurn=Number.isSafeInteger(climaxTurnMs)&&climaxTurnMs>from&&climaxTurnMs<to?climaxTurnMs:null;
+    const phases=threePhase&&limit>=6?(plannedTurn===null?[from+(to-from)*.15,from+(to-from)*.5,from+(to-from)*.85]:[from+(plannedTurn-from)*.35,plannedTurn,plannedTurn+(to-plannedTurn)*.65]):
+      [from+(to-from)*.25,from+(to-from)*.75];
+    if(to-from>=300)for(const t of phases.map(Math.round)){
       if(t>0&&t<last&&points.size<limit)points.add(t);
     }
   }

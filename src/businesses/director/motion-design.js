@@ -1,6 +1,6 @@
 // Creative event graph for the single director. The graph is a planning
 // contract, not a simulation or a guarantee of video-model execution.
-export const MOTION_KINDS=Object.freeze(['reveal','scale','structure','material','flow','assembly','use','graphic','pose','hold']);
+export const MOTION_KINDS=Object.freeze(['reveal','scale','structure','material','flow','assembly','use','graphic','pose','hold','gravity']);
 export const MOTION_TEMPOS=Object.freeze(['accelerate','burst_release','decelerate','steady','hold']);
 export const MOTION_CARRIERS=Object.freeze(['product','feature','medium','use','graphic','environment']);
 export const MOTION_LINKS=Object.freeze(['shape','texture','direction','occlusion','cause','space','independent_cut']);
@@ -14,7 +14,7 @@ const str={type:'string'},en=values=>({type:'string',enum:values}),schema=(prope
 export const motionDesignSchema=schema({
   art:schema({motif:str,graphicSpace:str,depth:str,typographyZone:str}),
   events:{type:'array',minItems:1,maxItems:120,items:schema({
-    shotId:str,kind:en(MOTION_KINDS),carrier:en(MOTION_CARRIERS),element:str,trajectory:str,tempo:en(MOTION_TEMPOS),midState:str,
+    shotId:str,kind:en(MOTION_KINDS),carrier:en(MOTION_CARRIERS),element:str,trajectory:str,tempo:en(MOTION_TEMPOS),midState:str,turnMs:{type:'integer',description:'全片毫秒，非留停事件的明确关键转折时点，必须严格位于本镜内。'},causality:schema({driver:str,response:str}),
     handoff:schema({via:en(MOTION_LINKS),connection:str})
   },['shotId','kind','carrier','element','trajectory','tempo','midState'])},
   typographyPlan:{type:'array',maxItems:6,items:schema({shotId:str,copy:str,hierarchy:en(['brand','product','support']),placement:str,motion:str})},
@@ -26,12 +26,19 @@ export function normalizeMotionDesign(v,shots){
   const art=Object.fromEntries(Object.keys(motionDesignSchema.properties.art.properties).map(k=>[k,text(v.art[k])]));
   if(!Array.isArray(v.events)||v.events.length!==shots.length)throw Error('motionDesign.events 必须逐镜对应原时间轴');
   const events=v.events.map((e,i)=>{
-    obj(e,['shotId','kind','carrier','element','trajectory','tempo','midState','handoff']);
+    obj(e,['shotId','kind','carrier','element','trajectory','tempo','midState','handoff','turnMs','causality']);
     if(e.shotId!==shots[i].id)throw Error('motionDesign.events 镜头 ID 必须按顺序与 shots 一致');
     let handoff;
     if(e.handoff!==undefined){obj(e.handoff,['via','connection']);handoff={via:choice(e.handoff.via,MOTION_LINKS),connection:text(e.handoff.connection)};}
     if(Boolean(handoff)!==Boolean(i))throw Error('motionDesign 除开场外每镜必须有 handoff');
-    return {shotId:e.shotId,kind:choice(e.kind,MOTION_KINDS),carrier:choice(e.carrier,MOTION_CARRIERS),element:text(e.element),trajectory:text(e.trajectory),tempo:choice(e.tempo,MOTION_TEMPOS),midState:text(e.midState),...(handoff?{handoff}:{})};
+    let timing;
+    if(e.turnMs!==undefined){
+      if(!Number.isSafeInteger(e.turnMs)||e.turnMs<=shots[i].startMs||e.turnMs>=shots[i].endMs||e.kind==='hold')throw Error('motionDesign.turnMs 必须是非留停镜头内的全片毫秒');
+      timing=e.turnMs;
+    }
+    let causality;
+    if(e.causality!==undefined){obj(e.causality,['driver','response']);causality={driver:text(e.causality.driver,180),response:text(e.causality.response,180)};}
+    return {shotId:e.shotId,kind:choice(e.kind,MOTION_KINDS),carrier:choice(e.carrier,MOTION_CARRIERS),element:text(e.element),trajectory:text(e.trajectory),tempo:choice(e.tempo,MOTION_TEMPOS),midState:text(e.midState),...(timing!==undefined?{turnMs:timing}:{}),...(causality?{causality}:{}),...(handoff?{handoff}:{})};
   });
   let typographyPlan;
   if(v.typographyPlan!==undefined){
@@ -96,15 +103,16 @@ export function motionEventLines(story,shot,base,{first=false}={}){
   const d=story.visualDesign,m=d?.motionDesign,e=m?.events.find(x=>x.shotId===shot.id);
   if(!e)return [];
   const mid=shot.id===d.climaxShotId&&d.productionDesign?d.productionDesign.peak.turn:e.midState;
-  const turn=((shot.startMs+shot.endMs)/2-base)/1000;
+  const turn=((e.turnMs??((shot.startMs+shot.endMs)/2))-base)/1000;
   const adaptations=m.referenceTransfer?.adaptations.filter(a=>a.shotIds.includes(shot.id))??[];
-  return ['动态事件：'+e.element+'；载体 '+carrierLabels[e.carrier]+'；轨迹 '+e.trajectory+'；速度 '+tempoLabels[e.tempo]+'。'+(e.kind==='hold'?'稳定保持末镜商品辨识。':'约 '+turn+' 秒达到中间可见状态：'+mid+'；随后按本镜结束状态完成。'),
+  return ['动态事件：'+e.element+'；载体 '+carrierLabels[e.carrier]+'；轨迹 '+e.trajectory+'；速度 '+tempoLabels[e.tempo]+'。'+(e.kind==='hold'?'稳定保持末镜商品辨识。':d.creativeSelection&&shot.id===d.climaxShotId&&d.productionDesign?'转折按下方高潮三阶段执行。':'约 '+turn+' 秒达到中间可见状态：'+mid+'；随后按本镜结束状态完成。'),
+    ...(e.causality?['动作因果：'+(d.creativeSelection&&e.causality.driver===shot.action?'由本镜主动作触发':e.causality.driver)+'；可见反馈：'+(d.creativeSelection&&e.causality.response===shot.exitState?'落实本镜结束状态':e.causality.response)+'。']:[]),
     ...(e.handoff&&!first?['视觉交接（'+linkLabels[e.handoff.via]+'）：'+e.handoff.connection+'。']:e.handoff?['独立生成段从本镜入镜状态开始，不自动续接前段。']:[]),...adaptations.map(a=>'本镜原创视觉迁移（不增加新动作、不复制原片品牌/内容）：'+a.originalDesign+'。')];
 }
 // A static design anchor at the turning point communicates the event shape,
 // not only its already-completed end. Legacy projects retain their old anchor.
 export function anchorState(story,shot,role){
   const d=story.visualDesign,e=d?.motionDesign?.events.find(x=>x.shotId===shot.id);
-  if(e&&role==='climax')return {timeMs:Math.floor((shot.startMs+shot.endMs)/2),state:d.productionDesign?.peak.turn??e.midState};
+  if(e&&role==='climax')return {timeMs:e.turnMs??Math.floor((shot.startMs+shot.endMs)/2),state:d.productionDesign?.peak.turn??e.midState};
   return {timeMs:shot.endMs-1,state:role==='climax'?d?.productionDesign?.peak?.end??shot.exitState:shot.exitState};
 }

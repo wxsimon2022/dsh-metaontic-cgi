@@ -70,7 +70,7 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
     tool('cgi_video_config','只读查看本插件当前 Seedance 渠道、模型和制作能力。绝不返回密钥或发送请求。',object({},[]),()=>service.config()),
     tool('cgi_video_plan','只读计算目标时长的合法生成段，尽量减少请求数并优先匹配用户给定的切点；不生成、不计费。',object({durationSeconds:{type:'integer',minimum:4,maximum:300},preferredCutsSeconds:{type:'array',items:{type:'integer'}}},['durationSeconds']),(a)=>planDurations(a.durationSeconds,{...configSource().route,preferredCutsSeconds:a.preferredCutsSeconds??[]})),
     ...(dependencies.drafts?[tool('cgi_video_prepare_draft','推荐的保存入口：只传当前会话 draftId 和 cgi_director_compile_draft 返回的 previewDigest；服务端重新编译暂存的完整分镜并校验摘要及质量规则，不重发大 JSON。不审核、不提交、不扣费。',draftPrepareSchema,(a,e)=>{
-      const id=owner(e),source=dependencies.drafts.read(a.draftId,id);
+      const id=owner(e),source=dependencies.drafts.read(a.draftId,id,{production:true});
       dependencies.intent?.assertSource(e,source,configSource().route);
       return service.prepare({...source,previewDigest:a.previewDigest},id,[],e);
     })]:[]),
