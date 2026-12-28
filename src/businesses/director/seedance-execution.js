@@ -1,0 +1,100 @@
+// Execution compiler for modern commercial CGI. The normalized director
+// storyboard remains the source of truth. No NLP truncation, model calls, or
+// provider-specific token claims. Only exact repeated authored values are
+// collapsed within a visual block; user facts, reference scopes and speech
+// are retained independently. Legacy non-CGI projects keep their old compiler.
+import {SHOT_SIZES,ANGLES,MOVEMENTS,TRANSITIONS} from './storyboard-schema.js';
+import {selectedCreative,CGI_ROUTES} from './cgi-creative-lab.js';
+import {referenceArtLines} from './reference-style.js';
+import {voicePromptLines} from './voice-design.js';
+
+const sec=ms=>String(ms/1000);
+const unique=values=>[...new Set(values.filter(Boolean))];
+const join=values=>unique(values).join('；');
+const labels={accelerate:'加速',burst_release:'爆发后释放',decelerate:'减速',steady:'匀速',hold:'稳定'};
+const carriers={product:'商品',feature:'商品特征',medium:'介质',graphic:'图形',space:'空间',camera:'摄影机',use:'使用行为',environment:'环境',subject:'主体'};
+const handoffs={shape:'形状匹配',texture:'材质匹配',direction:'运动方向',occlusion:'遮挡揭示',cause:'因果',space:'空间延续',independent_cut:'独立切镜'};
+
+// Keep the entire identity block from the compatibility compiler, including
+// local reference ordinals, exact user wording, scene provenance and guards.
+export function compileSeedanceExecution({story,brief,treatment,group,identityLines,referenceLockLines}){
+  const d=story.visualDesign,m=d.motionDesign,p=d.productionDesign,a=d.creativeSelection.artLock,chosen=selectedCreative(story);
+  const byId=new Map(story.shots.map(s=>[s.id,s])),subjects=new Map(story.visualBible.subjects.map(s=>[s.id,s])),locations=new Map(story.visualBible.locations.map(l=>[l.id,l]));
+  const shots=group.shotIds.map(id=>byId.get(id)),base=shots[0].startMs,end=shots.at(-1).endMs;
+  const commonGuard=shots.length>1&&shots[0].beat?.physicalGuard&&shots.every(s=>s.beat?.physicalGuard===shots[0].beat.physicalGuard)?shots[0].beat.physicalGuard:null;
+  // Remove only a complete, exact guidance value already embedded in a
+  // more specific authored art lock. No fuzzy similarity or content loss.
+  const additionalArt=values=>values.filter(v=>v&&!Object.values(a).some(locked=>locked.includes(v)));
+  const lines=[
+    '原创 CGI 商业广告｜'+brief.request.subject+'｜本段'+sec(end-base)+'秒；按时序执行。',
+    '执行优先级：用户硬约束、真实商品和参考图 > 可见动作与物理因果 > 美术和摄影。一个主创意，每镜一个主要动作，不新增动作、商品、文字或商标。',
+    ...identityLines,...referenceLockLines,
+    '选定 CGI 创意路线：'+(chosen?CGI_ROUTES[chosen.route].label+'；'+chosen.concept:'待修正')+'。',
+    '全片美术锁定：'+join([a.paletteRule,a.formMotif,a.lightHierarchy,a.depthPlan,a.materialContrast])+'。',
+    ...(treatment.coreMessage!==chosen?.concept?['核心表达（不增加画面）：'+treatment.coreMessage+'。']:[]),
+    '视觉风格：'+join(additionalArt([story.visualBible.style.mood,story.visualBible.style.palette,story.visualBible.style.lighting,story.visualBible.style.texture]))+'。',
+    '执行美术（商品优先）：'+join(additionalArt([p?.art.surface,p?.art.lighting,p?.art.space,p?.art.props]))+'。',
+    ...(referenceArtLines(story)),
+    ...(commonGuard?['全段真实状态约束：'+commonGuard+'。']:[]),
+    '动态品牌美术：'+join([m.art.motif,m.art.graphicSpace,m.art.depth,m.art.typographyZone])+'。不生成精确文字；非发光实物不自发光。'
+  ];
+  for(const [i,s] of shots.entries()){
+    const c=s.camera,e=m.events.find(x=>x.shotId===s.id),effect=d.effects.find(x=>x.shotId===s.id),idea=d.productIdea;
+    const used=new Set();
+    const part=(label,value)=>{if(!value||used.has(value))return '';used.add(value);return label+value+'。';};
+    const details=[
+      sec(s.startMs-base)+'–'+sec(s.endMs-base)+'秒｜'+(i===0?'本段开场':TRANSITIONS[s.transitionIn])+'｜'+locations.get(s.locationId).name+'｜'+(s.subjectIds.map(id=>subjects.get(id).name).join('、')||'环境'),
+      part('入镜：',s.entryState),part('动作：',s.action),
+      '摄影：'+join([SHOT_SIZES[c.size],ANGLES[c.angle],MOVEMENTS[c.movement],c.path,c.composition,c.focus,c.lens,s.light])+'。',
+      ...(i&&s.transitionDetail?[part('转场：',s.transitionDetail)]:[]),
+    ];
+    // The camera and the moving physical subject are distinct. The turning
+    // state is written once. Preserve different authored effect bounds.
+    if(e){
+      details.push('动态事件：'+join([carriers[e.carrier]??e.carrier,e.element,e.trajectory,labels[e.tempo]??e.tempo])+'。');
+      if(e.kind!=='hold'&&s.id!==d.climaxShotId){
+        details.push('约 '+sec((e.turnMs??Math.round((s.startMs+s.endMs)/2))-base)+' 秒达到中间可见状态：'+(used.has(e.midState)?'上述状态':e.midState)+'。');used.add(e.midState);
+      }
+      if(e.causality){
+        details.push('动作因果：'+(used.has(e.causality.driver)?'上述状态/动作':e.causality.driver)+' → '+(e.causality.response===s.exitState?'本镜结束状态':e.causality.response)+'。');
+        used.add(e.causality.driver);if(e.causality.response!==s.exitState)used.add(e.causality.response);
+      }
+      if(i&&e.handoff){details.push('视觉交接（'+handoffs[e.handoff.via]+'）：'+(used.has(e.handoff.connection)?'按本镜转场':e.handoff.connection)+'。');used.add(e.handoff.connection);}
+    }
+    if(effect)details.push(part('主效果：',effect.element),part('效果起始：',effect.startState),part('效果运动：',effect.motion),
+      ...(effect.endState!==s.exitState?[part('效果终态：',effect.endState)]:[]),part('特效边界：',effect.guard));
+    if(s.id===story.shots[0].id)details.push(part('开场构图目标：',p.openingImage));
+    if(s.id===d.climaxShotId){
+      const turn=e?.turnMs??Math.round((s.startMs+s.endMs)/2);
+      details.push('高潮三阶段：'+sec(s.startMs-base)+'秒入镜'+(used.has(p.peak.start)?'（按入镜状态）':'：'+p.peak.start)+'；'+sec(turn-base)+'秒关键转折：'+p.peak.turn+'；'+sec(s.endMs-base)+'秒前揭示完成：'+p.peak.end+'。');
+      used.add(p.peak.start);used.add(p.peak.turn);used.add(p.peak.end);
+      details.push(part('产品创意机制：',idea.mechanism),part('高潮实际可见目标：',idea.climaxResult));
+    }
+    for(const ev of story.campaign?.evidence.filter(x=>x.shotId===s.id)??[])details.push(part('本镜需可见：',ev.observation));
+    if(s.id===idea.proofShotId)details.push(part('商品证据焦点：',idea.feature.statement));
+    for(const adaptation of m.referenceTransfer?.adaptations.filter(x=>x.shotIds.includes(s.id)&&!(x.techniqueId==='art_direction'&&story.shots.every(sh=>x.shotIds.includes(sh.id))))??[])details.push(part('本镜原创视觉迁移：',adaptation.originalDesign));
+    if(s.id===d.heroShotId)details.push(part('最终商业构图：',p.heroComposition),part('最终产品记忆画面：',idea.heroResult),'末尾留停 '+sec(d.heroHoldMs)+' 秒，商品清晰。');
+    if(s.beat)details.push(part('可见变化：',s.beat.visibleChange),part('真实状态约束：',commonGuard?null:s.beat.physicalGuard));
+    details.push(part('结束：',s.exitState));
+    // Dialogue and narration must never be deduplicated between shots.
+    if(brief.decision.generateAudio){
+      if(s.sound)details.push('现场声音：'+s.sound+'。');
+      if(s.narration)details.push('画外旁白（仅朗读原文）：“'+s.narration+'”');
+      for(const dialogue of s.dialogue)details.push('说话人「'+subjects.get(dialogue.speakerId).name+'」'+(dialogue.delivery?'（'+dialogue.delivery+'）':'')+'：“'+dialogue.line+'”');
+      details.push(...voicePromptLines(s,brief.request));
+    }
+    lines.push(details.filter(Boolean).join(' '));
+  }
+  if(brief.decision.generateAudio)lines.push('声音整体设计：'+treatment.soundDesign+'。不得新增台词。');
+  return lines.join('\n');
+}
+
+export function executionDiagnostics(segments,baselineLengths){
+  return segments.map(s=>{
+    const before=baselineLengths.get(s.id),after=s.prompt.length,seconds=(s.endMs-s.startMs)/1000;
+    return {segmentId:s.id,characters:after,plannedMs:s.endMs-s.startMs,baselineCharacters:before??after,
+      reductionCharacters:(before??after)-after,compiler:before===undefined?'legacy':'seedance-execution-v1',
+      nearBudget:after>12000,experimentalTarget:seconds>=4&&seconds<=15?{min:800,max:1500}:null,
+      notice:'精简目标仅用于A/B实验，不是模型官方上限或质量分数；不截断真实身份、动作、参考、台词或用户硬约束。'};
+  });
+}

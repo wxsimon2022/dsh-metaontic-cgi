@@ -15,9 +15,9 @@ const route=resolveConfig({apiKey:'test-not-real'},{}).route;
 const compile=s=>compileDirectorSource(s,route);
 const errors=result=>result.spec.quality.issues.filter(i=>i.severity==='error').map(i=>i.code);
 const modern=()=>applyCreativeLabFixture(applyMotionFixture(cgiStory()));
-test('商业 CGI brief 提供六路线并按题材推荐，不改规格、不影响真实摄影、产品介绍',()=>{
+test('商业 CGI brief 提供扩展路线并按题材推荐，不改规格、不影响真实摄影、产品介绍',()=>{
  const brief=recommendBrief({scene:'food',subject:'车厘子',goal:'生成10秒车厘子宣传大片',ratio:'9:16'},route);
- assert.equal(brief.cgiCreativeRoutes.routes.length,6);
+ assert.equal(brief.cgiCreativeRoutes.routes.length,8);
  assert.equal(brief.cgiCreativeRoutes.shortlist[0],'sensory_food');
  assert.equal(brief.decision.durationSeconds,10);assert.equal(brief.decision.ratio,'9:16');assert.equal(brief.decision.resolution,'480p');
  const product=recommendBrief({scene:'product',subject:'耳机',goal:'生成10秒耳机广告大片',ratio:'16:9'},route);

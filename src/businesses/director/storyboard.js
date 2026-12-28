@@ -1,5 +1,6 @@
 import {normalizePronunciations,voicePromptLines} from './voice-design.js';
-import {prioritizedCgiLines,compiledPromptDiagnostics} from './cgi-quality-engine.js';
+import {prioritizedCgiLines} from './cgi-quality-engine.js';
+import {compileSeedanceExecution,executionDiagnostics} from './seedance-execution.js';
 import {normalizeCreativeSelection,selectedCreative,CGI_ROUTES} from './cgi-creative-lab.js';
 import {referenceArtLines} from './reference-style.js';
 import {normalizeMotionDesign,motionEventLines} from './motion-design.js';
@@ -15,7 +16,8 @@ import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,normalizeReferenceLocator,publicReferenceLocator} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v16';
+export const COMPILER_VERSION='seedance-storyboard-v17';
+const LEGACY_COMPILER_VERSION='seedance-storyboard-v16';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
 const object=(v,keys,label)=>{
@@ -323,7 +325,7 @@ function normalizeStoryboard(input,brief,route,attachmentLookup){
 }
 
 const sec=ms=>String(ms/1000);
-function compileSegment(group,storyboard,brief,treatment){
+function compileSegment(group,storyboard,brief,treatment,baselineLengths,compilerMode){
   const byShot=mapBy(storyboard.shots),bySubject=mapBy(storyboard.visualBible.subjects),byLocation=mapBy(storyboard.visualBible.locations),byRef=mapBy(storyboard.references);
   const shots=group.shotIds.map(k=>byShot.get(k)),base=shots[0].startMs;
   const usedSubjects=[...new Set(shots.flatMap(s=>s.subjectIds))].map(k=>bySubject.get(k));
@@ -331,6 +333,7 @@ function compileSegment(group,storyboard,brief,treatment){
   const style=storyboard.visualBible.style;
   const length=shots.at(-1).endMs-base;
   const modernCgi=storyboard.visualDesign?.approach==='cgi_tvc'&&storyboard.visualDesign?.creativeSelection&&storyboard.visualDesign?.motionDesign;
+  const compactCgi=compilerMode!=='legacy'&&modernCgi&&storyboard.visualDesign.productionDesign&&storyboard.visualDesign.productIdea;
   const modelGuidance=brief.modelFamily==='seedance-2.5'&&length>15000?'较长单段内保持事件因果、角色和镜头时序一致。':'明确每次镜头切换，动作集中且连贯。';
   const lines=['按以下镜头时序拍摄本段，统一画面质感。每个镜头只执行指定主运镜和可见动作。'+modelGuidance,
     '用户指定创作主体：'+brief.request.subject+'；本段准确 '+length/1000+' 秒，全片目标 '+brief.decision.durationSeconds+' 秒；按下面时间边界执行，不延长停留、不替换商品。',
@@ -453,13 +456,16 @@ function compileSegment(group,storyboard,brief,treatment){
   if(brief.decision.generateAudio)lines.push('声音整体设计：'+treatment.soundDesign+'。保持声画关系，不新增未指定台词。');
   // Actual ratio, resolution, audio and duration live in request parameters,
   // not as claims in prompt text. All timestamps above are segment-relative.
-  const prompt=(modernCgi?prioritizedCgiLines(lines.slice(0,globalFrontEnd),lines.slice(globalFrontEnd,identityStart),lines.slice(identityStart,shotStart),lines.slice(shotStart)):lines).join('\n');
+  const legacyPrompt=(modernCgi?prioritizedCgiLines(lines.slice(0,globalFrontEnd),lines.slice(globalFrontEnd,identityStart),lines.slice(identityStart,shotStart),lines.slice(shotStart)):lines).join('\n');
+  if(compactCgi)baselineLengths.set(group.id,legacyPrompt.length);
+  const prompt=compactCgi?compileSeedanceExecution({story:storyboard,brief,treatment,group,identityLines:lines.slice(identityStart,shotStart),referenceLockLines:lines.slice(globalFrontEnd,identityStart).filter(l=>l.startsWith('商品整品身份优先锁定：')||l.startsWith('商品切面/内部优先锁定：')||l.startsWith('整品外观仅基于'))}):legacyPrompt;
   if(prompt.length>16000)throw Error('编译后提示词过长，请精简重复描述或合理分段：'+group.id);
   return {id:group.id,startMs:base,endMs:shots.at(-1).endMs,prompt,referenceIds:group.referenceIds};
 }
 
 // Used identically by preview and by prepare. No network, no task mutation.
-export function compileDirectorSource(input,route,{researchLookup=()=>null,attachmentLookup=()=>null,referenceLookup=()=>null}={}){
+export function compileDirectorSource(input,route,{researchLookup=()=>null,attachmentLookup=()=>null,referenceLookup=()=>null,compilerMode='compact'}={}){
+  if(!['compact','legacy'].includes(compilerMode))throw Error('编译实验模式无效');
   object(input,['title','creative','storyboard'],'导演制作方案');
   if(!route||!['seedance-2.0','seedance-2.5'].includes(route.family))throw Error('当前渠道模型配置未知，只能设计草案');
   object(input.creative,['request','treatment'],'导演简报');
@@ -469,14 +475,15 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   text(treatment.coreMessage,500,'导演核心表达');
   const {storyboard,repairs}=normalizeStoryboardLayout(input.storyboard);
   const story=normalizeStoryboard(storyboard,brief,route,attachmentLookup);
+  const baselineLengths=new Map();
   const plan={
     totalDurationMs:brief.decision.durationSeconds*1000,modelFamily:route.family,
     shots:story.shots.map(({id,startMs,endMs,purpose})=>({id,startMs,endMs,purpose})),
-    segments:story.groups.map(g=>compileSegment(g,story,brief,treatment)),references:story.references.map(({source,scope,...reference})=>reference)
+    segments:story.groups.map(g=>compileSegment(g,story,brief,treatment,baselineLengths,compilerMode)),references:story.references.map(({source,scope,...reference})=>reference)
   };
   const spec=normalizeSpec({title:input.title,ratio:brief.decision.ratio,resolution:brief.decision.resolution,
     generateAudio:brief.decision.generateAudio,creative:{request:brief.request,treatment},plan},route,{attachmentLookup});
-  spec.storyboard=story;spec.compilerVersion=COMPILER_VERSION;
+  spec.storyboard=story;spec.compilerVersion=baselineLengths.size?COMPILER_VERSION:LEGACY_COMPILER_VERSION;
   const researchEvidence=[];
   for(const s of story.visualBible.subjects){
     if(!s.knowledge?.researchId)continue;
@@ -489,7 +496,7 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   const referenceProfile=referenceId?referenceLookup(referenceId):null;
   if(referenceProfile?.profileId===referenceId&&referenceProfile)spec.referenceProfile=referenceProfile;
   spec.quality=assessDirectorQuality(story,brief,researchEvidence,spec.referenceProfile);
-  if(spec.quality.cgiDirector3)spec.quality.cgiDirector3.promptDiagnostics=compiledPromptDiagnostics(plan.segments);
+  if(spec.quality.cgiDirector3)spec.quality.cgiDirector3.promptDiagnostics=executionDiagnostics(plan.segments,baselineLengths);
   const warnings=[...brief.warnings];
   if(story.groups.length>1&&!warnings.some(x=>x.includes('独立片段')))warnings.push('当前方案明确选择 '+story.groups.length+' 个独立生成段，尚不支持自动合成或连续续拍。');
   if(story.references.length===0)warnings.push('未绑定真实图片，视觉一致性依靠文本档案，不承诺角色或商品外观完全一致。');

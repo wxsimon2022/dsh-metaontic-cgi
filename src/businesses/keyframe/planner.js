@@ -23,16 +23,17 @@ function referenceSelection(story,shot,role){
   if(selected.length>4)throw Error('单张关键帧最多使用4张已确认参考，请先精简原分镜素材，不自动忽略身份图');
   return {refs:selected,subjects,location,skipped:refs.filter(r=>!confirmed(r)).length};
 }
-function compileFrame(story,shot,role,selected,ratio){
+function compileFrame(story,shot,role,selected,ratio,request){
   const {refs,subjects,location}=selected,d=story.visualDesign,p=d.productionDesign,idea=d.productIdea;
   const {state,timeMs}=anchorState(story,shot,role);
   const target=role==='opening'?p.openingImage:role==='hero'?p.heroComposition:role==='climax'?(d.motionDesign?state:idea.climaxResult):idea.feature.statement;
   const frameTitle=roles[role];
   const style=story.visualBible.style,art=p.art;
+  const unique=values=>[...new Set(values.filter(Boolean))].join('；');
   const lines=[
     '生成一张 '+ratio+' 的专业 CGI 商业广告静态关键帧，'+frameTitle+'。单一画面，不是视频、拼贴、分屏或时间轴。只表现下述确切静止瞬间。',
-    '画面目标：'+target+'；实际可见状态：'+state+'。',
-    '统一美术：'+style.mood+'；'+style.palette+'；'+art.surface+'；'+art.lighting+'；'+art.space+'；'+art.props+'。',
+    '画面目标：'+unique([target,state])+'。',
+    '统一美术：'+unique([style.mood,style.palette,art.surface,art.lighting,art.space,art.props])+'。',
     '景别：'+(SHOT_SIZES[shot.camera.size]??shot.camera.size)+'；机位：'+(ANGLES[shot.camera.angle]??shot.camera.angle)+'；构图：'+shot.camera.composition+'；焦点：'+shot.camera.focus+'。'+(shot.camera.lens?'镜头光学：'+shot.camera.lens+'。':'')+(shot.light?'画面灯光：'+shot.light+'。':''),
     '场景：'+location.description+'；保留：'+location.lockedDetails+'。'+(location.basis==='creative_design'?'创意场景，不冒充实际地理或实拍。':'')
   ];
@@ -48,11 +49,13 @@ function compileFrame(story,shot,role,selected,ratio){
       lines.push('商品真实性：'+[f.form,f.surface,f.material,f.interior,f.continuity,f.avoid].join('；')+'。未绑定真实商品图的输出为 AI 示意。');
     }
   }
+  if(request?.facts?.length)lines.push('用户已提供事实：'+request.facts.join('；')+'。只展示本镜确实可见部分。');
+  if(request?.constraints?.length)lines.push('用户硬约束：'+request.constraints.join('；')+'。声音与视频时序要求不在静态图伪装执行。');
   const chosen=selectedCreative(story);
   if(chosen){
     const a=d.creativeSelection.artLock;
     lines.push('选定创意（只画本镜，不引入其他镜头事件）：'+CGI_ROUTES[chosen.route].label+'，'+chosen.concept+'。');
-    lines.push('全片美术母题与一致性：'+[a.paletteRule,a.formMotif,a.lightHierarchy,a.depthPlan,a.materialContrast].join('；')+'。');
+    lines.push('全片美术母题与一致性：'+unique([a.paletteRule,a.formMotif,a.lightHierarchy,a.depthPlan,a.materialContrast].filter(x=>!Object.values(art).includes(x)))+'。');
   }
   lines.push(...referenceArtLines(story));
   const adaptations=d.motionDesign?.referenceTransfer?.adaptations.filter(a=>a.shotIds.includes(shot.id))??[];
@@ -82,30 +85,32 @@ export function planKeyframes(project,{includeProof=false,mode}={}){
   if(typeof includeProof!=='boolean')throw Error('关键帧证据选项无效');
   const story=verifySource(project),d=story.visualDesign,byId=new Map(story.shots.map(s=>[s.id,s]));
   mode??=d.creativeSelection?'anchored':'independent';
-  if(!['anchored','independent'].includes(mode))throw Error('关键帧视觉模式无效');
+  if(!['anchored','independent','master_only'].includes(mode))throw Error('关键帧视觉模式无效');
   // One still per distinct shot. Deduplicate in priority order, then arrange
   // chronologically; never invent extra paid frames to reach an arbitrary count.
-  const candidates=[['hero',d.heroShotId],['climax',d.climaxShotId],['opening',story.shots[0].id],...(includeProof?[['proof',d.productIdea.proofShotId]]:[])];
+  if(mode==='master_only'&&includeProof)throw Error('单张主视觉模式不能同时追加证据图，请选择完整预演');
+  const candidates=mode==='master_only'?[['hero',d.heroShotId]]:[['hero',d.heroShotId],['climax',d.climaxShotId],['opening',story.shots[0].id],...(includeProof?[['proof',d.productIdea.proofShotId]]:[])];
   const used=new Set(),frames=[],warnings=[];
   for(const [role,id] of candidates){
     if(!byId.has(id))throw Error('关键帧镜头不存在');
     if(used.has(id))continue;used.add(id);
-    const shot=byId.get(id),selected=referenceSelection(story,shot,role),frame=compileFrame(story,shot,role,selected,project.spec.ratio);
+    const shot=byId.get(id),selected=referenceSelection(story,shot,role),frame=compileFrame(story,shot,role,selected,project.spec.ratio,project.spec.creative?.request);
     if(selected.skipped)warnings.push(shot.id+' 有未确认参考，未纳入图片请求');
     frames.push({id:'kf_'+role,role,label:roles[role],shotId:shot.id,timeMs:frame.timeMs,startMs:shot.startMs,endMs:shot.endMs,
       referenceIds:selected.refs.map(r=>r.id),referenceScopes:selected.refs.map(r=>({id:r.id,scope:r.scope??null,source:r.source,role:r.role})),
       ...frame});
   }
   frames.sort((a,b)=>a.timeMs-b.timeMs);
-  if(frames.length<3)warnings.push('部分创意镜头重合，已去重；不增加无必要的出图数量。');
+  if(mode==='master_only')warnings.push('只生成一张主视觉：可确认商品、美术、构图，不验证开场/高潮或跨镜一致性。可继续完整预演并复用此图。');
+  else if(frames.length<3)warnings.push('部分创意镜头重合，已去重；不增加无必要的出图数量。');
   if(project.spec.quality?.cgiProduction?.references?.mode!=='reference_bound')warnings.push('未绑定商品实物图，关键帧仅为基于已声明信息的 AI 示意，不能证明真实商品外观。');
-  if(mode==='anchored'){
+  if(mode==='anchored'||mode==='master_only'){
     assertAnchoredVideoReady(project,frames);
     for(const f of frames)if(f.role!=='hero'){f.prompt+=anchorPrompt(f);if(f.prompt.length>12000)throw Error('加入母版后关键帧提示词过长，请精简冗余设计');}
   }
   const illustrationApprovalRequired=project.spec.quality?.productKnowledge?.illustrationApprovalRequired===true;
   if(illustrationApprovalRequired)warnings.push('具体商品外观未核实，本次为创意示意，不承诺实物还原。');
-  const plan={version:'keyframe-plan-v1',...(illustrationApprovalRequired?{illustrationApprovalRequired:true}:{}),...(mode==='anchored'?{visualStrategy:{mode:'anchored',masterFrameId:'kf_hero',notice:'先生成并确认主视觉母版，再以同一真实图片版本指导其他镜头；只作为 AI 美术参考。'}}:{}),sourceProjectId:project.id,sourceDigest:project.digest,title:project.spec.title,ratio:project.spec.ratio,
+  const plan={version:'keyframe-plan-v1',...(illustrationApprovalRequired?{illustrationApprovalRequired:true}:{}),...(['anchored','master_only'].includes(mode)?{visualStrategy:{mode:'anchored',...(mode==='master_only'?{scope:'master_only'}:{}),masterFrameId:'kf_hero',notice:'先生成并确认主视觉母版，再以同一真实图片版本指导其他镜头；只作为 AI 美术参考。'}}:{}),sourceProjectId:project.id,sourceDigest:project.digest,title:project.spec.title,ratio:project.spec.ratio,
     resolution:'1K',size:IMAGE_SIZES[project.spec.ratio],model:SEEDREAM_MODEL,frames,warnings};
   return {plan,digest:digest(plan)};
 }

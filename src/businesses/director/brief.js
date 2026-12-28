@@ -160,6 +160,7 @@ export function recommendBrief(input,route=null){
   const visualDirection=recommendVisualDirection(request,creativeDirection.type),cgiCreativeRoutes=recommendCgiRoutes(request,visualDirection),qualityProfile=recommendCgiQualityProfile(request,visualDirection);
   const productCognition=recommendProductCognition(request);
   return {request,decision,sources,ratioOptions,durationOptions,creativeDirection,visualDirection,...(productCognition?{productCognition}:{}),...(visualDirection.approach==='cgi_tvc'?{industryVisualGuidance:recommendCgiIndustry(request)}:{}),...(cgiCreativeRoutes?{cgiCreativeRoutes}:{}),...(qualityProfile?{qualityProfile}:{}),modelFamily:route?.family??'unknown',model:route?.model??null,
+    ...(visualDirection.approach==='cgi_tvc'?{visualPreview:{recommendation:'professional',options:[{id:'quick',paidImages:0,label:'快速文字/实物参考生成'},{id:'master_only',paidImages:1,label:'先看一张主视觉'},{id:'anchored',paidImages:null,label:'完整关键视觉预演（按实际不同镜头计算）'}],referenceVideoInput:false,notice:'参考视频只用于手法分析；直接视频参考暂未实现。先检查实际图片配置及用户付费意愿。'} }:{}),
     plannedRequestCount:windows?.requestCount??null,windows:windows?.windows??null,speechBudgetSeconds:speechBudget,blockers,warnings,
     notice:'推荐值不是用户授权；实际制作时必须集中展示并通过方案审核，之后仍独立确认费用。'};
 }

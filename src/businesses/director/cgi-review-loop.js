@@ -2,6 +2,7 @@
 // Derive actionable candidates; never rewrite a plan, submit a model task,
 // calculate a quality score or imply an observed time is a real cut point.
 import {productionDigest} from '../video/spec.js';
+import {digest} from '../../providers/seedance/config.js';
 const priorities={
   identity:[0,'verify_product_and_replan_source'],appearance:[0,'verify_product_and_replan_source'],
   artifacts:[1,'simplify_observed_event'],creative_execution:[2,'review_creative_and_replan'],effect_relevance:[2,'review_creative_and_replan'],
@@ -36,18 +37,32 @@ export function buildEvidenceRevisionPlan(project,segment,report){
     notice:'仅由当前真实抽样报告派生；采样到计划镜头的对应可能偏移，未观察不等于通过。先核对真实商品及明确反馈，必要时重新设计或重绘已绑定候选帧；不自动裁剪、不自动写稿、不转移旧授权、不补拍。'};
 }
 const original=p=>{const {keyframeBinding,...spec}=p.spec;return productionDigest(spec,p.route);};
+// Only the actual execution prompt and compiler-generated diagnostics may
+// differ. Do not compare different references, narration, time or source.
+export function compilerComparisonSignature(spec,route){
+  const {quality,compilerVersion,...rest}=spec;
+  const {segments,...plan}=rest.plan;
+  return digest({spec:{...rest,plan:{...plan,segments:segments.map(({prompt,...segment})=>segment)}},route});
+}
+export function compilerPair(a,b){
+  return Boolean(a&&b&&!a.spec.keyframeBinding&&!b.spec.keyframeBinding&&
+    new Set([a.spec.compilerVersion,b.spec.compilerVersion]).size===2&&
+    [a.spec.compilerVersion,b.spec.compilerVersion].every(v=>['seedance-storyboard-v16','seedance-storyboard-v17'].includes(v))&&
+    a.binding===b.binding&&compilerComparisonSignature(a.spec,a.route)===compilerComparisonSignature(b.spec,b.route)&&
+    a.spec.plan.segments[0]?.prompt!==b.spec.plan.segments[0]?.prompt);
+}
 export function validateCgiComparison(a,b){
   if(!a||!b||a.id===b.id||a.owner!==b.owner||!a.spec?.storyboard?.visualDesign?.productIdea||!b.spec?.storyboard?.visualDesign?.productIdea||
     !a.spec.quality?.readyForReview||!b.spec.quality?.readyForReview||a.digest!==productionDigest(a.spec,a.route)||b.digest!==productionDigest(b.spec,b.route)||
-    a.spec.plan.segments.length!==1||b.spec.plan.segments.length!==1||original(a)!==original(b))
+    a.spec.plan.segments.length!==1||b.spec.plan.segments.length!==1||(!compilerPair(a,b)&&original(a)!==original(b)))
     throw Error('CGI 对照仅接受本会话不同项目、同一已冻结原分镜与渠道规格的单段方案；不把不同商品、脚本、模型或规格当作 A/B');
   const sa=a.spec.plan.segments[0],sb=b.spec.plan.segments[0],ja=a.jobs[sa.id],jb=b.jobs[sb.id];
   if(ja?.state!=='succeeded'||jb?.state!=='succeeded'||!ja.videoUrl||!jb.videoUrl||!ja.taskId||!jb.taskId||ja.taskId===jb.taskId)
     throw Error('需要两个独立、确认成功的真实视频任务');
-  return {sa,sb,ja,jb};
+  return {sa,sb,ja,jb,comparisonKind:compilerPair(a,b)?'compiler_ab':'same_source'};
 }
 export function compareCgiReports(a,b,ra,rb){
-  const {sa,sb,ja,jb}=validateCgiComparison(a,b);
+  const {sa,sb,ja,jb,comparisonKind}=validateCgiComparison(a,b);
   if(ra?.status!=='review_available'||rb?.status!=='review_available'||!ra.evidenceId||!rb.evidenceId||ra.evidenceId===rb.evidenceId||
     ra.projectId!==a.id||rb.projectId!==b.id||ra.segmentId!==sa.id||rb.segmentId!==sb.id||!/^([a-f0-9]{64})$/.test(ra.videoHash??'')||!/^([a-f0-9]{64})$/.test(rb.videoHash??'')||!Array.isArray(ra.checks)||!Array.isArray(rb.checks))
     throw Error('两个项目均需先完成真实成片下载与有效的抽样视觉报告');
@@ -57,8 +72,8 @@ export function compareCgiReports(a,b,ra,rb){
     return {dimension,a:summarize(left.get(dimension)),b:summarize(right.get(dimension))};
   });
   const describe=(p,j,r)=>({projectId:p.id,taskId:j.taskId,mode:p.spec.keyframeBinding?(p.spec.keyframeBinding.designMaster?'visual_master':'keyframe_reference'):'text_storyboard',
-    evidenceId:r.evidenceId,frameCount:r.frameCount,reviewModel:r.model,actualDurationMs:r.actualDurationMs,unobservedShotIds:r.unobservedShotIds??[]});
-  return {status:'samples_compared',subject:a.spec.creative.request.subject,model:a.route.model,ratio:a.spec.ratio,resolution:a.spec.resolution,
+    compilerVersion:p.spec.compilerVersion,promptCharacters:p.spec.plan.segments[0].prompt.length,evidenceId:r.evidenceId,frameCount:r.frameCount,reviewModel:r.model,actualDurationMs:r.actualDurationMs,unobservedShotIds:r.unobservedShotIds??[]});
+  return {status:'samples_compared',comparisonKind,subject:a.spec.creative.request.subject,model:a.route.model,ratio:a.spec.ratio,resolution:a.spec.resolution,
     plannedDurationMs:a.spec.plan.totalDurationMs,generateAudio:a.spec.generateAudio,identicalVideoBytes:ra.videoHash===rb.videoHash,a:describe(a,ja,ra),b:describe(b,jb,rb),dimensions,
     notice:'对照的是两次真实抽样观察，不代表完整运动、音质、真实身份或稳定胜率。模型/样本覆盖不同及随机性可能影响结论；不计算虚构分数、不自动选胜者、不生成或估算费用。'};
 }

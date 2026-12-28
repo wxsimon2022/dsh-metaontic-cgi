@@ -19,6 +19,7 @@ function planContext(project,segment,shots){
   const idea=visual?.productIdea,production=visual?.productionDesign,selection=visual?.creativeSelection;
   const shotIds=new Set(shots.map(s=>s.id));
   const referenceStyle=referenceReviewContext(project.spec,shotIds);
+  const proof=project.spec.quality?.creativeSelection?.creativeProof;
   return {title:project.spec.title,requestedSubject:project.spec.creative?.request?.subject??null,expectedDurationMs:segment.endMs-segment.startMs,ratio:project.spec.ratio,
     shots,subjects:bible?.subjects?.filter(s=>shots.some(shot=>shot.subjectIds?.includes(s.id)))??[],
     locations:bible?.locations?.filter(l=>shots.some(shot=>shot.locationId===l.id))??[],
@@ -27,6 +28,7 @@ function planContext(project,segment,shots){
     visualStyle:bible?.style??null,
     requiredReviewDimensions:requiredVisualDimensions(Boolean(idea),referenceStyle),
     ...(referenceStyle?{referenceStyle}:{}),
+    ...(proof?{creativeProof:{...proof,stages:proof.stages.filter(x=>shotIds.has(x.shotId)).map(x=>({...x,timeMs:x.timeMs-segment.startMs})),notice:'实际抽样核对主创意及可见变化，不把计划目标或时点当作画面已出现。'}}:{}),
     ...(idea?{commercialVisual:{subjectId:idea.subjectId,feature:idea.feature,
       ...(shotIds.has(idea.proofShotId)?{proofShotId:idea.proofShotId}:{}),
       ...(shotIds.has(visual.climaxShotId)?{climaxShotId:visual.climaxShotId,mechanism:idea.mechanism,climaxType:idea.climaxType,climaxResult:idea.climaxResult}:{}),

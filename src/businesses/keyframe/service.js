@@ -31,8 +31,8 @@ export function viewBoard(board,{includePrompts=false}={}){
   return {boardId:board.id,sourceProjectId:plan.sourceProjectId,sourceDigest:plan.sourceDigest,planDigest:board.planDigest,title:plan.title,
     ...(plan.revision?{revision:{number:plan.revision.number,parentBoardId:plan.revision.parentBoardId,rootBoardId:plan.revision.rootBoardId,usesParentImage:Boolean(plan.revision.parentImage),change:plan.revision.change}}:{}),
     model:plan.model,ratio:plan.ratio,resolution:plan.resolution,size:plan.size,imageCount:plan.frames.length,warnings:plan.warnings,
-    ...(isAnchored(plan)?{visualMode:'anchored',masterFrameId:'kf_hero',master:board.masterLock??null,remainingImageCount:plan.frames.filter(f=>board.jobs[f.id].state==='draft'&&!(f.role==='hero'&&board.masterLock)).length,
-      visualNotice:'先实际取得并确认主视觉母版；其余关键帧使用同一版本，确认费后才发送母版。更换母版须建立新方案。'}:{visualMode:'independent'}),
+    ...(isAnchored(plan)?{visualMode:'anchored',...(plan.visualStrategy.scope==='master_only'?{previewScope:'master_only'}:{}),masterFrameId:'kf_hero',master:board.masterLock??null,remainingImageCount:plan.frames.filter(f=>board.jobs[f.id].state==='draft'&&!(f.role==='hero'&&board.masterLock)).length,
+      visualNotice:plan.visualStrategy.scope==='master_only'?'先看一张主视觉；用户可直接将它作为美术参考绑定（仅人工审查），或复用同图扩展完整预演。':'先实际取得并确认主视觉母版；其余关键帧使用同一版本，确认费后才发送母版。更换母版须建立新方案。'}:{visualMode:'independent'}),
     frames:plan.frames.map(({prompt,...f})=>{
       const j=board.jobs[f.id];return {...f,version:plan.revision?.number??1,...(includePrompts?{prompt}:{}),state:j.state==='submitting'?'submission_unknown':f.role==='hero'&&j.state==='draft'&&board.masterLock?'reused_master':j.state,taskId:j.taskId??null,
         ...(f.role==='hero'&&j.state==='draft'&&board.masterLock?{reusedMaster:board.masterLock}:{}),...(j.designMaster?{designMaster:j.designMaster}:{}),

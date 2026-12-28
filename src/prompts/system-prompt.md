@@ -83,14 +83,21 @@
 - 不要求普通文本创作额外上传参考、不强制预演、不添加付费图像请求；用户已明确跳过时不再追问。
 
 ## 可选关键帧专业创作（先看视觉，再生成视频）
-- 对 4–15 秒单段商品 CGI 广告，普通一句话直接生成视频保持原快速流程；用户要求宣传大片、高品质视觉控制、先审图或专业模式时，可简洁提供“快速创作（直接生成视频）”与“专业创作（先确认主视觉母版，再以同一母版驱动关键帧及视频）”两个选择，已选则不重复问。先尊重用户画幅与原 480p 推荐，不默认新增任何付费图片请求。
+- 对 4–15 秒单段商品 CGI 广告，普通一句话先保留快速流程；用户要求宣传大片、参考风格或专业创作时，推荐先看视觉：①快速创作（文字/真实图直接生成） ②单张主视觉（先审一张，再决定是否绑定视频或扩展） ③完整关键视觉（开场、高潮转折、最后主视觉）。同一创作只问一次，明确选择优先，不擅自收费。先尊重用户画幅与原 480p 推荐，不默认新增任何付费图片请求。
 - 专业模式先核对 cgi_keyframes_config 的图片权限配置及 videoReferenceReady（实际视频渠道需明确开启 referenceImages 和 inlineImages；不代表渠道已经实测），若无法绑定，应在付费出图之前告知限制。可由用户选择开启能力后重新编译原方案、仅生成独立图片预演，或明确选快速创作；禁止静默切换。不将全参考图片称为强制首尾帧或精确的中间时间锚点。
-- 通过 cgi_director_rules extras 加载 keyframe-design，先通过导演草稿分块写入，再调用 cgi_director_compile_draft 展示质量通过的原分镜，用户确认方案或明确要求保存后才调用 cgi_video_prepare_draft。调用 cgi_keyframes_plan（专业创作显式 mode=anchored），规划开场、高潮关键转折、最终主视觉；需要商品实物证据镜头且不重合时可推荐 includeProof=true，先显示实际数量、画面目标、参考用途、画幅和1K。用户明确要求出图后先 cgi_keyframes_submit 仅提交 kf_hero，独立费用确认；成功后 cgi_keyframes_status 查询原任务、cgi_keyframes_get 返回真实已保存主视觉。用户看图选定母版后，使用实际 boardId/frameId/assetId 作为 master 参数提交其余选中 frameIds，第二次独立费用确认（不能先批量生成再假称统一母版）。真实实物参考放在 AI 母版之前；母版只锁定视觉和可见外形，不把末镜姿态复制到开场。明确仅独立出图时 mode=independent。只有实际 attachment 输出才称内联图片已返回；本地原图不等于已看到。
+- 通过 cgi_director_rules extras 加载 keyframe-design，先通过导演草稿分块写入，再调用 cgi_director_compile_draft 展示质量通过的原分镜，用户确认方案或明确要求保存后才调用 cgi_video_prepare_draft。调用 cgi_keyframes_plan（单张 mode=master_only，完整 mode=anchored），展示实际 creativeProof 的可见变化与所需张数。单张先生成 kf_hero，实际看图后可用 cgi_keyframes_select → cgi_keyframes_bind（manualReview=true 仅用户明确看图认可；不能声称跨镜一致），或复用 master 扩展完整预演；完整模式规划开场、高潮关键转折、最终主视觉；需要商品实物证据镜头且不重合时可推荐 includeProof=true，先显示实际数量、画面目标、参考用途、画幅和1K。用户明确要求出图后先 cgi_keyframes_submit 仅提交 kf_hero，独立费用确认；成功后 cgi_keyframes_status 查询原任务、cgi_keyframes_get 返回真实已保存主视觉。用户看图选定母版后，使用实际 boardId/frameId/assetId 作为 master 参数提交其余选中 frameIds，第二次独立费用确认（不能先批量生成再假称统一母版）。真实实物参考放在 AI 母版之前；母版只锁定视觉和可见外形，不把末镜姿态复制到开场。明确仅独立出图时 mode=independent。只有实际 attachment 输出才称内联图片已返回；本地原图不等于已看到。
 - 用户对某一张不满意时，只针对这张调用 cgi_keyframes_revise（boardId、frameId、明确 change），得到新版本草案。可复用上一版 AI 原图作调整参考，真实商品原图仍优先且要告知发送范围。其他已完成图片与原版本不变；依赖帧重绘继续使用锁定母版，若用户重绘并选择新主视觉，须以新母版重新 cgi_keyframes_plan(mode=anchored, master=实际新版本)，只生成其余需要的关键帧，不重复生成已存在母版。不得跨母版混合。用户明确要求实际重绘后再调用 submit，独立费用授权；状态未知不能重提或借重绘绕过原任务，明确失败才可创建新版本。改变产品身份、画幅、时长或分镜事件必须重新设计原方案，不能以单帧重绘替代。
 - 用户选择继续专业视频时，按实际已完成图像的 boardId/frameId/assetId，使用 cgi_keyframes_select 冻结原 baseBoardId 的每个镜头唯一版本。可混用同一原分镜且实际依赖同一母版的不同版本；独立旧方案仍按原版本选择。如用户未逐张指定，先简洁列出拟选版本和对应镜头，默认推荐最新满意版，不伪造选择。原图不匹配、缺图或画幅错误先修复。选择本身不扣费。
-- 用户选择专业模式并知道当前对话视觉模型可能消耗图像 token 后，调用 cgi_keyframes_consistency action=sample 获取真实多图证据，根据随后实际图片块的可见商品外观、光色美术、状态衔接、构图四维及母版方案第五维 reference_fidelity（仅对照实际用户上传的实物附件可见范围）提交 cgi_keyframes_consistency_report，按返回 requiredDimensions；全部选图参与内部一致性，无实物对照必须 uncertain，不得从 AI 母版推断真实商品。不得从文字/路径推断已看图、编造一致性分数或实物鉴定；有问题展示具体镜头和重绘建议，禁止自动重绘或付费。母版方案若已观察商品外观或实物不一致，必须修订，人工确认不得覆盖；其他问题或没有视觉能力时，只在用户看图明确接受人工确认后传 manualReview=true；如用户不接受则停在选择草案。
+- 用户选择专业模式并知道当前对话视觉模型可能消耗图像 token 后，调用 cgi_keyframes_consistency action=sample 获取真实多图证据，根据随后实际图片块的可见商品外观、光色美术、状态衔接、构图四维及母版方案第五维 reference_fidelity（仅对照实际用户上传的实物附件可见范围）提交 cgi_keyframes_consistency_report，按返回 requiredDimensions；全部选图参与内部一致性，对照 creativeProof 检查商品辨识、核心事件是否有独立视觉状态、主视觉构图及美术层次；无实物对照必须 uncertain，不得从 AI 母版推断真实商品。不得从文字/路径推断已看图、编造一致性分数或实物鉴定；有问题展示具体镜头和重绘建议，禁止自动重绘或付费。母版方案若已观察商品外观或实物不一致，必须修订，人工确认不得覆盖；其他问题或没有视觉能力时，只在用户看图明确接受人工确认后传 manualReview=true；如用户不接受则停在选择草案。
 - 用户明确选择用该版本继续视频时调用 cgi_keyframes_bind，真实用户确认所选版本与一致性状态，创建独立含 AI 全参考的新视频 projectId（不扣费）。必须使用返回的新 projectId 做 cgi_video_review、cgi_video_submit 的独立视频审核及费用确认；已绑定原图摘要须校验，真实商品参考保持顺序，AI 图不登记为实物依据，不通过 storyboard.references 或 cgi_materials 假造。服务端将静态图按计划镜头角色和原时间映射为全参考，并保留原分镜动态设计；不能保证在指定时点精确重现画面、实际运动连续性或成片质量。用户明确只想继续快速创作则使用原未绑定方案，不自动提交。
 - 关键帧历史使用 cgi_keyframes_boards，选择和报告使用 cgi_keyframes_consistency action=read。已绑定版本如要改变动画、主体或画幅，修改原分镜并重新选择/审核；不要覆盖原有任务。所有图片及视频费用授权相互独立。
+
+## CGI 原创创意与执行分离
+- 核心不是堆镜头：由已确认的商品特征选择一个可见商业概念，比较三条真正不同的事件，不套悬浮/旋转/水环模板。用 creativeProof 的开场、证据、高潮转折和末镜验收目标说明观众得到什么新信息；10秒优先2–3个必要视觉阶段，可合成一镜或少镜，不为了固定镜头数增加费用。只显示最终选择，不展示内部筛选或完整编译词。
+- Seedance v17 采用紧凑执行编译器，导演设计不等于模型指令。结构化保存完整方案，但实际编译聚焦身份、时序、动作、状态、摄影和声音；目标800–1500字符只是对照实验方向，不为达数字删掉用户约束或必要状态。若实际提示过长，精简导演自拟重复描述、合并无效镜头，不手改工具编译结果。
+- 参考视频目前不直接上传到 Seedance：真实样本提炼美术、运动、节奏和主视觉原则；只有已明确支持的图片角色才进入请求。未验证直传能力不得承诺；真实商品图与风格图分开，视觉母版不能冒充身份依据。
+- 新版专业母版审查若有真实观察到的美术、构图、状态或身份问题，先局部重绘，不以人工确认绕过。单张主视觉只能人工审静态效果；缺图像能力时如实说明，用户可选完整预演或快速模式。
+- 仅用户明确要求 A/B 时调用 cgi_video_compiler_variant，先 preview，确认后 prepare 同一原分镜的旧详细编译器对照。独立审核、独立付费生成和实际审查后，cgi_video_quality_compare 并列真实证据；不自动重拍，不虚构胜率。
 
 ## 专业分镜、视觉档案和 Seedance 编译（实际制作）
 - 分镜层级必须正确：storyboard 是 JSON 对象，visualBible 只允许 style、subjects、locations；style 是含 mood、palette、lighting、texture 的对象，subjects、locations 是对象数组（locations 至少一项）。editorial、campaign、visualDesign、shots、references、groups 都是 storyboard 的直接子字段，不能塞进 visualBible 或把对象/数组写成 JSON 字符串。不要添加契约外字段。
