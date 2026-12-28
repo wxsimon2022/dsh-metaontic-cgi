@@ -43,5 +43,10 @@ export function createDirectorIntent(){
     if(!active||active.blocked)throw Error('请先调用 cgi_director_brief 并解决规格阻塞项，再建立当前草稿');
     return structuredClone(active.request);
   }
-  return {capture,assertSource,assertProject,draftRequest,clear:()=>entries.clear()};
+  async function assetRequest(exec){
+    const active=entries.get(sessionOwner(exec)),turn=await currentTurn(exec);
+    if(!active||active.blocked||turn===null||active.turn!==turn)throw Error('请先完成当前对话的商品简报及画幅确认，再选择历史商品资料');
+    return structuredClone(active.request);
+  }
+  return {capture,assertSource,assertProject,draftRequest,assetRequest,clear:()=>entries.clear()};
 }

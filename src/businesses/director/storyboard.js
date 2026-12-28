@@ -1,3 +1,4 @@
+import {prioritizedCgiLines,compiledPromptDiagnostics} from './cgi-quality-engine.js';
 import {normalizeCreativeSelection,selectedCreative,CGI_ROUTES} from './cgi-creative-lab.js';
 import {normalizeMotionDesign,motionEventLines} from './motion-design.js';
 import {VISUAL_APPROACHES,VISUAL_EFFECTS,VISUAL_LABELS} from './visual-direction.js';
@@ -12,7 +13,7 @@ import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,normalizeReferenceLocator,publicReferenceLocator} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v13';
+export const COMPILER_VERSION='seedance-storyboard-v14';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
 const object=(v,keys,label)=>{
@@ -321,11 +322,13 @@ function compileSegment(group,storyboard,brief,treatment){
   const usedLocations=[...new Set(shots.map(s=>s.locationId))].map(k=>byLocation.get(k));
   const style=storyboard.visualBible.style;
   const length=shots.at(-1).endMs-base;
+  const modernCgi=storyboard.visualDesign?.approach==='cgi_tvc'&&storyboard.visualDesign?.creativeSelection&&storyboard.visualDesign?.motionDesign;
   const modelGuidance=brief.modelFamily==='seedance-2.5'&&length>15000?'较长单段内保持事件因果、角色和镜头时序一致。':'明确每次镜头切换，动作集中且连贯。';
   const lines=['按以下镜头时序拍摄本段，统一画面质感。每个镜头只执行指定主运镜和可见动作。'+modelGuidance,
     '用户指定创作主体：'+brief.request.subject+'；本段准确 '+length/1000+' 秒，全片目标 '+brief.decision.durationSeconds+' 秒；按下面时间边界执行，不延长停留、不替换商品。',
     '全片核心表达（仅作为本段主题，不新增镜头或主体）：'+treatment.coreMessage+'。',
     '视觉风格：'+[style.mood,style.palette,style.lighting,style.texture].join('；')+'。'];
+  const globalFrontEnd=lines.length-(modernCgi?1:0);
   if(storyboard.visualDesign){
     const d=storyboard.visualDesign;
     lines.push('商业视觉表现：'+VISUAL_LABELS[d.approach]+'（AI创意模拟，不伪造实拍）；商业美术：'+d.artDirection+'。商品真实形状、纹理、包装、材质优先于视觉效果。');
@@ -346,7 +349,14 @@ function compileSegment(group,storyboard,brief,treatment){
         if(localLabels(coverage.interior))lines.push('商品切面/内部优先锁定：'+localLabels(coverage.interior)+'；仅用于确实安排的内部展示。');
         if(!coverage.exterior.length)lines.push('整品外观仅基于已声明文字依据或创意示意；不要自造具体实物细节。');
       }
-      lines.push('执行美术（商品优先）：材质光学响应：'+a.surface+'；定向布光：'+a.lighting+'；空间及背景：'+a.space+'；道具规则：'+a.props+'。');
+      const lock=modernCgi?d.creativeSelection.artLock:null;
+      const artParts=[
+        ...(lock?.materialContrast===a.surface?[]:['材质光学响应：'+a.surface]),
+        ...(lock?.lightHierarchy===a.lighting?[]:['定向布光：'+a.lighting]),
+        ...(lock?.depthPlan===a.space?[]:['空间及背景：'+a.space]),
+        '道具规则：'+a.props
+      ];
+      lines.push('执行美术（商品优先）：'+artParts.join('；')+'。');
     }
     if(group.shotIds.includes(d.climaxShotId)&&group.shotIds.includes(d.heroShotId))lines.push('本段视觉高潮与收束：'+d.escalation+'。仅执行本段指定画面。');
     lines.push(d.typography==='post_production'?'保留干净的后期文字安全区；本次视频不生成精确文字或额外商标，不执行后期排版。':'不新增装饰文字、伪造商标或水印。');
@@ -357,6 +367,7 @@ function compileSegment(group,storyboard,brief,treatment){
     const shift=storyboard.campaign.shift;
     if(group.shotIds.includes(shift.fromShotId)&&group.shotIds.includes(shift.toShotId))lines.push('本段视觉递进：'+shift.visualChange+'。');
   }
+  const identityStart=lines.length;
   // Only actual references in the current request receive local ordinals.
   for(const [i,k] of group.referenceIds.entries()){
     const ref=byRef.get(k),label='@图片'+(i+1);
@@ -376,7 +387,8 @@ function compileSegment(group,storyboard,brief,treatment){
   for(const s of usedSubjects){
     const k=s.knowledge;
     if(k){
-      if(k.facts.length)lines.push('商品「'+s.name+'」已声明认知信息（仅用实际可见特征）：'+k.facts.map(f=>f.statement).join('；')+'。');
+      const facts=k.facts.filter(f=>!modernCgi||f.basis!=='user'||!brief.request.facts.includes(f.statement)||f.statement!==s.appearance);
+      if(facts.length)lines.push('商品「'+s.name+'」已声明认知信息（仅用实际可见特征）：'+facts.map(f=>f.statement).join('；')+'。');
       if(k.unknowns.length)lines.push('尚未确认：'+k.unknowns.join('；')+'。不得猜测或作为真实商品事实展示。');
     }
     const f=s.productFidelity;if(!f)continue;
@@ -387,6 +399,7 @@ function compileSegment(group,storyboard,brief,treatment){
   if(brief.request.origin)lines.push('用户明确的商品来源地：'+brief.request.origin+'。不据此推断品种、生产方式、地标或未确认特征。');
   if(brief.request.constraints.length)lines.push('用户硬约束：'+brief.request.constraints.join('；')+'。');
   if(brief.request.facts.length)lines.push('用户已提供事实：'+brief.request.facts.join('；')+'；不擅自增补未确认事实。');
+  const shotStart=lines.length;
   for(const [i,s] of shots.entries()){
     const c=s.camera,transition=i===0?'本段开场（独立生成）':TRANSITIONS[s.transitionIn]+(s.transitionDetail?'：'+s.transitionDetail:'');
     const names=s.subjectIds.map(k=>bySubject.get(k).name);
@@ -429,7 +442,7 @@ function compileSegment(group,storyboard,brief,treatment){
   if(brief.decision.generateAudio)lines.push('声音整体设计：'+treatment.soundDesign+'。保持声画关系，不新增未指定台词。');
   // Actual ratio, resolution, audio and duration live in request parameters,
   // not as claims in prompt text. All timestamps above are segment-relative.
-  const prompt=lines.join('\n');
+  const prompt=(modernCgi?prioritizedCgiLines(lines.slice(0,globalFrontEnd),lines.slice(globalFrontEnd,identityStart),lines.slice(identityStart,shotStart),lines.slice(shotStart)):lines).join('\n');
   if(prompt.length>16000)throw Error('编译后提示词过长，请精简重复描述或合理分段：'+group.id);
   return {id:group.id,startMs:base,endMs:shots.at(-1).endMs,prompt,referenceIds:group.referenceIds};
 }
@@ -464,6 +477,7 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   const referenceProfile=transfer?referenceLookup(transfer.profileId):null;
   if(referenceProfile?.profileId===transfer?.profileId&&referenceProfile)spec.referenceProfile=referenceProfile;
   spec.quality=assessDirectorQuality(story,brief,researchEvidence,spec.referenceProfile);
+  if(spec.quality.cgiDirector2)spec.quality.cgiDirector2.promptDiagnostics=compiledPromptDiagnostics(plan.segments);
   const warnings=[...brief.warnings];
   if(story.groups.length>1&&!warnings.some(x=>x.includes('独立片段')))warnings.push('当前方案明确选择 '+story.groups.length+' 个独立生成段，尚不支持自动合成或连续续拍。');
   if(story.references.length===0)warnings.push('未绑定真实图片，视觉一致性依靠文本档案，不承诺角色或商品外观完全一致。');

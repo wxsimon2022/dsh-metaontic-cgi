@@ -1,3 +1,4 @@
+import {buildEvidenceRevisionPlan,compareCgiReports,validateCgiComparison} from '../director/cgi-review-loop.js';
 import {digest} from '../../providers/seedance/config.js';
 import {productionDigest} from './spec.js';
 import {readMp4Metadata} from './technical-review.js';
@@ -61,8 +62,10 @@ export function createVisualReviewService({store,host,materials=null,extract=ext
       let videoHash;
       try{videoHash=await fingerprint(file,j.bytes,exec?.signal);}catch{return unavailable('无法核实成片文件完整性或审查已取消');}
       const existing=j.visualEvidence;
-      if(j.visualReview&&existing&&existing.evidenceId===j.visualReview.evidenceId&&receiptHash(existing)===existing.evidenceId&&existing.videoHash===videoHash)
-        return {...j.visualReview,status:'review_available',reviewStatus:j.visualReview.status};
+      if(j.visualReview&&existing&&existing.evidenceId===j.visualReview.evidenceId&&receiptHash(existing)===existing.evidenceId&&existing.videoHash===videoHash&&existing.projectId===p.id&&existing.segmentId===segment.id&&existing.projectDigest===p.digest){
+        const revisionPlan=buildEvidenceRevisionPlan(p,segment,j.visualReview);
+        return {...j.visualReview,...(revisionPlan?{revisionPlan}:{}),videoHash,status:'review_available',reviewStatus:j.visualReview.status};
+      }
       if(input.action==='read')return {status:'not_reviewed',reason:'当前视频没有可验证的已记录视觉审查'};
       if(!host)return unavailable('当前 DSH 没有视觉审查适配能力');
       const route=await host.capabilities(exec);
@@ -148,12 +151,20 @@ export function createVisualReviewService({store,host,materials=null,extract=ext
       // before this subsequent tool call (not a fabricated or parallel report).
       if(!await host.delivered(receipt,exec))throw Error('未找到宿主实际投递的图片结果，不能保存视觉观察');
       const interpretation=interpretVisualChecks(receipt,input.checks,{productIdea:Boolean(p.spec.storyboard?.visualDesign?.productIdea)});
-      j.visualReview={version:SAMPLER_VERSION,evidenceId:receipt.evidenceId,projectId:p.id,segmentId:segment.id,
+      const revisionPlan=buildEvidenceRevisionPlan(p,segment,interpretation);
+      j.visualReview={...(revisionPlan?{revisionPlan}:{}),version:SAMPLER_VERSION,evidenceId:receipt.evidenceId,projectId:p.id,segmentId:segment.id,
         source:'current_agent_sampled_frames',model:receipt.model,frameCount:receipt.frames.length,actualDurationMs:receipt.actualDurationMs,
         referenceNotice:receipt.referenceNotice,unobservedShotIds:localShots(p,segment).filter(s=>!receipt.frames.some(f=>f.plannedShotId===s.id)).map(s=>s.id),
         ...interpretation,checkedAt:now()};
       await save(p);return j.visualReview;
     });
   }
-  return {inspect,report};
+  async function compare(input,owner,exec){
+    if(!input||Object.keys(input).some(k=>!['projectA','projectB'].includes(k))||typeof input.projectA!=='string'||typeof input.projectB!=='string')throw Error('请传入两个实际 CGI 项目 ID');
+    const a=await store.read(input.projectA,owner),b=await store.read(input.projectB,owner),{sa,sb}=validateCgiComparison(a,b);
+    const ra=await inspect({projectId:a.id,segmentId:sa.id,action:'read'},owner,exec);
+    const rb=await inspect({projectId:b.id,segmentId:sb.id,action:'read'},owner,exec);
+    return compareCgiReports(a,b,ra,rb);
+  }
+  return {inspect,report,compare};
 }
