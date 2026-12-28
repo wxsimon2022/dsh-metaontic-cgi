@@ -58,8 +58,6 @@ jobs:
   publish:
     if: github.repository == 'wxsimon2022/dsh-metaontic-cgi' && github.ref_type == 'tag' && github.event.created == true && github.event.deleted == false
     needs: verify
-    outputs:
-      auth_mode: ${{ steps.auth.outputs.mode }}
     permissions:
       contents: read
       id-token: write # OIDC for npm upload; verify has no token permission
@@ -80,30 +78,20 @@ jobs:
           package-manager-cache: false
       - name: Verify npm CLI supports trusted publishing
         run: node scripts/npm-release.mjs runtime "$(npm --version)"
-      - name: Select explicit publishing authentication
-        id: auth
-        env:
-          AUTH_REQUEST: ${{ vars.NPM_PUBLISH_AUTH }}
-        run: |
-          mode=$(node scripts/npm-release.mjs auth "$AUTH_REQUEST")
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
       - name: Download tested package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: npm-release
           path: ${{ runner.temp }}/npm-release/
       - name: Verify artifact integrity and registry version again
-        env:
-          PUBLISH_AUTH: ${{ steps.auth.outputs.mode }}
         run: |
           cd "$RUNNER_TEMP/npm-release"
           sha256sum --check SHA256SUMS
           cd "$GITHUB_WORKSPACE"
           node scripts/npm-release.mjs pack "$GITHUB_REF_NAME" "$RUNNER_TEMP/npm-release/pack.json"
-          node scripts/npm-release.mjs registry-auth "$GITHUB_REF_NAME" "$PUBLISH_AUTH"
+          node scripts/npm-release.mjs registry "$GITHUB_REF_NAME"
       - name: Publish using npm Trusted Publishing
-        if: steps.auth.outputs.mode == 'oidc'
-        # No npm secret is provided or used for the normal path.
+        # OIDC only: never inject a long-lived npm credential.
         env:
           NODE_AUTH_TOKEN: ''
         run: |
@@ -112,18 +100,6 @@ jobs:
             exit 1
           fi
           npm publish "$RUNNER_TEMP/npm-release/dsh-metaontic-cgi-${GITHUB_REF_NAME#v}.tgz" --ignore-scripts --access public --tag latest --registry https://registry.npmjs.org/
-      - name: Bootstrap a never-published package using npm token
-        if: steps.auth.outputs.mode == 'bootstrap'
-        # Only this step receives the package-scoped token. No build or
-        # lifecycle scripts run in this credential-bearing step.
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::error::First publication only: configure NPM_TOKEN for explicit bootstrap mode."
-            exit 1
-          fi
-          env -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL npm publish "$RUNNER_TEMP/npm-release/dsh-metaontic-cgi-${GITHUB_REF_NAME#v}.tgz" --ignore-scripts --access public --tag latest --registry https://registry.npmjs.org/
   # An accepted npm upload is not yet a publicly installable release. Isolate
   # review / dist-tag finalization so rerunning it never invokes npm publish.
   finalize:
@@ -164,20 +140,15 @@ jobs:
           plan=$(node scripts/npm-release.mjs plan-latest "$GITHUB_REF_NAME" "$RUNNER_TEMP/npm-release/pack.json")
           case "$plan" in current|promote) ;; *) exit 1 ;; esac
           echo "plan=$plan" >> "$GITHUB_OUTPUT"
-      - name: Require OIDC for latest promotion
-        if: steps.latest.outputs.plan == 'promote' && needs.publish.outputs.auth_mode != 'oidc'
-        run: |
-          echo '::error::The package was uploaded using bootstrap. Verify public npm and set latest manually using normal 2FA; never retry npm publish.'
-          exit 1
       - name: Install pinned npm CLI with OIDC dist-tag support
-        if: steps.latest.outputs.plan == 'promote' && needs.publish.outputs.auth_mode == 'oidc'
+        if: steps.latest.outputs.plan == 'promote'
         env:
           NODE_AUTH_TOKEN: ''
         run: |
           npm install --global npm@11.21.3 --ignore-scripts --no-audit --no-fund
           node scripts/npm-release.mjs runtime-dist-tag "$(npm --version)"
       - name: Promote latest using npm Trusted Publishing
-        if: steps.latest.outputs.plan == 'promote' && needs.publish.outputs.auth_mode == 'oidc'
+        if: steps.latest.outputs.plan == 'promote'
         env:
           NODE_AUTH_TOKEN: ''
         run: |

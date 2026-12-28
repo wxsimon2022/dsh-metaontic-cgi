@@ -1,5 +1,7 @@
 # DSH 插件打包及 npm 发布规范
 
+**此文档是本仓库唯一有效的正式发版规范。** 仅允许 Git 正式版本标签触发 GitHub Actions 的 npm Trusted Publishing（OIDC）；旧的 Token、手工发布及其他备用方式全部废止。历史记录仅供审计，不是操作依据。配置教程仅维护可信发布绑定，不另设发版流程。
+
 ## 1. 固定标识
 | 用途 | 固定值 |
 | --- | --- |
@@ -45,20 +47,20 @@ npm version "$(npm run --silent release:next)" --no-git-tag-version --ignore-scr
 npm run release:check
 ```
 
-提交版本变更和发布说明，合入 master，再推送与版本完全一致的新标签。CI 允许跨过未实际发布的内部开发版本，但不会发布比 npm 现有最高正式版本更低的版本，不会覆盖已存在版本。未明确批准发版时不得执行上述版本变更或创建标签。开发测试使用固定版本或同次构建 tgz，不使用 @latest。
+提交版本变更和 [CHANGELOG.md](CHANGELOG.md) 发布说明，合入 master，再推送与版本完全一致的新标签。CI 允许跨过未实际发布的内部开发版本，但不会发布比 npm 现有最高正式版本更低的版本，不会覆盖已存在版本。未明确批准发版时不得执行上述版本变更或创建标签。开发测试使用固定版本或同次构建 tgz，不使用 @latest。
 
 ## 5. Git 标签触发 npm 自动发布
 
-### 一次性设置（仓库所有者）
-长期发布默认使用 **npm Trusted Publishing（GitHub OIDC）**，不需要 npm Access Token。详细字段、首次发包和首次绑定验证见 [可信发布配置教程](NPM-TRUSTED-PUBLISH.md)。
+### 发布前置条件
 
-1. 确认包 `dsh-metaontic-cgi` 的发布权限、公开范围、对外许可和需要的真实宿主验收。保持现有固定标识。
-2. 对已存在的 npm 包，进入它的 Settings → Trusted publishing，选择 GitHub Actions，配置 owner `wxsimon2022`、repository `dsh-metaontic-cgi`、workflow filename `npm-publish.yml`、environment `npm-publish`，同时允许直接 `npm publish` 和 `npm dist-tag`（后者只用于核验后推进 `latest`，不得移除标签或改旧版本）。当前 npm 新配置要求首次成功发布在 2 天内完成，因此在准备好第一次真实发布时再绑定。
-3. GitHub 上将 `npm-publish` 环境限制为授权发布标签，保护 master 与 `v*`。OIDC 模式无需任何 npm Secret；如果有旧变量 `NPM_PUBLISH_AUTH=bootstrap`，删除或改成 `oidc`。成功验证 OIDC 后，可从 npm 选择禁止传统 Token 发布，并删除 GitHub Secret/revoke npm automation token。
-4. 若 npm 尚没有这个公开包，先进行一次用户授权的首次发布（本地 2FA，或显式仓库变量 `NPM_PUBLISH_AUTH=bootstrap` 加 GitHub Secret `NPM_TOKEN`）。bootstrap 只允许 registry 查无包时使用，一旦包已存在即拒绝；没有自动降级。首次发布后立即切回默认 OIDC 并按第2步配置。在 Token 模式时若旧 Token 不具备权限，须按 npm 正常账户/包权限处理，不能绕过安全规则。
+本包已通过 npm Trusted Publishing 完成正式发布（v0.0.6 的 verify、publish、finalize 均成功，且核实 npm `latest` 为 0.0.6）。保持同一 npm 包、GitHub 仓库、工作流与 environment 绑定：详细字段见 [可信发布配置教程](NPM-TRUSTED-PUBLISH.md)。
+
+- 唯一认证方式为 GitHub OIDC；不配置或读取长期 npm 发布凭据。禁止从本地、普通 CI、非正式标签直接发布，也禁止绕过项目发布门禁。
+- npm 包必须已存在；registry 查询失败、可信发布配置失效或 OIDC 不可用时停止发布，修复原绑定后再继续。
+- GitHub 的 `npm-publish` 环境仅允许授权的正式发布标签；保护 master 及版本标签。npm 侧须允许 `npm publish` 与 `npm dist-tag`。不引入其他发布工作流。
 
 ### 正式发版
-仅在版本变更已合入 master、测试/安装和版本归属确认后，由授权用户创建并推送**一个**新标签。标签名必须匹配该提交的实际版本；以下命令仅在明确要真实发布时执行：
+仅在版本变更已合入 master、测试/安装和版本归属确认后，由授权用户创建并推送**一个**新标签。标签名必须匹配最新 master 该提交的实际版本；以下命令仅在明确要真实发布时执行：
 
 ```bash
 git switch master
@@ -78,20 +80,22 @@ git push origin "v$VERSION"
 
 | 阶段 | 实际动作 | 完成含义 |
 | --- | --- | --- |
-| verify | 检查 master 祖先、包名与版本锁、registry、npm ci、构建、测试、dry-run、实际 tgz 白名单与 SHA256 | 产物验收通过，尚未发布 |
-| publish | 下载同一产物、检查 SHA256、再次查 registry；Node 24，Node >=22.14.0/npm >=11.5.1，默认 OIDC `npm publish <tgz> --ignore-scripts --access public --tag latest` | npm 已接收上传；新版本可能仍在自动审核，不能直接宣布上架 |
+| verify | Node 22，检查 master 祖先、包名与版本锁、registry、npm ci、构建、测试、dry-run、实际 tgz 白名单与 SHA256 | 产物验收通过，尚未发布 |
+| publish | 下载同一产物、检查 SHA256、再次查 registry；Node 24（可信发布最低 Node 22.14.0、npm 11.5.1），仅 OIDC `npm publish <tgz> --ignore-scripts --access public --tag latest` | npm 已接收上传；新版本可能仍在自动审核，不能直接宣布上架 |
 | finalize | 独立下载同一产物；等待版本公开、核对 SHA512；检查包元数据及 `latest`；若指向旧版/缺失且新版本为最高正式版本，使用 OIDC `npm dist-tag add dsh-metaontic-cgi@<version> latest`；最后重新验证 `latest` 和 SHA512 | 公开版本可安装，且默认安装指向该版本 |
 
-仅 publish 与 finalize 具备 `id-token: write`，共用固定的 `npm-publish` 环境；正常路径不注入 npm Token，显式 bootstrap 首发步骤才注入 Secret。收尾的 dist-tag 写入使用固定 npm 11.21.3（OIDC dist-tag 支持 npm 11.21.0+ 或 12.2.0+），只允许 `latest`、本次已验证的包及版本；写入前重新读 registry，任何更高正式版本、异常标签或完整性不符均禁止推进。若 latest 已正确，跳过写入；bootstrap 首次发包上传已成功但 latest 不正确时，需维护者用交互 2FA 手动确认，禁止自动 Token 降级。
+仅 publish 与 finalize 具备 `id-token: write`，共用固定的 `npm-publish` 环境，不注入 npm Token；publish 和需要写入 latest 的步骤必须具备 GitHub OIDC 身份。收尾的 dist-tag 写入使用固定 npm 11.21.3（OIDC dist-tag 支持 npm 11.21.0+ 或 12.2.0+），只允许 `latest`、本次已验证的包及版本；写入前重新读 registry，任何更高正式版本、异常标签或完整性不符均禁止推进。若 latest 已正确，跳过写入。
+
+本地 `npm publish` 的生命周期脚本会主动报错，阻止误从源码目录发布；CI 仅发布已经过 verify 验收的同一 tgz，不执行其生命周期脚本。不得使用参数或其他客户端绕过该约定；该脚本不是 npm 账号级访问控制。
 
 发布后公开查询每 15 秒重试，版本/包元数据各最多等待 10 分钟，latest 更新后最多等待 3 分钟。404、408、429、5xx 或临时网络故障予以等待，权限异常、元数据异常、SHA512 不一致则立即阻断。若超时，finalize 明确提示仍待核实；publish 已成功的状态不会被改写。Actions Summary 仅在公开版本完整性和 latest 都核验后标记完整发布。
 
 ### 异常恢复与操作边界
 
-- 版本已存在、标签无效、测试失败、包清单异常、OIDC 未配置/绑定过期、bootstrap Secret 缺失/过期或 registry 预检失败均停止，不发布或覆盖。
+- 版本已存在、标签无效、测试失败、包清单异常、OIDC 未配置/绑定过期或 registry 预检失败均停止，不发布或覆盖。
 - 上传阶段失败：查日志和 npm Versions（包含审核中），只有确认未被接收且修复问题后，才能重试已授权标签的失败发布任务。
 - 上传成功但 finalize 失败：**仅重跑失败的 finalize job**，不重跑 publish、不重新推标签。审核未通过/尚在 Validating 时等待；若 SHA512 不一致或 npm 显示更高版本，先人工核对，不自动推进。
-- 历史工作流将上传与验证放在同一 job 的 (如 v0.0.5)，不能安全重跑已成功上传的 publish。若版本已公开、完整性核实且确认它是最高正式版本，但 latest 仍在旧版，可由包维护者在本地 npm 登录后执行 `npm dist-tag add dsh-metaontic-cgi@0.0.5 latest`（历史示例，实际值以已授权版本为准，遵循 2FA），再查询 `npm view dsh-metaontic-cgi dist-tags --json`。不重发包，不覆盖版本；若更高版本已发布则禁止回退。
-- 只在 `latest` 和公开版本都确认后报告完整发版成功；若 npm 已接收上传但尚在审核或标签同步，报告该状态。禁止强推历史标签。未经授权不生成 GitHub Release、不部署、不执行真实付费请求。普通开发、PR、打包不触发发布。
+- 历史标签与旧工作流的发布记录仅供核对，禁止重跑其上传步骤或执行旧的修复命令。遗留异常若无法通过当前独立 finalize 解决，停止并提交维护者核查，不切换认证方式，不重发已接受版本。
+- 只在 `latest` 和公开版本都确认后报告完整发版成功；若 npm 已接收上传但尚在审核或标签同步，报告该状态。禁止强推历史标签。若平台需同时创建 GitHub Release 才能创建标签，必须获得额外明确授权；未经授权不生成 GitHub Release、不部署、不执行真实付费请求。普通开发、PR、打包不触发发布。
 
-具体凭据说明参考 [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) 与 [npm access tokens](https://docs.npmjs.com/creating-and-viewing-access-tokens/) 和 [GitHub Actions npm publishing](https://docs.github.com/en/actions/tutorials/publish-packages/publish-nodejs-packages)。
+具体凭据说明参考 [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) 与 [GitHub Actions npm publishing](https://docs.github.com/en/actions/tutorials/publish-packages/publish-nodejs-packages)。

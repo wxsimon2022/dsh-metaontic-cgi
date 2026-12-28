@@ -35,6 +35,7 @@ function compare(a,b){
 export function validateRegistryMetadata(release,metadata){
   if(!metadata||metadata.name!==PACKAGE||!metadata.versions||typeof metadata.versions!=='object'||Array.isArray(metadata.versions))throw Error('npm registry 元数据异常，停止发布');
   const versions=Object.keys(metadata.versions);
+  if(!versions.length)throw Error('npm registry 未返回已发布版本，停止发布；请核对既有包及 Trusted Publisher 配置');
   if(versions.includes(release.version))throw Error('该 npm 版本已存在；禁止重复发布，请核对 registry');
   const stableVersions=versions.filter(v=>stable.test(v));
   if(stableVersions.some(v=>compare(v,release.version)>0))throw Error('npm 已有更高正式版本；禁止向后发布');
@@ -44,16 +45,9 @@ export function validateRegistryMetadata(release,metadata){
 }
 export async function checkRegistry(release,{fetchImpl=fetch}={}){
   const response=await fetchImpl(REGISTRY+'/'+PACKAGE,{headers:{accept:'application/vnd.npm.install-v1+json'},redirect:'error',signal:AbortSignal.timeout(20000)});
-  if(response.status===404)return {firstPublishCandidate:true};
+  if(response.status===404)throw Error('npm registry 找不到既有包（HTTP 404），停止发布；请核对包与 Trusted Publisher 配置');
   if(!response.ok)throw Error('npm registry 查询失败（HTTP '+response.status+'），停止发布');
   return validateRegistryMetadata(release,await response.json());
-}
-// Long-term auth defaults to OIDC. Bootstrap is explicit and permitted only
-// when the public registry has no package yet. No credential fallback.
-export function publishAuthMode(value=''){
-  if(value===''||value==='oidc')return 'oidc';
-  if(value==='bootstrap')return 'bootstrap';
-  throw Error('NPM_PUBLISH_AUTH 只允许 oidc（默认）或 bootstrap（仅首次发包）');
 }
 export function validatePublishRuntime(nodeVersion,npmVersion){
   const clean=String(nodeVersion).replace(/^v/,'');
@@ -65,15 +59,6 @@ export function validateDistTagRuntime(nodeVersion,npmVersion){
   const [major]=parts(npmVersion,false);
   if((major===11n&&compare(npmVersion,'11.21.0')<0)||(major===12n&&compare(npmVersion,'12.2.0')<0))throw Error('OIDC dist-tag 要求 npm 11.21.0+ 或 12.2.0+（不支持 12.0 / 12.1）');
   return true;
-}
-export function validateAuthRegistry(mode,registryResult){
-  mode=publishAuthMode(mode);
-  const first=registryResult?.firstPublishCandidate===true;
-  const existing=Number.isSafeInteger(registryResult?.publishedVersions)&&registryResult.publishedVersions>=1;
-  if(!first&&!existing)throw Error('无法确认 npm 包是否已存在，停止发布');
-  if(mode==='bootstrap'&&!first)throw Error('该 npm 包已存在，bootstrap 禁止；请配置 Trusted Publisher 后使用默认 OIDC');
-  if(mode==='oidc'&&first)throw Error('npm 尚无公开包，不能配置 Trusted Publisher；先进行一次明确授权的首次发布，再配置 OIDC');
-  return mode;
 }
 const requiredPaths=['package.json','dist/index.js','dist/client.js','dist/settings/schema.js','dist/prompts/system-prompt.md','dist/presets/cgi-director.js','cordis.patch.yml','icon.svg','presets/icons/cgi-director.svg','locale/zh.json','README.md','plugin-detail.md','docs/RELEASE.md','THIRD_PARTY_NOTICES.md'];
 const allowedRoot=/^(?:package\.json|README\.md|THIRD_PARTY_NOTICES\.md|plugin-detail\.md|icon\.svg|cordis\.patch\.yml|dist\/[^\r\n]+|docs\/[^\r\n]+|locale\/[^\r\n]+|presets\/icons\/[^\r\n]+)$/;
@@ -157,15 +142,15 @@ async function requireRegistry(probe,description,waitMs=600000){
 }
 async function readJson(path){return JSON.parse(await readFile(path,'utf8'));}
 async function main([command,tag,manifest]){
-  if(command==='auth'){console.log(publishAuthMode(tag));return;}
+  if(command==='reject-local-publish')throw Error('禁止直接 npm publish；正式发布必须由已授权的 Git 版本标签触发 GitHub Actions OIDC，参见 docs/RELEASE.md');
   if(command==='runtime'){validatePublishRuntime(process.version,tag);console.log('Node/npm 可信发布版本检查通过');return;}
   if(command==='runtime-dist-tag'){validateDistTagRuntime(process.version,tag);console.log('Node/npm OIDC dist-tag 版本检查通过');return;}
+  if(!['next','validate','registry','pack','verify','plan-latest','plan-latest-now','verify-latest'].includes(command))throw Error('未知命令，支持 next / validate / registry / runtime / runtime-dist-tag / pack / verify / plan-latest / plan-latest-now / verify-latest');
   const pkg=await readJson(new URL('../package.json',import.meta.url));
   if(command==='next'){console.log(nextVersion(pkg.version));return;}
   const lock=await readJson(new URL('../package-lock.json',import.meta.url)),release=validateRelease(tag,pkg,lock);
   if(command==='validate')console.log('标签与包版本匹配：'+tag);
   else if(command==='registry'){await checkRegistry(release);console.log('npm 版本检查通过：'+release.version);}
-  else if(command==='registry-auth'){const mode=publishAuthMode(manifest);validateAuthRegistry(mode,await checkRegistry(release));console.log('发布认证模式与 registry 状态匹配：'+mode);}
   else if(command==='pack'){const checked=validatePack(release,await readJson(manifest));console.log('打包文件检查通过：'+checked.files+' files');}
   else if(['verify','plan-latest','plan-latest-now','verify-latest'].includes(command)){
     const checked=validatePack(release,await readJson(manifest));
@@ -183,6 +168,6 @@ async function main([command,tag,manifest]){
       await requireRegistry(async timeoutMs=>(await readLatestPlan(release,checked.integrity,{timeoutMs}))==='current','npm latest 指向新版本',180000);
       console.log('npm latest 已指向并核实：'+release.version);
     }
-  }else throw Error('未知命令，支持 next / validate / registry / registry-auth / auth / runtime / runtime-dist-tag / pack / verify / plan-latest / plan-latest-now / verify-latest');
+  }
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))main(process.argv.slice(2)).catch(e=>{console.error(e.message);process.exitCode=1;});

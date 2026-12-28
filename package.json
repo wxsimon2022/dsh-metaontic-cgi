@@ -49,7 +49,7 @@
     "prepack": "npm run check",
     "release:check": "npm run check && npm pack --dry-run --ignore-scripts",
     "release:next": "node scripts/npm-release.mjs next",
-    "prepublishOnly": "npm run check"
+    "prepublishOnly": "node scripts/npm-release.mjs reject-local-publish"
   },
   "devDependencies": {
     "@deepseek-ai/schemastery": "3.18.5",

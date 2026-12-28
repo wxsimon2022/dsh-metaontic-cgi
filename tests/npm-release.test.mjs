@@ -1,7 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {nextVersion,validateRelease,validateRegistryMetadata,checkRegistry,validatePack,verifyPublished,publishAuthMode,validatePublishRuntime,validateAuthRegistry,validateDistTagRuntime,planLatest,readLatestPlan,waitForRegistry} from '../scripts/npm-release.mjs';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {nextVersion,validateRelease,validateRegistryMetadata,checkRegistry,validatePack,verifyPublished,validatePublishRuntime,validateDistTagRuntime,planLatest,readLatestPlan,waitForRegistry} from '../scripts/npm-release.mjs';
 const pkg=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
 const lock=JSON.parse(await readFile(new URL('../package-lock.json',import.meta.url),'utf8'));
 const release=validateRelease('v'+pkg.version,pkg,lock);
@@ -19,12 +21,13 @@ test('标签、包和锁文件完全一致，固定发布身份和公开范围',
  assert.throws(()=>validateRelease('v'+pkg.version,{...pkg,repository:{url:'https://example.com'}},lock));
  const bad=structuredClone(lock);bad.packages[''].version='0.0.0';assert.throws(()=>validateRelease('v'+pkg.version,pkg,bad));
 });
-test('registry 查询失败关闭，允许首次发布及未发版跳号，禁止覆盖或回退',async()=>{
+test('registry 查询失败关闭，找不到既有包就停止，允许未发版跳号，禁止覆盖或回退',async()=>{
  const meta={name:release.name,versions:{'0.0.1':{},'0.0.2-rc.1':{}}};
  assert.equal(validateRegistryMetadata(release,meta).publishedVersions,2);
  assert.throws(()=>validateRegistryMetadata(release,{...meta,versions:{[release.version]:{}}}),/已存在/);
  assert.throws(()=>validateRegistryMetadata(release,{...meta,versions:{'999.0.0':{}}}),/更高/);
- assert.deepEqual(await checkRegistry(release,{fetchImpl:async()=>({status:404})}),{firstPublishCandidate:true});
+ await assert.rejects(checkRegistry(release,{fetchImpl:async()=>({status:404})}),/找不到既有包.*停止发布/);
+ assert.throws(()=>validateRegistryMetadata(release,{...meta,versions:{}}),/未返回已发布版本.*停止发布/);
  await assert.rejects(checkRegistry(release,{fetchImpl:async()=>({status:503,ok:false})}),/停止发布/);
  await assert.rejects(checkRegistry(release,{fetchImpl:async()=>({ok:true,json:async()=>({})})}),/异常/);
 });
@@ -41,14 +44,15 @@ test('检查实际打包清单与发布后的完整性',async()=>{
  await assert.rejects(verifyPublished(release,'sha512-BBBB',{fetchImpl:async()=>response}),/不一致/);
 });
 
-test('默认无Token的 OIDC，bootstrap 必须显式开启且仅允许首次发包',()=>{
- assert.equal(publishAuthMode(),'oidc');assert.equal(publishAuthMode('oidc'),'oidc');
- assert.equal(publishAuthMode('bootstrap'),'bootstrap');assert.throws(()=>publishAuthMode('token'));
- assert.equal(validateAuthRegistry('oidc',{publishedVersions:1}),'oidc');
- assert.equal(validateAuthRegistry('bootstrap',{firstPublishCandidate:true}),'bootstrap');
- assert.throws(()=>validateAuthRegistry('bootstrap',{publishedVersions:1}),/已存在/);
- assert.throws(()=>validateAuthRegistry('oidc',{firstPublishCandidate:true}),/首次发布/);
- assert.throws(()=>validateAuthRegistry('oidc',{}),/无法确认/);
+test('唯一正式发布路径为 Git 标签触发 OIDC，旧认证命令及本地发布被拒绝',()=>{
+ const script=fileURLToPath(new URL('../scripts/npm-release.mjs',import.meta.url));
+ assert.equal(pkg.scripts.prepublishOnly,'node scripts/npm-release.mjs reject-local-publish');
+ for(const args of [['auth','bootstrap'],['registry-auth','v'+pkg.version,'bootstrap']]){
+   const result=spawnSync(process.execPath,[script,...args],{encoding:'utf8'});
+   assert.equal(result.status,1);assert.match(result.stderr,/未知命令/);
+ }
+ const result=spawnSync(process.execPath,[script,'reject-local-publish'],{encoding:'utf8'});
+ assert.equal(result.status,1);assert.match(result.stderr,/禁止直接 npm publish/);
 });
 test('OIDC 只在当前 Node/npm 支持版本下运行',()=>{
  assert.equal(validatePublishRuntime('v24.24.0','11.21.3'),true);
@@ -114,6 +118,16 @@ test('latest 已过时或 packument 尚不可见时，收尾仅等待直到正�
 test('发版收尾独立于 publish、只允许已验证版本的 latest 修复且不重新上传',async()=>{
  const workflow=await readFile(new URL('../.github/workflows/npm-publish.yml',import.meta.url),'utf8');
  const [before,finalize]=workflow.split('\n  finalize:');
+ const [verify,publish]=before.split('\n  publish:');
+ assert.doesNotMatch(workflow,/bootstrap|NPM_PUBLISH_AUTH|NPM_TOKEN|registry-auth|auth_mode/);
+ assert.equal((workflow.match(/^\s*npm publish\b/gm)||[]).length,1);
+ assert.doesNotMatch(verify,/id-token: write/);
+ assert.match(publish,/id-token: write/);
+ assert.match(publish,/NODE_AUTH_TOKEN: ''/);
+ assert.match(publish,/ACTIONS_ID_TOKEN_REQUEST_TOKEN/);
+ assert.match(finalize,/id-token: write/);
+ assert.match(finalize,/NODE_AUTH_TOKEN: ''/);
+ assert.match(finalize,/ACTIONS_ID_TOKEN_REQUEST_TOKEN/);
  assert.ok(before.includes('Publish using npm Trusted Publishing'));
  assert.ok(finalize.includes('needs: publish'));
  assert.ok(finalize.includes('environment: npm-publish'));
