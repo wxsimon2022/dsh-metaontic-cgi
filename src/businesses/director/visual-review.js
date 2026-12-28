@@ -1,5 +1,6 @@
 // Observations are model interpretations of real sampled frames, not an
 // objective image classifier or proof of compliance between samples.
+import {STYLE_LABELS} from './reference-style.js';
 export const VISUAL_DIMENSIONS=Object.freeze({
   appearance:'主体/商品外观、材质和可见结构',
   identity:'与实际绑定身份参考的可见特征对比',
@@ -14,8 +15,11 @@ export const CGI_VISUAL_DIMENSIONS=Object.freeze({
   product_appeal:'商品真实材质、外形辨识及可见感官/使用吸引力',
   effect_relevance:'特效是否服务核心商品可见特征而非背景装饰',
 });
-export const requiredVisualDimensions=(productIdea=false)=>({...VISUAL_DIMENSIONS,...(productIdea?CGI_VISUAL_DIMENSIONS:{})});
+export const requiredVisualDimensions=(productIdea=false,referenceStyle=null)=>({...VISUAL_DIMENSIONS,...(productIdea?CGI_VISUAL_DIMENSIONS:{}),...(referenceStyle?.dimensions??{})});
 const guidance={
+  reference_art:'核对冻结参考原则与原创美术锁定，重做光色、空间、材质或图形关系，不更改真实商品身份。',
+  reference_motion:'核对参考节奏、可见事件、尺度/转场与实际不同时间样本；优先重排视觉阶段、简化主动作或调整景别，不自动补拍。',
+  reference_hero:'核对实际收尾的商品主视觉、构图焦点和画面结果，必要时调整原创高潮及最终构图。',
   appearance:'核对商品档案：形状、表面、材质、内部及当前可见范围；真实身份不清先补对应实物参考，重新编排，不只增加光效。',
   identity:'优先检查已确认资料、选图、作用域和每段身份绑定；必要时完整重新编译，不把通用图当具体实物。',
   cinematography:'对照对应计划镜头，调整景别、机位、主运镜、构图、焦点或光线；同步相邻状态。',
@@ -51,16 +55,16 @@ const statuses=['issue','uncertain','no_issue_seen'];
 const allowed=(value,fields)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).every(k=>fields.includes(k));
 const safeText=text=>typeof text==='string'&&text.trim()&&text.length<=500&&!/https?:\/\/|Bearer\s+[A-Za-z0-9_-]+|base64,/i.test(text);
 export const visualChecksSchema={
-  type:'array',minItems:7,maxItems:10,items:{type:'object',additionalProperties:false,required:['dimension','status','frameIds','observation'],properties:{
-    dimension:{type:'string',enum:Object.keys(requiredVisualDimensions(true))},status:{type:'string',enum:statuses},
+  type:'array',minItems:7,maxItems:13,items:{type:'object',additionalProperties:false,required:['dimension','status','frameIds','observation'],properties:{
+    dimension:{type:'string',enum:[...Object.keys(requiredVisualDimensions(true)),...Object.keys(STYLE_LABELS)]},status:{type:'string',enum:statuses},
     severity:{type:'string',enum:['major','minor']},
     frameIds:{type:'array',maxItems:12,items:{type:'string'}},
     referenceIds:{type:'array',maxItems:4,items:{type:'string'}},
     observation:{type:'string',maxLength:500},
   }},
 };
-export function interpretVisualChecks(receipt,checks,{productIdea=false}={}){
-  const dimensions=requiredVisualDimensions(productIdea);
+export function interpretVisualChecks(receipt,checks,{productIdea=false,referenceStyle=null}={}){
+  const dimensions=requiredVisualDimensions(productIdea,referenceStyle);
   if(!Array.isArray(checks)||checks.length!==Object.keys(dimensions).length)throw Error('须逐项检查 '+Object.keys(dimensions).length+' 个视觉维度；证据不足标记 uncertain');
   const seen=new Set();
   const frames=new Map(receipt.frames.map(f=>[f.frameId,f]));
@@ -76,6 +80,14 @@ export function interpretVisualChecks(receipt,checks,{productIdea=false}={}){
     const referenceIds=check.referenceIds??[];
     if(!Array.isArray(referenceIds)||referenceIds.length>4||new Set(referenceIds).size!==referenceIds.length||referenceIds.some(id=>!references.has(id)))throw Error('观察引用了未实际提供的图片参考');
     if(['action','continuity','creative_execution','effect_relevance'].includes(check.dimension)&&check.status!=='uncertain'&&selected.length<2)throw Error('动作、连续性或 CGI 创意/特效判断至少需要两个不同真实采样帧，证据不足标记 uncertain');
+    if(Object.hasOwn(STYLE_LABELS,check.dimension)&&check.status!=='uncertain'){
+      const targetIds=new Set(referenceStyle?.groups[check.dimension]?.flatMap(x=>x.shotIds)??[]);
+      const relevant=selected.filter(f=>targetIds.has(f.plannedShotId));
+      if(relevant.length<(check.dimension==='reference_motion'?2:1))
+        throw Error('参考风格判断需引用对应计划镜头的真实样本，动态至少两帧；证据不足标记 uncertain');
+      if(check.status==='no_issue_seen'&&referenceStyle.groups[check.dimension].some(a=>!relevant.some(f=>a.shotIds.includes(f.plannedShotId))))
+        throw Error('参考风格未覆盖本段所有对应手法的实际样本；证据不足标记 uncertain');
+    }
     if(check.dimension==='identity'&&check.status!=='uncertain'&&(!referenceIds.length||!referenceIds.some(id=>references.get(id).identityComparable===true)))throw Error('没有实际身份参考不能判断实物或人物身份一致；只能标记 uncertain 或检查可见外观');
     return {dimension:check.dimension,label:dimensions[check.dimension],status:check.status,
       ...(check.status==='issue'?{severity:check.severity,reviewFocus:guidance[check.dimension]}:{}),
@@ -83,8 +95,13 @@ export function interpretVisualChecks(receipt,checks,{productIdea=false}={}){
       referenceIds,plannedShotIds:[...new Set(selected.map(f=>f.plannedShotId).filter(Boolean))]};
   });
   const issues=reviews.filter(r=>r.status==='issue'),uncertain=reviews.filter(r=>r.status==='uncertain');
-  const fullReplan=issues.some(r=>['identity','appearance','story','creative_execution','product_appeal','effect_relevance'].includes(r.dimension)&&r.severity==='major');
-  return {...(productIdea?{cgiAudit:cgiAudit(reviews)}:{}),status:issues.length?'issues_observed':uncertain.length===reviews.length?'inconclusive':'no_issue_seen_in_samples',checks:reviews,issues,uncertainDimensions:uncertain.map(r=>r.dimension),
+  const fullReplan=issues.some(r=>['identity','appearance','story','creative_execution','product_appeal','effect_relevance','reference_art','reference_motion','reference_hero'].includes(r.dimension)&&r.severity==='major');
+  const styleChecks=reviews.filter(r=>Object.hasOwn(STYLE_LABELS,r.dimension));
+  const styleAudit=referenceStyle?{profileId:referenceStyle.profileId,checks:styleChecks.map(r=>r.dimension),
+    status:styleChecks.some(r=>r.status==='issue')?'style_deviation_observed':styleChecks.some(r=>r.status==='uncertain')||referenceStyle.uncertainTechniques.length?'inconclusive':'no_style_issue_seen_in_samples',
+    uncertainTechniques:referenceStyle.uncertainTechniques,
+    notice:'仅对照冻结的抽样风格原则与当前成片样本，非原片逐帧相似度、完整运动或音频验收。'}:null;
+  return {...(styleAudit?{referenceStyleAudit:styleAudit}:{}),...(productIdea?{cgiAudit:cgiAudit(reviews)}:{}),status:issues.length?'issues_observed':uncertain.length===reviews.length?'inconclusive':'no_issue_seen_in_samples',checks:reviews,issues,uncertainDimensions:uncertain.map(r=>r.dimension),
     affectedShotIds:[...new Set(issues.flatMap(r=>r.plannedShotIds))],
     nextStep:issues.length?(fullReplan?'review_identity_or_story_then_replan':'review_targeted_shots'):'manual_review_before_delivery',
     notice:'由当前同一 Agent 对实际抽样帧进行视觉判断；不是逐帧视频理解、实物鉴定、声音审核或质量保证。采样时点是真实画面时间，关联镜头为计划区间，未证明模型实际剪辑切点。仅记录建议，不自动修改、重拍、提交或支付。'};

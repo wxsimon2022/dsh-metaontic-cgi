@@ -64,6 +64,10 @@ export function assessCgiQualityEngine(story,brief,add){
     add('CGI3_EARLY_PRODUCT_READABILITY',story.editorial?.openingReason?'warning':'error','前2秒缺少可读完整轮廓倾向的核心商品景别。','确保开场能辨认当前商品轮廓、颜色及关键外观；若有必要延迟揭示，给出具体开场理由。微距不能独自承担身份展示。',firstReadable?[firstReadable.id]:[shots[0].id]);
   if(short&&hero&&!readableSizes.has(hero.camera.size))
     add('CGI3_HERO_FRAMING','warning','末镜景别偏向极端裁切或遥远环境，可能无法记住完整商品。','主视觉应以商品清晰轮廓、自然材质及无遮挡关键特征收束；根据画幅安排中近景或完整景别。',[hero.id]);
+  const scaleCount=new Set(shots.map(s=>s.camera.size)).size;
+  const hasInternalScale=rows.some(r=>r.mainEvent==='scale'||r.mainEffect==='scale_transition');
+  if(short&&duration>=8000&&shots.length>=3&&!intentional&&!brief.request.referenceStyleRequired&&scaleCount===1&&!hasInternalScale)
+    add('CGI4_FLAT_SHOWCASE','warning','全段计划景别一致且缺少尺度推进，可能退化为同背景商品运动演示。','用真实细节与完整轮廓的景别、焦点或空间层次揭示新信息；参考片或用户明确固定景别时按其意图设计，不为切镜而切镜。',shots.map(s=>s.id));
   if(short&&!intentional&&suspendedMs>duration*.4)
     add('CGI3_SUSPENSION_DOMINATES','warning','悬浮效果占用超过40%计划时间，可能挤占真实商品信息与高潮。','保留有因果的起势、转折和落位；用真实特征揭示替代重复悬浮，不增加生成段。',rows.filter(r=>r.mainEffect==='suspension').map(r=>r.shotId));
   const productMs=rows.filter(x=>x.productVisible).reduce((n,x)=>n+x.durationMs,0);

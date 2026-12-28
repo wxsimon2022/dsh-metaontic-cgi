@@ -113,3 +113,56 @@ test('精确文字与动态排版是明确的后期设计而非模型文本，�
  assert.match(html,/动态品牌美术/);assert.match(html,/动态事件/);assert.match(html,/后期文字设计 · 未合成/);assert.match(html,/品牌测试&lt;script&gt;/);assert.doesNotMatch(html,/<script>/);
  s.storyboard.visualDesign.typography='none';assert.ok(codes(compile(s)).includes('MOTION_TYPE_PLAN_INVALID'));
 });
+
+test('V4 明确参考片约束：冻结所选档案，所有观察手法绑定关键镜头，统一全片美术',async t=>{
+ const f=fakeHost(),ex=f.makeExec(),r=await f.analysis.sample({attachmentId:f.ref.attachmentId},ex);f.deliver();
+ const p=await f.analysis.report(observations(r),ex);
+ assert.equal(p.styleFingerprint.version,'reference-style-v4');
+ assert.equal(p.styleFingerprint.phases.length,2);
+ const s=cgiStory(),m=s.storyboard.visualDesign.motionDesign;
+ s.creative.request.referenceStyleRequired=true;
+ assert.throws(()=>compile(s),/REFERENCE_STYLE_PROFILE_REQUIRED/);
+ s.creative.request.referenceStyleProfileId=p.profileId;
+ assert.ok(codes(compile(s)).includes('REFERENCE_STYLE_PROFILE_MISSING'));
+ const lookup=id=>f.analysis.lookup(sessionOwner(ex),id),options={referenceLookup:lookup};
+ assert.ok(codes(compile(s,options)).includes('REFERENCE_STYLE_TRANSFER_REQUIRED'));
+ const map={art_direction:['s1','s2','s3','s4'],product_event:['s3'],scale:['s1','s2'],handoff:['s2','s3'],rhythm:['s1','s3'],graphic:['s1'],hero:['s4']};
+ m.referenceTransfer={profileId:p.profileId,adaptations:[{techniqueId:'scale',shotIds:['s2'],originalDesign:'转译真实苹果轮廓，由完整轮廓推进至自然微纹理'}]};
+ const partial=compile(s,options);
+ assert.ok(codes(partial).includes('REFERENCE_STYLE_COVERAGE'));assert.ok(codes(partial).includes('REFERENCE_STYLE_ROLE_COVERAGE'));
+ assert.equal(partial.spec.quality.readyForReview,false);
+ m.referenceTransfer.adaptations=Object.entries(map).map(([techniqueId,shotIds])=>({techniqueId,shotIds,originalDesign:techniqueId==='art_direction'?'测试原创美术：深红苹果原色、侧后柔光、暗部仍有自然果皮细节':'测试原创动态：按实际苹果真实轮廓和当前镜头设计 '+techniqueId}));
+ const c=compile(s,options);
+ assert.equal(c.spec.quality.readyForReview,true,JSON.stringify(c.spec.quality.issues));
+ assert.equal(c.spec.quality.referenceStyle.status,'mapped');
+ assert.equal(c.spec.quality.referenceStyle.mapped.length,7);
+ assert.equal(c.spec.referenceProfile.profileId,p.profileId);
+ assert.match(c.spec.plan.segments[0].prompt,/全片参考风格美术锁定/);
+ assert.doesNotMatch(c.spec.plan.segments[0].prompt,/合成测试观察/);
+ const frames=planKeyframes({id:'source-v4',spec:c.spec,digest:c.digest,route:cfg.route},{mode:'independent'}).plan.frames;
+ assert.ok(frames.every(x=>x.prompt.includes('全片参考风格美术锁定')));
+ assert.ok(loadRules({scene:'product',visualApproach:'cgi_tvc'}).modules.includes('knowledge/reference-style.md'));
+ const root=await mkdtemp(join(tmpdir(),'cgi-ref-v4-'));t.after(()=>rm(root,{recursive:true,force:true}));
+ const service=createVideoService({store:createStore(root),configSource:()=>cfg,referenceLookup:(owner,id)=>f.analysis.lookup(owner,id)});
+ const saved=await service.prepare({...s,previewDigest:c.digest},sessionOwner(ex),[],ex);assert.equal(saved.status,'draft');
+ await assert.rejects(service.prepare({...s,previewDigest:c.digest},'different-owner'),/已变化/);
+ f.analysis.clear();
+ const rev=await service.reviseShot({projectId:saved.projectId,action:'preview',shotId:'s2',changes:{camera:{focus:'真实果皮纹理与轮廓边缘'}}},sessionOwner(ex),ex);
+ assert.equal(rev.quality.readyForReview,true);
+});
+
+test('参考风格锁跨轮继续，不因简报重试而丢失；独立新片不自动继承',async()=>{
+ const {createDirectorIntent}=await import('../src/platform/director-intent.js');
+ const {recommendBrief}=await import('../src/businesses/director/brief.js');
+ const i=createDirectorIntent(),exec=fakeHost().makeExec(),request=cgiStory().creative.request;
+ const profileId='b'.repeat(64),selected={...request,referenceStyleRequired:true,referenceStyleProfileId:profileId};
+ i.capture(exec,recommendBrief(selected,cfg.route),1);
+ assert.equal(i.inheritReferenceStyle(exec,request,'continue').referenceStyleProfileId,profileId);
+ assert.equal(i.inheritReferenceStyle(exec,request,'new').referenceStyleProfileId,undefined);
+ assert.equal(i.inheritReferenceStyle(exec,{...request,subject:'其他商品'},'continue').referenceStyleProfileId,undefined);
+ assert.equal(i.inheritReferenceStyle(exec,{...request,referenceStyleRequired:true},'continue').referenceStyleProfileId,undefined);
+ assert.throws(()=>i.capture(exec,recommendBrief(request,cfg.route),1),/取消用户要求/);
+ assert.throws(()=>i.assertSource(exec,cgiStory(),cfg.route),/参考风格/);
+ i.capture(exec,recommendBrief({...request,referenceStyleRequired:false},cfg.route),2);
+ assert.equal(i.inheritReferenceStyle(exec,request,'continue').referenceStyleProfileId,undefined);
+});

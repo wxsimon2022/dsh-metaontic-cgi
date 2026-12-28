@@ -32,10 +32,10 @@ function harness({vision=true,limit=16}={}){
   const deliver=(result,callId=exec.callId,content=visualEvidenceOutput.render({},result))=>events.push({type:'tool/result',data:{message:{role:'tool',source:{kind:'tool',callId},toolCallId:callId,content}}});
   return {exec,host,events,counters,deliver,images,attachments,llm,setVision:v=>enabled=v};
 }
-async function fixture(t,{media=metadataMp4(),store,source=exampleStory(),hostHarness=harness(),rawFile,config=cfg,attachmentLookup}={}){
+async function fixture(t,{media=metadataMp4(),store,source=exampleStory(),hostHarness=harness(),rawFile,config=cfg,attachmentLookup,referenceLookup}={}){
   const root=await mkdtemp(join(tmpdir(),'film-visual-test-'));t.after(()=>rm(root,{recursive:true,force:true}));
   store=store??createStore(root);
-  const {spec,digest}=compileDirectorSource(source,config.route,{attachmentLookup});
+  const {spec,digest}=compileDirectorSource(source,config.route,{attachmentLookup,referenceLookup});
   const owner=sessionOwner(hostHarness.exec),id=sha(owner+':'+digest),segmentId=spec.plan.segments[0].id;
   const file=store.outputPath(id,segmentId);await mkdir(dirname(file),{recursive:true});
   if(rawFile)media=await readFile(rawFile);
@@ -224,4 +224,36 @@ test('CGI Director 2.0 实际样本整改及只读 A/B 对照：同原分镜独�
  const broken=await readFile(second.jobs.seg1.localPath);broken[broken.length-1]^=1;await writeFile(second.jobs.seg1.localPath,broken);
  await assert.rejects(visual.compare(args,f.owner,f.exec),/视觉报告/);
  await assert.rejects(visual.compare({projectA:f.record.id,projectB:f.record.id},f.owner,f.exec),/不同项目/);
+});
+
+test('冻结参考风格专项报告：对应实际抽样、证据不足、差异与整改候选，拒绝伪造覆盖',async t=>{
+ const s=cgiStory(),profileId='a'.repeat(64);
+ const p={profileId,techniques:['art_direction','rhythm','hero'].map(techniqueId=>({techniqueId,status:'observed',reusablePrinciple:'测试观察：由材质细节进入高辨识的主视觉',frames:[{id:'r1',timeMs:0},{id:'r2',timeMs:8000}]})),uncertainTechniques:['graphic']};
+ s.creative.request.referenceStyleRequired=true;s.creative.request.referenceStyleProfileId=profileId;
+ s.storyboard.visualDesign.motionDesign.referenceTransfer={profileId,adaptations:[
+  {techniqueId:'art_direction',shotIds:['s1','s2','s3','s4'],originalDesign:'全片采用符合真实果皮的侧后柔光和深色背景'},
+  {techniqueId:'rhythm',shotIds:['s1','s3'],originalDesign:'开场迅速显露主体，高潮空间运动收束减速'},
+  {techniqueId:'hero',shotIds:['s4'],originalDesign:'最终可辨完整苹果与其自然果皮色泽'}]};
+ const h=await fixture(t,{source:s,media:metadataMp4({ms:10000}),referenceLookup:id=>id===profileId?p:null});
+ assert.equal(h.record.spec.quality.readyForReview,true,JSON.stringify(h.record.spec.quality.issues));
+ const service=createVisualReviewService({store:h.store,host:h.host,extract:async(_file,targets)=>targets.map((timeMs,i)=>({timeMs,data:Buffer.concat([mockFrame,Buffer.from([i])])}))});
+ const e=await service.inspect(h.input,h.owner,h.exec);
+ assert.equal(e.context.referenceStyle.profileId,profileId);
+ assert.equal(Object.keys(e.context.requiredReviewDimensions).length,13);
+ const checks=Object.keys(e.context.requiredReviewDimensions).map(dimension=>({dimension,status:'uncertain',frameIds:[],observation:'测试：当前未核实对应证据'}));
+ const relevant=e.frames.filter(f=>['s1','s3'].includes(f.plannedShotId));
+ assert.ok(relevant.length>=2);
+ checks.find(c=>c.dimension==='reference_motion').status='issue';
+ Object.assign(checks.find(c=>c.dimension==='reference_motion'),{severity:'major',frameIds:relevant.slice(0,2).map(f=>f.frameId),observation:'测试：实际样本只有反复缓慢滚动，缺少预定的速度转折'});
+ const req={projectId:h.input.projectId,segmentId:h.input.segmentId,evidenceId:e.evidenceId,checks};
+ await assert.rejects(service.report(req,h.owner,h.exec),/未找到宿主实际投递/);
+ h.deliver(e);
+ const invalid=structuredClone(req);invalid.checks.find(c=>c.dimension==='reference_motion').frameIds=[relevant[0].frameId];
+ await assert.rejects(service.report(invalid,h.owner,h.exec),/对应计划镜头/);
+ const report=await service.report(req,h.owner,h.exec);
+ assert.equal(report.referenceStyleAudit.status,'style_deviation_observed');
+ assert.equal(report.referenceStyleAudit.profileId,profileId);
+ assert.equal(report.revisionPlan.tasks[0].strategy,'review_reference_style_and_replan');
+ assert.equal(report.revisionPlan.automaticSubmit,false);
+ assert.equal((await service.inspect({...h.input,action:'read'},h.owner,h.exec)).referenceStyleAudit.status,'style_deviation_observed');
 });

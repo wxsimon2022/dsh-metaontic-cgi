@@ -118,6 +118,11 @@ export function createReferenceVideoAnalysis({getAttachments,host,extract=extrac
       return {beatId:'beat'+(index+1),fromMs,toMs,frames,visibleChange:b.visibleChange,handoff:b.handoff};
     });
     const profile={version:'reference-motion-v1',beats,evidenceId:r.evidenceId,videoHash:r.videoHash,durationMs:r.durationMs,techniques:checks.filter(c=>c.status==='observed'),uncertainTechniques:checks.filter(c=>c.status==='uncertain').map(c=>c.techniqueId),notice:'同一 Agent 的真实抽帧解读，不是逐帧动态/音频鉴定。仅迁移通用美术与运动规律；原片商品、品牌、文字、水印、音乐不得作为新商品身份或内容。'};
+    // Phase positions are measured sample fractions, not inferred cut points.
+    // This makes the same observed rhythm portable to another duration.
+    profile.styleFingerprint={version:'reference-style-v4',principles:Object.fromEntries(profile.techniques.map(t=>[t.techniqueId,t.reusablePrinciple])),
+      phases:beats.map(b=>({beatId:b.beatId,fromRatio:Math.round(b.fromMs/r.durationMs*1000)/1000,toRatio:Math.round(b.toMs/r.durationMs*1000)/1000,referenceFrameIds:b.frames.map(f=>f.id)})),
+      uncertain:profile.uncertainTechniques,notice:'阶段比例来自实际样本，不是剪辑点或固定时间模板；按新商品、新片长做原创节奏设计。'};
     profile.profileId=digest(profile);put(data.profiles,profile.profileId,profile);
     return {status:'profile_ready',...profile};
   }

@@ -5,6 +5,7 @@ import {productionDigest} from '../video/spec.js';
 const priorities={
   identity:[0,'verify_product_and_replan_source'],appearance:[0,'verify_product_and_replan_source'],
   artifacts:[1,'simplify_observed_event'],creative_execution:[2,'review_creative_and_replan'],effect_relevance:[2,'review_creative_and_replan'],
+  reference_art:[2,'review_reference_style_and_replan'],reference_motion:[2,'review_reference_style_and_replan'],reference_hero:[2,'review_reference_style_and_replan'],
   action:[3,'review_motion_and_adjacent_shots'],continuity:[3,'review_motion_and_adjacent_shots'],
   product_appeal:[4,'review_visual_assets'],cinematography:[4,'review_visual_assets'],story:[2,'review_creative_and_replan']
 };

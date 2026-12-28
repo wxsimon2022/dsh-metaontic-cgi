@@ -3,6 +3,7 @@ import {digest} from '../../providers/seedance/config.js';
 import {productionDigest} from './spec.js';
 import {readMp4Metadata} from './technical-review.js';
 import {extractVideoFrames,videoFingerprint,sampleTargets,SAMPLER_VERSION,MAX_REVIEW_FRAMES} from './frame-sampler.js';
+import {referenceReviewContext} from '../director/reference-style.js';
 import {interpretVisualChecks,requiredVisualDimensions} from '../director/visual-review.js';
 const now=()=>new Date().toISOString();
 const unavailable=reason=>({status:'unavailable',reason,notice:'原视频始终保留；可由用户查看并反馈，不伪造视觉审查、不发起重拍。'});
@@ -17,13 +18,15 @@ function planContext(project,segment,shots){
   const visual=project.spec.storyboard?.visualDesign;
   const idea=visual?.productIdea,production=visual?.productionDesign,selection=visual?.creativeSelection;
   const shotIds=new Set(shots.map(s=>s.id));
+  const referenceStyle=referenceReviewContext(project.spec,shotIds);
   return {title:project.spec.title,requestedSubject:project.spec.creative?.request?.subject??null,expectedDurationMs:segment.endMs-segment.startMs,ratio:project.spec.ratio,
     shots,subjects:bible?.subjects?.filter(s=>shots.some(shot=>shot.subjectIds?.includes(s.id)))??[],
     locations:bible?.locations?.filter(l=>shots.some(shot=>shot.locationId===l.id))??[],
     coreMessage:project.spec.creative?.treatment?.coreMessage??null,
     reviewPriority:'先核对用户商品类别与档案外观、果皮/材质自然度和实际画面产品识别，再判断开场是否吸引、主体是否有信息增量、高潮是否与商品直接因果相关、重复停留及结尾构图。无身份参考只能判断大类及可见外观，不鉴定品种或品牌。',
     visualStyle:bible?.style??null,
-    requiredReviewDimensions:requiredVisualDimensions(Boolean(idea)),
+    requiredReviewDimensions:requiredVisualDimensions(Boolean(idea),referenceStyle),
+    ...(referenceStyle?{referenceStyle}:{}),
     ...(idea?{commercialVisual:{subjectId:idea.subjectId,feature:idea.feature,
       ...(shotIds.has(idea.proofShotId)?{proofShotId:idea.proofShotId}:{}),
       ...(shotIds.has(visual.climaxShotId)?{climaxShotId:visual.climaxShotId,mechanism:idea.mechanism,climaxType:idea.climaxType,climaxResult:idea.climaxResult}:{}),
@@ -150,7 +153,7 @@ export function createVisualReviewService({store,host,materials=null,extract=ext
       // Verify the real result carrying the image blocks was committed by DSH
       // before this subsequent tool call (not a fabricated or parallel report).
       if(!await host.delivered(receipt,exec))throw Error('未找到宿主实际投递的图片结果，不能保存视觉观察');
-      const interpretation=interpretVisualChecks(receipt,input.checks,{productIdea:Boolean(p.spec.storyboard?.visualDesign?.productIdea)});
+      const interpretation=interpretVisualChecks(receipt,input.checks,{productIdea:Boolean(p.spec.storyboard?.visualDesign?.productIdea),referenceStyle:referenceReviewContext(p.spec,localShots(p,segment).map(s=>s.id))});
       const revisionPlan=buildEvidenceRevisionPlan(p,segment,interpretation);
       j.visualReview={...(revisionPlan?{revisionPlan}:{}),version:SAMPLER_VERSION,evidenceId:receipt.evidenceId,projectId:p.id,segmentId:segment.id,
         source:'current_agent_sampled_frames',model:receipt.model,frameCount:receipt.frames.length,actualDurationMs:receipt.actualDurationMs,
