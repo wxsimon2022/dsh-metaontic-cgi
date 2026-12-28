@@ -72,6 +72,7 @@ export function normalizeStoryboardLayout(value){
   }
   if(issues.length)throw new StoryboardLayoutError(issues);
   inspect(visualBible,visualBibleSchema,root,issues);
+  if(record(storyboard.visualDesign)&&own(storyboard.visualDesign,'creativeSelection'))inspect(storyboard.visualDesign.creativeSelection,storyboardSiblingSchemas.visualDesign.properties.creativeSelection,'storyboard.visualDesign.creativeSelection',issues);
   if(issues.length)throw new StoryboardLayoutError(issues);
   return {storyboard:{...storyboard,visualBible},repairs};
 }

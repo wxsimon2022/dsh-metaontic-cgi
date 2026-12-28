@@ -1,3 +1,6 @@
+import {recommendCreativeDirection} from '../businesses/director/creative-engine.js';
+import {recommendVisualDirection} from '../businesses/director/visual-direction.js';
+import {StoryboardLayoutError} from '../businesses/director/storyboard-layout.js';
 // Short, typed calls stage director source without repeating a giant JSON payload.
 // Drafts are session-local, bounded and ephemeral, never production projects.
 import {randomUUID} from 'node:crypto';
@@ -237,7 +240,7 @@ export function createDirectorDrafts({now=Date.now}={}){
     const source=structuredClone({title:input.title,creative:{request,treatment:{}},storyboard:{visualBible:{subjects:[],locations:[]},shots:[]}});
     if(JSON.stringify(source).length>maxDraft)throw Error('导演草稿容量超限');
     prune();if(drafts.size>=maxDrafts)throw Error('临时导演草稿容量已满，请稍后重试');
-    const id=randomUUID();drafts.set(id,{owner,source,fragments:new Map(),touched:now()});
+    const id=randomUUID();drafts.set(id,{owner,source,fragments:new Map(),modern:true,touched:now()});
     return summarize(id,source);
   }
   function patch(input,owner){
@@ -253,10 +256,18 @@ export function createDirectorDrafts({now=Date.now}={}){
     const pending=unfinished(fragments);
     return {draftId:input.draftId,status:'written',section:input.section,...(input.entryId?{entryId:input.entryId}:{}),written:input.fields.map(f=>f.path),unfinished:pending.filter(p=>p.section===input.section&&p.entryId===input.entryId).slice(0,10),unfinishedCount:pending.length};
   }
-  function read(id,owner){
+  function read(id,owner,{production=false}={}){
     const d=get(id,owner),pending=unfinished(d.fragments);
     if(pending.length)throw Error('导演草稿有未完成文本片段；请先用 status 核对并续写：'+JSON.stringify(pending.slice(0,5)));
     const source=structuredClone(d.source);
+    // The model cannot opt out of the new route contract in new production
+    // drafts. Old frozen projects/full-input callers remain compatible.
+    const visual=source.storyboard.visualDesign;
+    if(production&&d.modern&&source.storyboard.visualBible.subjects.some(s=>s.kind==='product')){
+      const request=source.creative.request,direction=recommendVisualDirection(request,recommendCreativeDirection(request).type);
+      if(direction.approach==='cgi_tvc'&&direction.commercialDesignRequired&&!visual?.creativeSelection)
+        throw new StoryboardLayoutError([{code:'CGI_CREATIVE_SELECTION_REQUIRED',severity:'error',path:'storyboard.visualDesign.creativeSelection',message:'新商品 CGI 草稿缺少创意筛选契约',expected:'candidates（3项）、selectedRoute、selectionReason、artLock',actualType:'missing',recommendation:'通过短字段 patch 补完当前商品真实创意候选及统一美术后重新编译。'}]);
+    }
     // Shots and motion events may be written in any order; canonical timeline
     // is identical to the original compiler contract.
     const s=source.storyboard;

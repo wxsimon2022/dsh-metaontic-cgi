@@ -36,7 +36,7 @@ tests/                      路由、校验与模拟宿主生命周期
 ## 数据流
 用户 → CGI广告导演 → cgi_director_rules(题材/任务/模型) → 导演方案 → cgi_director_validate(可选) → 分镜/可复制提示词。
 设计时间轴使用毫秒整数；shot=叙事镜头，segment=一次生成请求，不一一对应。素材列表是当前请求真实资产映射，模型提示词编号不能代替真实资产。
-实际制作：一句创意 → cgi_director_brief 提取需求、读取配置、用户选择画幅并推荐其他规格 → 商品认知（有必要才复用 DSH 原生网页检索）→ 导演创意方案、视觉档案、结构化分镜 → cgi_director_draft_open 复用已确认简报，cgi_director_draft_patch 按短字段/长文本分段无损暂存于当前会话 → cgi_director_compile_draft（仅草稿 ID）校验、分组、编译及创意设计质量审查 → cgi_video_prepare_draft（草稿 ID 与预览摘要）持久化（重新编译校验预览摘要，绑定简报、规格和分镜）→ 可选真实图片参考构图板（不生成图像）→ review 集中审核创意和规格 → submit 独立费用确认 → 记录任务 → status → download + technicalReview → 真实抽样视觉审查（可选，当前同一视觉 Agent）→ 用户反馈/联合改稿或独立重拍（明确请求、新审核及费用确认）。本阶段独立片段，不自动续拍/合成。详见 PRODUCTION.md。
+实际制作：一句创意 → cgi_director_brief 提取需求、读取配置、用户选择画幅并推荐其他规格 → 商品认知（有必要才复用 DSH 原生网页检索）→ 真实商品档案 → 六路线创意候选与选定概念 / 统一美术锁 / 动态因果和转折 → 结构化分镜 → cgi_director_draft_open 复用已确认简报，cgi_director_draft_patch 按短字段/长文本分段无损暂存于当前会话 → cgi_director_compile_draft（仅草稿 ID）校验、分组、编译及创意设计质量审查 → cgi_video_prepare_draft（草稿 ID 与预览摘要）持久化（重新编译校验预览摘要，绑定简报、规格和分镜）→ 可选真实图片参考构图板（不生成图像）→ review 集中审核创意和规格 → submit 独立费用确认 → 记录任务 → status → download + technicalReview → 真实抽样视觉审查（可选，当前同一视觉 Agent）→ 用户反馈/联合改稿或独立重拍（明确请求、新审核及费用确认）。本阶段独立片段，不自动续拍/合成。详见 PRODUCTION.md。
 
 ## 路线图与边界
 1. **P0 基础与导演**：DSH 预设/模块化提示词/Seedance 设计/离线测试已开发；真实宿主安装待验收。
@@ -74,3 +74,5 @@ tests/                      路由、校验与模拟宿主生命周期
 - `platform/reference-video.js`：仅当前会话真实 user/message 通用文件附件，通过 DSH 官方 `attachments.readFileStream(ref, signal)` 流式读取，临时文件限128 MiB，复用 MP4/MOV 元数据解析、FFmpeg 实际 PTS、多图宿主投递凭据；同一视觉 Agent 报告七项手法与抽样时间阶段，证据不足标记 uncertain。参考原片只用于观察，不发送给 Seedance，不作为新商品身份参考。会话内有限内存报告，已准备草案冻结真实报告摘要，重启后未保存报告需重析。
 - `businesses/director/motion-design.js`：统一 art、逐镜事件（运动载体、可见状态、轨迹、速度、交接）及可选 typographyPlan；参考迁移限定已观察手法和对应实际镜头。编译使用当前段相对时序、明确独立段边界；新增质量关卡与运动提示，不新增请求/Agent。真实商品依据、画幅选择和费用授权仍优先。
 - 复用专业关键帧与设计预演：高潮中间状态静态锚点，与原主视觉/真实参考共同编译；旧方案使用旧锚点。实际成片视觉检查携带动态事件上下文；抽帧不证明连续动作或听音。
+
+新商品纯 CGI 契约由 cgi-creative-lab.js 负责路线建议、候选与已知事实/峰值效果绑定校验；导演使用 cgi-creative-lab Markdown 规则完成定性选择。选中路线编译到原 Seedance 计划，备选仅在导演源中冻结。motion-design.js 统一转折时点、画面因果、关键帧和审查上下文；历史无新字段的方案保持旧行为。

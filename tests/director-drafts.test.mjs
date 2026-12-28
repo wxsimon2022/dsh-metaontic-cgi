@@ -7,7 +7,7 @@ import {createDirectorDrafts} from '../src/platform/director-drafts.js';
 import {makeTools} from '../src/platform/dsh.js';
 import {resolveConfig} from '../src/providers/seedance/config.js';
 import {createStore,sessionOwner} from '../src/businesses/video/store.js';
-import {cgiStory,applyMotionFixture} from './fixtures/cgi-story.mjs';
+import {cgiStory,applyMotionFixture,applyCreativeLabFixture} from './fixtures/cgi-story.mjs';
 const cfg=()=>resolveConfig({apiKey:'mock-cgi-test'},{}),context=id=>({agent:{session:{id,header:{agentPreset:'metaontic-cgi-director'}}}}),exec=context('owner-a');
 function stage(invoke,source){
  const {title,creative,storyboard:s}=source;
@@ -157,7 +157,7 @@ function microStage(send,id,source){
 
 test('新短字段路径：简报复用、完整商业分镜和冻结提示词无损、准备摘要仍有效',async t=>{
  const root=await mkdtemp(join(tmpdir(),'cgi-micro-'));t.after(()=>rm(root,{recursive:true,force:true}));
- const source=applyMotionFixture(cgiStory()),store=createStore(root);
+ const source=applyCreativeLabFixture(applyMotionFixture(cgiStory())),store=createStore(root);
  const drafts=createDirectorDrafts();
  const tools=new Map(makeTools({}, {},{drafts,store,configSource:cfg,clientFactory:()=>{throw Error('不得付费');}}).map(x=>[x.name,x]));
  const use=(name,args,e=exec)=>tools.get(name).execute(args,e);
