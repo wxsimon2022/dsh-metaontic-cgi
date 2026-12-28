@@ -20,6 +20,7 @@ import {registerVideoPlayback} from './video-playback.js';
 import {recommendBrief} from '../businesses/director/brief.js';
 import {resolveConfig} from '../providers/seedance/config.js';
 import {askVideoRatio} from './ratio-question.js';
+import {createRatioSelection} from './ratio-selection.js';
 import {presentPlan,splitPromptVisibility,promptVisibilitySchema} from './plan-presentation.js';
 import {createDirectorDrafts,directorDraftSchema,draftCompileSchema,directorDraftOpenSchema,directorDraftPatchSchema} from './director-drafts.js';
 import {createDirectorIntent,currentTurn} from './director-intent.js';
@@ -40,7 +41,7 @@ const str={type:'string'}, int={type:'integer'};
 const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
 function guard(exec,ctx){if(!isDirector(exec,ctx))throw new Error('请切换至 CGI广告导演预设再使用该工具。');}
 export function makeTools(ctx,config={},dependencies={}) {
-  const ratios=new WeakMap();
+  const ratios=dependencies.ratios??createRatioSelection((exec,options)=>askVideoRatio(ctx,exec,options));
   const research=dependencies.research??createProductResearch(dependencies.getWebService??(exec=>exec?.agent?.ctx?.get?.('web')??ctx.get?.('web')));
   const materials=dependencies.materials??createMaterials(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
   const keyframeHost=dependencies.keyframeHost??createKeyframeHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
@@ -81,34 +82,26 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_brief',
-      description:'生成结构化导演简报，缺少用户明确画幅时优先弹出画幅选择（16:9 / 9:16）；无法取得明确选择则返回阻塞项，需等待用户文字选择，不猜测。其他缺失规格由工具推荐，商品简报返回 productCognition 非阻塞认知策略，分别返回传播目的 creativeDirection 与视觉表现 visualDirection（商品宣传大片/广告默认 CGI 商业广告，真实产地品牌可混合实景；明确纪实或介绍等优先对应意图）。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
+      description:'生成结构化导演简报。画幅仅在首次缺失时弹窗；同一创作补资料、重试、跨轮继续、改稿请传 briefMode=continue，沿用真实已确认比例，不重复询问。真正开始独立新片传 new，用户主动要求重新选择但没说具体比例才传 reselect。用户明确比例直接传 ratio，不需要弹窗；无有效选择等待文字答复，不猜测。其他缺失规格由工具推荐，商品简报返回 productCognition 非阻塞认知策略，分别返回传播目的 creativeDirection 与视觉表现 visualDirection（商品宣传大片/广告默认 CGI 商业广告，真实产地品牌可混合实景；明确纪实或介绍等优先对应意图）。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
       timeoutMs:300000,
-      parameters:requestSchema,
+      parameters:object({...requestSchema.properties,briefMode:{type:'string',enum:['new','continue','reselect'],description:'新独立创作=new；当前方案继续、补充资料或修改=continue；用户明确要求重新选择画幅且未给比例=reselect。默认识别同一当前创作。'}},requestSchema.required),
       async execute(args,exec){
         guard(exec,ctx);
         let resolved=null;
         try{resolved=(dependencies.configSource??(()=>resolveConfig(config)))();}catch{/* 无合法配置时仍允许设计草案。 */}
         const route=resolved?.route;
-        const session=exec.agent.session;
-        // A pre-production draft has no project ID. Only reuse an answer within
-        // the same host turn, and only for an unchanged creative objective.
-        const turn=await currentTurn(exec); // Missing turn identity must never imply a default ratio.
-        const key=Number.isSafeInteger(turn)?JSON.stringify([turn,args.subject,args.goal,args.scene,args.platform,args.durationSeconds,args.campaignType]):null;
-        let brief=recommendBrief(args,route??null);
-        let ratioSelection={status:brief.blockers.some(b=>b.code==='UNSUPPORTED_RATIO')?'unsupported':'user_stated'};
-        if(brief.blockers.some(b=>b.code==='RATIO_CHOICE_REQUIRED')){
-          const previous=ratios.get(session);
-          ratioSelection=key&&previous?.key===key&&!exec.signal?.aborted&&brief.ratioOptions.includes(previous.ratio)
-            ?{status:'selected',ratio:previous.ratio,reused:true}
-            :await askVideoRatio(ctx,exec,brief.ratioOptions);
-          if(ratioSelection.status==='selected'){
-            brief=recommendBrief({...brief.request,ratio:ratioSelection.ratio},route??null);
-          }
-        }
-        if(key&&brief.request.ratio&&brief.ratioOptions.includes(brief.request.ratio)&&!exec.signal?.aborted)
-          ratios.set(session,{key,ratio:brief.request.ratio});
-        else ratios.delete(session);
-        intent.capture(exec,brief,turn);
+        const {briefMode='auto',...request}=args;
+        // Resolve against the current creative request, not the identity of a
+        // transient host session wrapper or an exact wording of the brief.
+        const turn=await currentTurn(exec);
+        let brief=recommendBrief(request,route??null);
+        const ratioSelection=await ratios.resolve({owner:sessionOwner(exec),request:brief.request,options:brief.ratioOptions,turn,mode:briefMode,exec});
+        if(ratioSelection.ratio!==undefined&&ratioSelection.ratio!==brief.request.ratio)
+          brief=recommendBrief({...brief.request,ratio:ratioSelection.ratio},route??null);
+        // A superseded or aborted popup must not replace another active brief.
+        if(['superseded','cancelled'].includes(ratioSelection.status)&&!brief.blockers.some(b=>b.code==='RATIO_CHOICE_REQUIRED'))
+          brief.blockers.push({code:'RATIO_SELECTION_INTERRUPTED',message:'画幅确认已取消或当前简报已变化；请继续最新有效简报。'});
+        if(ratioSelection.status!=='superseded'&&!exec.signal?.aborted)intent.capture(exec,brief,turn);
         const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,inlineImages:route.inlineImages===true,allowAudio:route.allowAudio}:null;
         return {...brief,ratioSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
       },
@@ -216,8 +209,9 @@ export function mount(ctx,config={},dependencies={}) {
     add(()=>referenceAnalysis.clear());
     const drafts=dependencies.drafts??createDirectorDrafts();
     const intent=dependencies.intent??createDirectorIntent();
-    add(()=>{drafts.clear();intent.clear();});
-    for(const tool of makeTools(ctx,config,{...dependencies,drafts,intent,store,materials,visualHost,keyframeHost,referenceAnalysis,research:dependencies.research??research})) {
+    const ratios=dependencies.ratios??createRatioSelection((exec,options)=>askVideoRatio(ctx,exec,options));
+    add(()=>{drafts.clear();intent.clear();ratios.clear();});
+    for(const tool of makeTools(ctx,config,{...dependencies,drafts,intent,ratios,store,materials,visualHost,keyframeHost,referenceAnalysis,research:dependencies.research??research})) {
       add(ctx.tools.register({
         output:{
           schema:{type:'object'},
