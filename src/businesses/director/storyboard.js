@@ -59,8 +59,12 @@ const subset=(values,valid,label)=>{
 };
 function normalizedReference(r,route,attachmentLookup){
   object(r,['id','kind','role','url','attachmentId','source','scope'],'参考素材');
+  const material=r.attachmentId?attachmentLookup(r.attachmentId):null;
+  const declared=material?.materialSource==='product_asset_pack'?material.referenceScope:undefined;
+  if(declared&&r.scope!==undefined&&r.scope!==declared)throw Error('商品素材包图片用途与用户选择不符；请按素材清单 referenceScope 绑定');
+  const scope=declared??r.scope;
   return {id:id(r.id,'参考素材'),kind:choice(r.kind,['image'],'参考类型'),
-    role:choice(r.role,['first_frame','last_frame','reference_image'],'参考用途'),...normalizeReferenceLocator(r,route,attachmentLookup),...(r.attachmentId?{source:'user_provided'}:r.source!==undefined?{source:choice(r.source,['user_provided','user_confirmed','unverified'],'素材来源声明')}:{}),...(r.scope!==undefined?{scope:choice(r.scope,['product_exterior','product_interior','product_full','scene','style'],'素材可见范围')}:{})};
+    role:choice(r.role,['first_frame','last_frame','reference_image'],'参考用途'),...normalizeReferenceLocator(r,route,attachmentLookup),...(r.attachmentId?{source:'user_provided'}:r.source!==undefined?{source:choice(r.source,['user_provided','user_confirmed','unverified'],'素材来源声明')}:{}),...(scope!==undefined?{scope:choice(scope,['product_exterior','product_interior','product_full','scene','style'],'素材可见范围')}:{})};
 }
 function normalizeBible(value,refs){
   object(value,['style','subjects','locations'],'视觉一致性档案');
