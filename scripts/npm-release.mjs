@@ -73,6 +73,9 @@ export function planReleaseVersion(pkg,lock,tags,metadata){
 export function validatePreflight(tag,pkg,lock,tags,metadata,{branch,head,remoteHead,clean}){
   const release=releaseFromTag(tag,pkg,lock);
   if(branch!=='master'||!clean||!head||head!==remoteHead)throw Error('发布预检必须在已提交且与远端 master 一致的干净工作树运行');
+  return validateNextRelease(release,pkg,lock,tags,metadata);
+}
+function validateNextRelease(release,pkg,lock,tags,metadata){
   const target=planReleaseVersion(pkg,lock,tags,metadata);
   if(target!==release.version)throw Error('正式标签必须是下一未占用版本；禁止重用/回退；下一可用版本：'+target);
   validateRegistryMetadata(release,metadata);
@@ -82,6 +85,16 @@ export function validateTagHistory(tag,tags){
   const version=tagVersion(tag);
   if(!Array.isArray(tags)||!tags.includes(tag))throw Error('无法核实当前正式标签，停止打包');
   if(tags.some(t=>typeof t==='string'&&t.startsWith('v')&&stable.test(t.slice(1))&&compare(t.slice(1),version)>0))throw Error('Git 已有更高正式标签，禁止回退发布（失败标签也占用版本）');
+}
+export function validateCiPreflight(tag,pkg,lock,tags,metadata,{head,remoteHead,tagHead,clean,notes}){
+  const release=releaseFromTag(tag,pkg,lock);
+  if(!head||head!==tagHead||head!==remoteHead||!clean)throw Error('标签提交必须与最新远端 master 一致，且 CI 工作树必须干净');
+  validateTagHistory(tag,tags);
+  const pending=notes.split(/^## 待发布[ \t]*\r?$/m)[1]?.split(/^## /m)[0]??'';
+  if(!/^-[ \t]+\S/m.test(pending))throw Error('CHANGELOG 待发布章节缺少变更说明');
+  // The pushed tag is already visible in the full checkout. All other tags
+  // still reserve their versions, including failed releases.
+  return validateNextRelease(release,pkg,lock,tags.filter(t=>t!==tag),metadata);
 }
 const gitRoot=fileURLToPath(new URL('../',import.meta.url));
 function git(args){
@@ -229,7 +242,7 @@ async function main([command,tag,manifest]){
   if(command==='reject-local-publish')throw Error('禁止直接 npm publish；正式发布必须由已授权的 Git 版本标签触发 GitHub Actions OIDC，参见 docs/RELEASE.md');
   if(command==='runtime'){validatePublishRuntime(process.version,tag);console.log('Node/npm 可信发布版本检查通过');return;}
   if(command==='runtime-dist-tag'){validateDistTagRuntime(process.version,tag);console.log('Node/npm OIDC dist-tag 版本检查通过');return;}
-  if(!['next','plan','preflight','prepare','validate','registry','pack','verify','plan-latest','plan-latest-now','verify-latest'].includes(command))throw Error('未知命令，支持 next / plan / preflight / prepare / validate / registry / runtime / runtime-dist-tag / pack / verify / plan-latest / plan-latest-now / verify-latest');
+  if(!['next','plan','preflight','ci-preflight','prepare','validate','registry','pack','verify','plan-latest','plan-latest-now','verify-latest'].includes(command))throw Error('未知命令，支持 next / plan / preflight / ci-preflight / prepare / validate / registry / runtime / runtime-dist-tag / pack / verify / plan-latest / plan-latest-now / verify-latest');
   const pkg=await readJson(new URL('../package.json',import.meta.url));
   if(command==='next'){console.log(nextVersion(tag));return;}
   const lock=await readJson(new URL('../package-lock.json',import.meta.url));
@@ -239,10 +252,21 @@ async function main([command,tag,manifest]){
     const checked=validatePreflight(tag,pkg,lock,snapshot.tags,metadata,snapshot);
     console.log('发布预检通过：v'+checked.version+'；仅检查，不创建标签、不发布。');return;
   }
+  if(command==='ci-preflight'){
+    validatePrepareContext(tag,process.env);
+    const tags=git(['tag','--list','v*']).split('\n').filter(Boolean);
+    const snapshot={
+      head:git(['rev-parse','HEAD']),remoteHead:git(['rev-parse','refs/remotes/origin/master']),
+      tagHead:git(['rev-parse','refs/tags/'+tag+'^{commit}']),clean:!git(['status','--porcelain']),
+      notes:await readFile(new URL('../docs/CHANGELOG.md',import.meta.url),'utf8')
+    };
+    validateCiPreflight(tag,pkg,lock,tags,await registryMetadata(),snapshot);
+    console.log('CI 发布预检通过：'+tag);return;
+  }
   if(command==='prepare'){
     validatePrepareContext(tag,process.env);
     // Checkout must be the exact event tag; the workflow already checks
-    // master ancestry. Ref lookup is read-only, and never creates a tag.
+    // the master tip. Ref lookup is read-only, and never creates a tag.
     if(git(['rev-parse','HEAD'])!==git(['rev-parse','refs/tags/'+tag+'^{commit}']))throw Error('当前工作区不是正式标签指向的提交');
     validateTagHistory(tag,git(['tag','--list','v*']).split('\n').filter(Boolean));
     const prepared=prepareRelease(tag,pkg,lock);

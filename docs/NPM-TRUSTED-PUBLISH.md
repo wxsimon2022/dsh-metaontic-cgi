@@ -37,7 +37,7 @@ Workflow filename 只填文件名，不能填写 `.github/workflows/npm-publish.
 
 ## 4. 发版及验收
 
-正式操作统一见 [RELEASE.md](RELEASE.md)。不得根据旧指南、旧标签或历史脚本发版。打开 [GitHub Actions](https://github.com/wxsimon2022/dsh-metaontic-cgi/actions) 核对 verify、publish、finalize 三个阶段，并在 [npm Versions](https://www.npmjs.com/package/dsh-metaontic-cgi?activeTab=versions) 同时核对公开版本与 `latest`。只有 finalization 成功并核实 SHA512 和 latest 才算完整发布。
+正式操作统一见 [RELEASE.md](RELEASE.md)。推送标签后由 CI 自动核验 SHA512 和 latest。需要排查发布状态时，可查看 [GitHub Actions](https://github.com/wxsimon2022/dsh-metaontic-cgi/actions) 和 [npm Versions](https://www.npmjs.com/package/dsh-metaontic-cgi?activeTab=versions)。
 
 ## 5. 账号安全配置
 

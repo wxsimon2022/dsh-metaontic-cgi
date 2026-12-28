@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {nextVersion,validateRelease,releaseFromTag,prepareRelease,validatePrepareContext,validateTagHistory,planReleaseVersion,validatePreflight,validateRegistryMetadata,checkRegistry,validatePack,verifyPublished,validatePublishRuntime,validateDistTagRuntime,planLatest,readLatestPlan,waitForRegistry} from '../scripts/npm-release.mjs';
+import {nextVersion,validateRelease,releaseFromTag,prepareRelease,validatePrepareContext,validateTagHistory,planReleaseVersion,validatePreflight,validateCiPreflight,validateRegistryMetadata,checkRegistry,validatePack,verifyPublished,validatePublishRuntime,validateDistTagRuntime,planLatest,readLatestPlan,waitForRegistry} from '../scripts/npm-release.mjs';
 const pkg=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'));
 const lock=JSON.parse(await readFile(new URL('../package-lock.json',import.meta.url),'utf8'));
 const release=validateRelease('v'+pkg.version,pkg,lock);
@@ -188,10 +188,24 @@ test('仅正式 GitHub tag 事件允许修改 CI 打包版本；已存在更高�
 test('verify 必须先按 tag 同步再安装构建；后续只校验并发布同一产物，不更新源码',async()=>{
  const workflow=await readFile(new URL('../.github/workflows/npm-publish.yml',import.meta.url),'utf8');
  const [verify,rest]=workflow.split('\n  publish:');
- assert.ok(verify.indexOf('npm-release.mjs registry')<verify.indexOf('npm-release.mjs prepare'));
+ assert.match(verify,/fetch-depth: 0/);
+ assert.match(verify,/npm-release\.mjs ci-preflight "\$GITHUB_REF_NAME"/);
+ assert.ok(verify.indexOf('npm-release.mjs ci-preflight')<verify.indexOf('npm-release.mjs prepare'));
  assert.ok(verify.indexOf('npm-release.mjs prepare')<verify.indexOf('npm-release.mjs validate'));
  assert.ok(verify.indexOf('npm-release.mjs validate')<verify.indexOf('npm ci'));
  assert.ok(verify.indexOf('npm ci')<verify.indexOf('npm run check'));
  assert.doesNotMatch(rest,/npm-release\.mjs prepare/);
  assert.doesNotMatch(workflow,/git (?:push|tag|commit)\b|contents: write|npm version/);
+});
+
+test('CI 在已推送标签的分离 HEAD 上校验 master、发布说明和下一版本',()=>{
+ const snapshot={head:'a',remoteHead:'a',tagHead:'a',clean:true,notes:'# 记录\r\n## 待发布\r\n\r\n- 新功能'};
+ const check=(patch={},tag='v0.2.0',published='0.1.98',tags=['v0.1.99',tag])=>
+   validateCiPreflight(tag,pkg,lock,tags,{name:pkg.name,versions:{[published]:{}}},{...snapshot,...patch});
+ assert.equal(check().version,'0.2.0');
+ for(const patch of [{remoteHead:'b'},{tagHead:'b'},{clean:false}])assert.throws(()=>check(patch),/master/);
+ for(const notes of ['', '## 待发布\n\n## 已发布\n- 旧记录'])assert.throws(()=>check({notes}),/变更说明/);
+ assert.throws(()=>check({},'v0.2.1'),/下一可用版本/);
+ assert.throws(()=>check({},'v0.2.0','0.2.0'),/下一可用版本/);
+ assert.throws(()=>check({},'v0.2.0','0.1.98',['v0.1.99']),/当前正式标签/);
 });

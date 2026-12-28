@@ -24,8 +24,8 @@
 - 成品包含 package.json、dist、cordis.patch.yml、locale、presets/icons、icon.svg、README、plugin-detail.md、docs、第三方声明。
 - npm 标准文件名 dsh-metaontic-cgi-<version>.tgz；若另行提供 DSH 本地安装包，使用同一经过验收的 tgz。
 
-## 3. 构建与验收
-从最新授权的目标分支及干净工作树开始：
+## 3. 开发阶段的构建与验收
+以下步骤供开发测试使用，发版时无需重复执行。开发验收从干净工作树开始。
 ```bash
 npm ci
 npm run check
@@ -40,43 +40,36 @@ npm pack
 - 项目采用三段正式版本号 major.minor.patch，第三位范围 0–99，第二位范围 0–9；第三位到 100 时归零并向第二位进一，第二位到 10 时归零并向第一位进一。例如 0.1.98 → 0.1.99 → 0.2.0；0.9.99 → 1.0.0。
 - 正式 Git 标签统一为 `v<major>.<minor>.<patch>`（如 `v0.1.23`），无前导零、不接受预发行/构建后缀。**正式发布版本只取 Git Tag**，源码 package.json 与 lock 顶层/根包版本仍需内部一致，但只是开发版本，不要求与新 Tag 相等，也不再为了发版修改并提交它们。
 - verify 阶段先校验标签、包名、固定仓库、registry、源码锁文件及 npm 是否已占用；在只读权限的临时 CI checkout 中执行 `node scripts/npm-release.mjs prepare "$GITHUB_REF_NAME"`，仅同步 package.json.version、package-lock.json.version 和 lock 根包 version，保持所有依赖版本与完整性不变。随后严格校验三处版本等于 Tag，再安装依赖、构建、测试、打包。实际 tgz 的 package.json、dist/build-info.json、文件名及 SHA512 均须匹配；publish/finalize 不再次同步版本、不重建包、不修改仓库。
-- `npm run --silent release:next -- 0.1.22` 仅按给定版本计算进位；不可作为发版依据。正式发版先运行 `npm run --silent release:plan`，以远端及本地全部正式 Git 标签和公开 npm 正式版本中的最高值计算下一未占用版本，包括失败标签，**不以源码开发版本计算**。网络失败、版本异常或 registry 无法核实必须停止。
-- 日常开发维护 [CHANGELOG.md](CHANGELOG.md) 中的用户可见变更说明。发版无需单独的版本 PR；待发布内容必须已合入最新 master，并验收代码与锁定依赖。npm Versions 审核中的版本可能尚未出现在公共 registry，人工核对后才可创建新 Tag。
-- 历史失败标签（例如旧流程 v0.1.21、v0.1.22）必须保留。不可删除、移动、覆盖、重跑错误上传或重新发布，下一标签必须取自最新 master 已合入的新流程。新流程不改变历史标签所包含的旧工作流。
+- 用户未指定版本时，同步远端 master 和正式标签，按本地及远端最高正式标签递增，包括失败标签。可用 `npm run --silent release:next -- <去掉 v 的版本号>` 计算进位。用户指定的版本也必须符合下一版本规则，禁止覆盖、回退、删除或移动历史标签。
+- 日常开发维护 [CHANGELOG.md](CHANGELOG.md)，发版时无需单独修改版本文件、提交或创建 PR。
 
 ## 5. Git 标签触发 npm 自动发布
 
-### 发布前置条件
+### 日常发版
 
-本包已通过 npm Trusted Publishing 完成正式发布（v0.0.6 的 verify、publish、finalize 均成功，且核实 npm `latest` 为 0.0.6）。保持同一 npm 包、GitHub 仓库、工作流与 environment 绑定：详细字段见 [可信发布配置教程](NPM-TRUSTED-PUBLISH.md)。
-
-- 唯一认证方式为 GitHub OIDC；不配置或读取长期 npm 发布凭据。禁止从本地、普通 CI、非正式标签直接发布，也禁止绕过项目发布门禁。
-- npm 包必须已存在；registry 查询失败、可信发布配置失效或 OIDC 不可用时停止发布，修复原绑定后再继续。
-- GitHub 的 `npm-publish` 环境仅允许授权的正式发布标签；保护 master 及版本标签。npm 侧须允许 `npm publish` 与 `npm dist-tag`。不引入其他发布工作流。
-
-### 正式发版
-经明确授权发布，且待发布功能已合入 master、完成测试/安装验收后，由授权用户创建并推送**一个**新正式标签。先核对 [npm Versions](https://www.npmjs.com/package/dsh-metaontic-cgi?activeTab=versions)（包括 Validating/审核中）及 Actions，确认前一版已结束、目标版本未被接收。用以下命令只从最新干净 master 计划和预检；仅在明确要真实发布且人工核对通过时执行整个命令序列。
+用户明确要求“发版”即授权执行一次。以最新远端 master 为目标，创建并推送一个正式标签。无需切换分支、清理工作区或提交本地改动。以下命令中的 `TAG` 为已选定的完整标签名（含 v）。
 
 ```bash
-git switch master
-git pull --ff-only
-git status --short # 必须干净
-VERSION=$(npm run --silent release:plan) || exit 1
-npm run release:preflight -- "v$VERSION" || exit 1
-# 人工核对 npm Versions / Actions 及已授权目标；预检本身不授权发布。
-git tag -a "v$VERSION" -m "Release v$VERSION"
-git push origin "v$VERSION"
+git fetch --tags origin refs/heads/master:refs/remotes/origin/master || exit 1
+git tag -a "${TAG:?}" -m "Release $TAG" refs/remotes/origin/master &&
+git push origin "refs/tags/$TAG"
 ```
 
-不再执行 npm version、不为发版单独提交版本文件、不使用源码 package.json.version 决定 Tag。不修改历史标签。`release:preflight` 只读检查 HEAD 为远端 master、工作树干净、标签为下一未占用版本、npm 未存在且不回退；仍需复核审核中版本。网络失败必须停止。
+fetch 失败时停止。未指定版本时在 fetch 成功后选取版本，再执行后两条命令。推送成功即完成本次操作，报告标签和提交，说明 npm 发布由 CI 接手。无需再次确认、运行本地测试或打包、安装验收、人工查看 npm Versions 或 Actions，也无需等待 CI。`release:plan` 和 `release:preflight` 仅供排查时选用。推送失败时先确认远端状态，禁止强推或自动换号重发。
 
-`.github/workflows/npm-publish.yml` 仅响应新推送的正式版本标签（标签移除/移动、PR、普通分支推送和合并不发布）。Actions 按仓库串行执行；请等待一版完成并确认 latest 后再推下一标签。
+### CI 自动发布
+
+仅允许 GitHub Actions 通过 npm Trusted Publishing（OIDC）发布，沿用 `npm-publish` 环境及[可信发布绑定](NPM-TRUSTED-PUBLISH.md)。禁止本地发布、长期 npm Token 和备用发布方式。
+
+`.github/workflows/npm-publish.yml` 仅响应新推送的正式版本标签（标签移除/移动、PR、普通分支推送和合并不发布）。Actions 按仓库串行执行；每次授权只推送一个标签。
+
+`verify` 在完整检出后、改写版本前自动执行预检。标签指向的提交、HEAD 与检出时的远端 master 必须一致，CI 工作树须干净。`docs/CHANGELOG.md` 的“待发布”章节至少应有一条以 `- ` 开头的说明。计算下一版本时仅排除本次推送的标签，保留其他正式标签（含失败标签）及 npm 公开正式版本。跳号、回退和重复版本均阻止上传。公开 registry 可能暂未列出审核中的版本，上传状态不明时按异常恢复流程处理。
 
 ### 自动化发版状态（verify → publish → finalize）
 
 | 阶段 | 实际动作 | 完成含义 |
 | --- | --- | --- |
-| verify | Node 22，检查 master 祖先、标签和发布身份、registry；仅在临时 checkout 按 Tag 同步根包三处版本，严格校验，npm ci、构建、测试、dry-run、实际 tgz 白名单、内部版本及 SHA512/SHA256 | 产物验收通过，尚未发布 |
+| verify | Node 22，执行 `ci-preflight`，检查最新 master、标签、发布身份、锁文件、发布说明和公开 registry；仅在临时 checkout 按 Tag 同步根包三处版本，严格校验，npm ci、构建、测试、dry-run、实际 tgz 白名单、内部版本及 SHA512/SHA256 | 产物验收通过，尚未发布 |
 | publish | 下载同一产物、检查 SHA256、再次查 registry；Node 24（可信发布最低 Node 22.14.0、npm 11.5.1），仅 OIDC `npm publish <tgz> --ignore-scripts --access public --tag latest` | npm 已接收上传；新版本可能仍在自动审核，不能直接宣布上架 |
 | finalize | 独立下载同一产物；等待版本公开、核对 SHA512；检查包元数据及 `latest`；若指向旧版/缺失且新版本为最高正式版本，使用 OIDC `npm dist-tag add dsh-metaontic-cgi@<version> latest`；最后重新验证 `latest` 和 SHA512 | 公开版本可安装，且默认安装指向该版本 |
 

@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 
-# One npm release at a time. Push the next tag after the previous run finishes.
+# One npm release at a time.
 concurrency:
   group: npm-publish-${{ github.repository }}
   cancel-in-progress: false
@@ -24,15 +24,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Ensure release commit is on master
-        run: git merge-base --is-ancestor HEAD refs/remotes/origin/master
       - name: Set up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: '22'
           package-manager-cache: false
-      - name: Validate tag and registry version
-        run: node scripts/npm-release.mjs registry "$GITHUB_REF_NAME"
+      - name: Check master tip, release notes, tag sequence and npm availability
+        run: node scripts/npm-release.mjs ci-preflight "$GITHUB_REF_NAME"
       - name: Synchronize package version from Git tag
         # Only this checkout is modified; no commit, push, or token permission.
         run: |
