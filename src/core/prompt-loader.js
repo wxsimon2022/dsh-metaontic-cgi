@@ -4,7 +4,8 @@ const cache = new Map();
 // 只读取代码清单产生的固定相对路径；用户输入不作为文件路径。
 function loadBundled(path) {
   if(!cache.has(path)) {
-    const value=readFileSync(new URL('../prompts/'+path,import.meta.url),'utf8').trim();
+    // Keep transmitted text and prompt budgets identical after a Windows checkout.
+    const value=readFileSync(new URL('../prompts/'+path,import.meta.url),'utf8').replace(/\r\n?/g,'\n').trim();
     if(!value) throw new Error('提示词模块为空：'+path);
     cache.set(path,value);
   }
