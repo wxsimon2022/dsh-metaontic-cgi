@@ -19,7 +19,9 @@ export const requestSchema=object({
   pronunciations:{...pronunciationSchema,description:"仅填用户明确提供/纠正的普通话读音；导演建议使用镜头 pronunciationHints。"},
   dialogue:arr(object({speaker:str,line:str},['speaker','line']),30)
 },['scene','subject','goal']);
+export const treatmentTextLimit=500;
+const treatmentText={type:'string',maxLength:treatmentTextLimit};
 export const treatmentSchema=object({
-  coreMessage:str,hook:str,development:str,ending:str,visualStyle:str,soundDesign:str
+  coreMessage:treatmentText,hook:treatmentText,development:treatmentText,ending:treatmentText,visualStyle:treatmentText,soundDesign:treatmentText
 },['coreMessage','hook','development','ending','visualStyle','soundDesign']);
 export const creativeSchema=object({request:requestSchema,treatment:treatmentSchema},['request','treatment']);

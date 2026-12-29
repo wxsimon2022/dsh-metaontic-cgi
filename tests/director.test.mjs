@@ -55,7 +55,7 @@ test('DSH 模拟宿主：作用域、导演与制作工具、卸载清理',async
   const fields=tools.get('cgi_director_draft_fields');
   assert.throws(()=>fields.execute({sections:['subject']},ordinary),/预设/);
   const guide=fields.execute({sections:['subject','campaign']},director);
-  assert.equal(guide.sections.subject.fields.lockedDetails,'text');
+  assert.equal(guide.sections.subject.fields.lockedDetails.type,'text');
   assert.deepEqual(JSON.parse(fields.output.render({},guide)[0].text),guide);
   for(const tool of tools.values()){
     assert.deepEqual(tool.output.schema,{type:'object'});

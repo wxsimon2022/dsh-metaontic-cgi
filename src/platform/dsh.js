@@ -24,6 +24,7 @@ import {askVideoSpecs} from './brief-question.js';
 import {createBriefSelection} from './brief-selection.js';
 import {presentPlan,splitPromptVisibility,promptVisibilitySchema,summarizeProduction} from './plan-presentation.js';
 import {createDirectorDrafts,draftGuide,DraftFieldError,directorDraftSchema,draftCompileSchema,directorDraftOpenSchema,directorDraftPatchSchema,directorDraftBatchSchema} from './director-drafts.js';
+import {writeInstructions} from './draft-contract.js';
 import {createGuideDelivery,featureSources} from './draft-guide.js';
 import {createPerformanceTracker} from './performance.js';
 import {createDirectorIntent,currentTurn} from './director-intent.js';
@@ -180,13 +181,13 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_draft_patch',
-      description:'字段不明先查 cgi_director_draft_fields。微包回退与定点修复方式，必须使用真实 draftId。section 选模块，subject/location/shot/reference/group/effect/motionEvent 必须给 entryId（effect/motionEvent 为对应 shotId，其他为条目 id）。fields 每次最多12个短字段，单次 JSON 不超过4800 UTF-8字节，内部自动拆包；在限额内合并同一条目的短字段，优先一次写完，每次 text 最多240字符，长段独立发。path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。失败先 status 核对 unfinished/nextChunk，仅重试失败字段。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
+      description:'字段不明先查 cgi_director_draft_fields。微包回退与定点修复方式，必须使用真实 draftId。section 选模块，重复条目用 entryId。shot/effect/motionEvent 也可用 shotNo 从1连续编号，自动关联 shot_1 等，按镜头 endMs 推导相邻起点。'+writeInstructions+'path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。committed=false 按 retry 处理：resend_patch 修正后重发本次全部字段，split_request 拆小请求。传输结果未知先查 status 和 nextChunk。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
       parameters:directorDraftPatchSchema,
       execute(args,exec){return writeDraft('patch',args,exec);},
     },
     {
       name:'cgi_director_draft_batch',
-      description:'未知路径或枚举先查 cgi_director_draft_fields。批量短字段草稿：同一 draftId 的1–4个 packets，优先1400字符内，合计硬上限4800 UTF-8字节。每 packet 最多12字段，内部按字段自动拆包，单项 text 最长240字符，长文按 patch 分段，不重复 draftId。原子写入，任一字段错误全部不写；JSON传输失败查 status 再用微包。无生成或计费。',
+      description:'未知路径或枚举先查 cgi_director_draft_fields。批量短字段草稿：同一 draftId 的 packets。'+writeInstructions+'原子写入。resend_batch 修正后整批重发，split_request 拆小请求。JSON传输失败查 status 再用微包。无生成或计费。',
       parameters:directorDraftBatchSchema,
       execute(args,exec){return writeDraft('batch',args,exec);},
     },

@@ -8,6 +8,18 @@ const phase=name=>name.includes('rules')?'rules':name.includes('draft')&&!name.i
   name.includes('status')||name.includes('download')||name.includes('submit')?'video_io':
   name.includes('brief')||name.includes('research')||name.includes('materials')||name.includes('assets')?'brief':'other';
 function size(value){try{const s=JSON.stringify(value??null);return {characters:s.length,bytes:Buffer.byteLength(s)};}catch{return {characters:0,bytes:0};}}
+// Bounded categories only. Never use an arbitrary field path or error text as a key.
+const draftCodes=new Set(['DRAFT_LIMIT','DRAFT_PATH','DRAFT_VALUE','DRAFT_PACKET','DRAFT_CHUNK','DRAFT_ENUM']);
+function recordDraft(group,result){
+  if(result?.committed===true)group.commits=(group.commits??0)+1;
+  if(result?.committed!==false)return;
+  group.rejected=(group.rejected??0)+1;
+  const reasons=group.reasons??={};
+  for(const issue of result.issues??[]){
+    const code=draftCodes.has(issue.code)?issue.code:'other';
+    reasons[code]=(reasons[code]??0)+1;
+  }
+}
 export function createPerformanceTracker({clock=()=>performance.now(),capacity=48,creationIdFor=()=>null}={}){
   const sessions=new Map(),creations=new Map();
   function record(owner,name,start,args,result,failed,creationId){
@@ -29,12 +41,14 @@ export function createPerformanceTracker({clock=()=>performance.now(),capacity=4
       }
       const blocked=['needs_revision','unavailable','blocked','submission_unknown'].includes(result?.status);
       if(blocked)g.businessBlocks=(g.businessBlocks??0)+1;
+      if(key==='draft')recordDraft(g,result);
       groups.set(key,g);
       if(typeof creationId==='string'&&/^[a-f0-9-]{36}$/.test(creationId)){
         let scoped=creations.get(owner);
         if(!scoped){if(creations.size>=capacity)creations.delete(creations.keys().next().value);scoped=new Map();creations.set(owner,scoped);}
         const trace=scoped.get(creationId)??{calls:0,wallMs:0,inputBytes:0,outputBytes:0,failures:0,businessBlocks:0,phases:{}};
         const stage=trace.phases[key]??{calls:0,wallMs:0};
+        if(key==='draft')recordDraft(stage,result);
         stage.calls++;stage.wallMs+=ms;trace.phases[key]=stage;
         trace.calls++;trace.wallMs+=ms;trace.inputBytes+=a.bytes;trace.outputBytes+=b.bytes;trace.failures+=failed?1:0;trace.businessBlocks+=blocked?1:0;
         if(scoped.size>=8&&!scoped.has(creationId))scoped.delete(scoped.keys().next().value);

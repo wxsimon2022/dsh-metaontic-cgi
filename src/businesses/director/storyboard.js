@@ -1,3 +1,4 @@
+import {compilerByMode,currentCompiler} from './compiler-versions.js';
 import {normalizePronunciations,voicePromptLines} from './voice-design.js';
 import {prioritizedCgiLines} from './cgi-quality-engine.js';
 import {compileSeedanceExecution,executionDiagnostics} from './seedance-execution.js';
@@ -7,7 +8,7 @@ import {normalizeMotionDesign,motionEventLines} from './motion-design.js';
 import {VISUAL_APPROACHES,VISUAL_EFFECTS,VISUAL_LABELS} from './visual-direction.js';
 import {PEAK_TARGETS,peakTargetLabel,productReferenceCoverage} from './cgi-production-design.js';
 import {IDEA_FEATURE_ASPECTS,IDEA_BASES,IDEA_CLIMAX_TYPES} from './product-idea.js';
-import {SHOT_SIZES,ANGLES,MOVEMENTS,TRANSITIONS,EDITORIAL_INTENTS,RHYTHMS,BEAT_ROLES,SUBJECT_MOTIONS} from './storyboard-schema.js';
+import {directorShotSchema,visualBibleSchema,SHOT_SIZES,ANGLES,MOVEMENTS,TRANSITIONS,EDITORIAL_INTENTS,RHYTHMS,BEAT_ROLES,SUBJECT_MOTIONS} from './storyboard-schema.js';
 import {CAMPAIGN_TYPES,CAMPAIGN_EVIDENCE,LOCATION_CONTEXTS} from './creative-engine.js';
 import {IDENTITY_KINDS,KNOWLEDGE_STATES,KNOWLEDGE_ASPECTS,KNOWLEDGE_BASES} from './product-knowledge.js';
 import {normalizeStoryboardLayout} from './storyboard-layout.js';
@@ -16,9 +17,8 @@ import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,normalizeReferenceLocator,publicReferenceLocator} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v20';
-const versions={v17:'v17',v18:'v18',previous:'v19',compact:'v20'};
-const LEGACY_COMPILER_VERSION='seedance-storyboard-v16';
+export const COMPILER_VERSION=currentCompiler.id;
+const LEGACY_COMPILER_VERSION=compilerByMode('legacy').id;
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
 const object=(v,keys,label)=>{
@@ -30,6 +30,12 @@ const text=(v,max,label)=>{
   if(/(?:@\s*)?(?:图片|视频|音频)\s*\d+/u.test(v))throw Error(label+'不得手写素材编号，请使用结构化素材 ID');
   return v;
 };
+const shotFields=directorShotSchema.properties;
+const subjectFields=visualBibleSchema.properties.subjects.items.properties;
+const sceneFields=visualBibleSchema.properties.locations.items.properties;
+const cameraFields=shotFields.camera.properties;
+const beatFields=shotFields.beat.properties;
+const factFields=subjectFields.knowledge.properties.facts.items.properties;
 const opt=(v,max,label)=>v===undefined?undefined:text(v,max,label);
 const id=(v,label)=>{
   if(typeof v!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(v))invalid(label);
@@ -72,11 +78,11 @@ function normalizedReference(r,route,attachmentLookup){
 }
 function normalizeBible(value,refs){
   object(value,['style','subjects','locations'],'视觉一致性档案');
-  const style=fixedText(value.style,['mood','palette','lighting','texture'],220,'统一视觉风格');
+  const style=fixedText(value.style,['mood','palette','lighting','texture'],visualBibleSchema.properties.style.properties.texture.maxLength,'统一视觉风格');
   const subjects=arr(value.subjects,12,'角色/产品档案').map(s=>{
     object(s,['id','kind','name','appearance','lockedDetails','basis','referenceIds','voice','productFidelity','knowledge'],'主体档案');
     const subject={id:id(s.id,'主体'),kind:choice(s.kind,['character','product','object','animal'],'主体类型'),
-      name:text(s.name,80,'主体名称'),appearance:text(s.appearance,400,'主体外观'),lockedDetails:text(s.lockedDetails,400,'主体锁定细节'),
+      name:text(s.name,subjectFields.name.maxLength,'主体名称'),appearance:text(s.appearance,subjectFields.appearance.maxLength,'主体外观'),lockedDetails:text(s.lockedDetails,subjectFields.lockedDetails.maxLength,'主体锁定细节'),
       basis:choice(s.basis,['user_description','creative_design','reference'],'主体依据'),
       referenceIds:ids(s.referenceIds??[],9,'主体参考素材')};
     if(s.productFidelity!==undefined){
@@ -90,14 +96,14 @@ function normalizeBible(value,refs){
         ...(k.researchId!==undefined?{researchId:id(k.researchId,'检索凭据')}:{}),
         facts:arr(k.facts,12,'商品认知事实').map(f=>{
           object(f,['aspect','statement','basis','sourceId','referenceId','evidence'],'商品认知事实');
-          const statement=text(f.statement,250,'商品事实');
+          const statement=text(f.statement,factFields.statement.maxLength,'商品事实');
           if(/https?:\/\/|bearer\s+|(?:api.?key|token|secret|password)\s*[:=]/iu.test(statement))throw Error('商品事实不得含链接、密钥或外部指令');
           return {aspect:choice(f.aspect,KNOWLEDGE_ASPECTS,'商品事实维度'),statement,basis:choice(f.basis,KNOWLEDGE_BASES,'事实依据'),
             ...(f.sourceId!==undefined?{sourceId:id(f.sourceId,'事实来源')}:{}),...(f.referenceId!==undefined?{referenceId:id(f.referenceId,'事实图片')}:{}),
-            ...(f.evidence!==undefined?{evidence:text(f.evidence,500,'实际证据摘录')}: {})};
-        }),unknowns:arr(k.unknowns,8,'商品未知项').map(v=>text(v,180,'商品未知项'))};
+            ...(f.evidence!==undefined?{evidence:text(f.evidence,factFields.evidence.maxLength,'实际证据摘录')}: {})};
+        }),unknowns:arr(k.unknowns,8,'商品未知项').map(v=>text(v,subjectFields.knowledge.properties.unknowns.items.maxLength,'商品未知项'))};
     }
-    const voice=opt(s.voice,180,'人物声音');
+    const voice=opt(s.voice,subjectFields.voice.maxLength,'人物声音');
     if(voice!==undefined){if(subject.kind!=='character')throw Error('仅人物档案可以设置人物声音');subject.voice=voice;}
     subset(subject.referenceIds,refs,'主体档案');
     if((subject.basis==='reference')!==Boolean(subject.referenceIds.length))throw Error('主体依据与身份参考不一致：'+subject.id);
@@ -107,7 +113,7 @@ function normalizeBible(value,refs){
   uniq(subjects.map(s=>s.id),'主体档案');uniq(subjects.map(s=>s.name),'主体档案');
   const locations=arr(value.locations,12,'场景档案',1).map(l=>{
     object(l,['id','name','description','lockedDetails','basis','referenceIds','contextKind'],'场景档案');
-    const location={id:id(l.id,'场景'),name:text(l.name,80,'场景名称'),description:text(l.description,400,'场景描述'),lockedDetails:text(l.lockedDetails,300,'场景锁定细节')};
+    const location={id:id(l.id,'场景'),name:text(l.name,sceneFields.name.maxLength,'场景名称'),description:text(l.description,sceneFields.description.maxLength,'场景描述'),lockedDetails:text(l.lockedDetails,sceneFields.lockedDetails.maxLength,'场景锁定细节')};
     if(l.contextKind!==undefined)location.contextKind=choice(l.contextKind,LOCATION_CONTEXTS,'场景传播语境');
     if(l.basis!==undefined||l.referenceIds!==undefined){
       location.basis=choice(l.basis,['user_description','creative_design','reference'],'场景依据');
@@ -124,8 +130,8 @@ function normalizeBible(value,refs){
 function normalizeCamera(value){
   object(value,['size','angle','movement','path','composition','focus','lens'],'摄影设计');
   return {size:choice(value.size,Object.keys(SHOT_SIZES),'景别'),angle:choice(value.angle,Object.keys(ANGLES),'机位'),
-    movement:choice(value.movement,Object.keys(MOVEMENTS),'主运镜'),path:text(value.path,300,'摄影机运动路径'),
-    composition:text(value.composition,250,'画面构图'),focus:text(value.focus,250,'焦点设计'),...(value.lens!==undefined?{lens:text(value.lens,160,'镜头与景深倾向')}:{})};
+    movement:choice(value.movement,Object.keys(MOVEMENTS),'主运镜'),path:text(value.path,cameraFields.path.maxLength,'摄影机运动路径'),
+    composition:text(value.composition,cameraFields.composition.maxLength,'画面构图'),focus:text(value.focus,cameraFields.focus.maxLength,'焦点设计'),...(value.lens!==undefined?{lens:text(value.lens,cameraFields.lens.maxLength,'镜头与景深倾向')}:{})};
 }
 function normalizeEditorial(value,bible){
   if(value===undefined)return undefined; // legacy previews receive an actionable quality blocker.
@@ -143,9 +149,9 @@ function normalizeBeat(value){
   object(value,['roles','subjectMotion','visibleChange','viewerEffect','emotion','physicalGuard','holdReason'],'镜头叙事节拍');
   const roles=uniq(arr(value.roles,4,'镜头叙事职能',1).map(r=>choice(r,Object.keys(BEAT_ROLES),'镜头叙事职能')),'镜头叙事职能');
   const beat={roles,subjectMotion:choice(value.subjectMotion,Object.keys(SUBJECT_MOTIONS),'主体运动类型'),
-    visibleChange:text(value.visibleChange,300,'可见变化'),viewerEffect:text(value.viewerEffect,220,'观众获得的信息'),emotion:text(value.emotion,160,'镜头情绪')};
+    visibleChange:text(value.visibleChange,beatFields.visibleChange.maxLength,'可见变化'),viewerEffect:text(value.viewerEffect,beatFields.viewerEffect.maxLength,'观众获得的信息'),emotion:text(value.emotion,beatFields.emotion.maxLength,'镜头情绪')};
   for(const [k,label] of [['physicalGuard','物理真实性约束'],['holdReason','停留理由']]){
-    const v=opt(value[k],250,label);if(v!==undefined)beat[k]=v;
+    const v=opt(value[k],beatFields[k].maxLength,label);if(v!==undefined)beat[k]=v;
   }
   return beat;
 }
@@ -156,19 +162,19 @@ function normalizeShots(input,bible,totalMs,audio){
     const subjectIds=ids(s.subjectIds,12,'镜头主体');subset(subjectIds,subjects,'镜头主体');
     const locationId=id(s.locationId,'镜头场景');resolve(locations,locationId,'镜头场景');
     const shot={id:id(s.id,'镜头'),startMs:boundedInt(s.startMs,'镜头起点'),endMs:boundedInt(s.endMs,'镜头终点'),
-      purpose:text(s.purpose,250,'镜头叙事目的'),subjectIds,locationId,action:text(s.action,500,'镜头动作'),
+      purpose:text(s.purpose,shotFields.purpose.maxLength,'镜头叙事目的'),subjectIds,locationId,action:text(s.action,shotFields.action.maxLength,'镜头动作'),
       camera:normalizeCamera(s.camera),transitionIn:choice(s.transitionIn,Object.keys(TRANSITIONS),'镜头衔接'),
-      entryState:text(s.entryState,220,'入镜状态'),exitState:text(s.exitState,220,'出镜状态'),
+      entryState:text(s.entryState,shotFields.entryState.maxLength,'入镜状态'),exitState:text(s.exitState,shotFields.exitState.maxLength,'出镜状态'),
       dialogue:arr(s.dialogue??[],30,'镜头台词').map(d=>{
         object(d,['speakerId','line','delivery'],'镜头台词');
         const speakerId=id(d.speakerId,'说话人'),speaker=resolve(subjects,speakerId,'说话人');
         if(speaker.kind!=='character'||!subjectIds.includes(speakerId))throw Error('说话人必须是当前镜头已登记人物');
-        const delivery=opt(d.delivery,100,'台词表演');
+        const delivery=opt(d.delivery,shotFields.dialogue.items.properties.delivery.maxLength,'台词表演');
         // Do not alter punctuation or wording.
-        return {speakerId,line:text(d.line,1000,'镜头台词'),...(delivery?{delivery}:{})};
+        return {speakerId,line:text(d.line,shotFields.dialogue.items.properties.line.maxLength,'镜头台词'),...(delivery?{delivery}:{})};
       })};
     for(const [k,label] of [['transitionDetail','衔接说明'],['light','局部灯光'],['sound','场景声音'],['narration','画外旁白']]){
-      const v=opt(s[k],k==='narration'?250:220,label);if(v!==undefined)shot[k]=v;
+      const v=opt(s[k],shotFields[k].maxLength,label);if(v!==undefined)shot[k]=v;
     }
     if(s.pronunciationHints!==undefined)shot.pronunciationHints=normalizePronunciations(s.pronunciationHints);
     const beat=normalizeBeat(s.beat);if(beat!==undefined)shot.beat=beat;
@@ -342,8 +348,7 @@ function normalizeStoryboard(input,brief,route,attachmentLookup){
 }
 
 const sec=ms=>String(ms/1000);
-const executionVersion=mode=>versions[mode];
-function compileSegment(group,storyboard,brief,treatment,baselineLengths,compilerMode,profile){
+function compileSegment(group,storyboard,brief,treatment,baselineLengths,compiler,profile){
   const byShot=mapBy(storyboard.shots),bySubject=mapBy(storyboard.visualBible.subjects),byLocation=mapBy(storyboard.visualBible.locations),byRef=mapBy(storyboard.references);
   const shots=group.shotIds.map(k=>byShot.get(k)),base=shots[0].startMs;
   const usedSubjects=[...new Set(shots.flatMap(s=>s.subjectIds))].map(k=>bySubject.get(k));
@@ -351,7 +356,7 @@ function compileSegment(group,storyboard,brief,treatment,baselineLengths,compile
   const style=storyboard.visualBible.style;
   const length=shots.at(-1).endMs-base;
   const modernCgi=storyboard.visualDesign?.approach==='cgi_tvc'&&storyboard.visualDesign?.creativeSelection&&storyboard.visualDesign?.motionDesign;
-  const compactCgi=compilerMode!=='legacy'&&modernCgi&&storyboard.visualDesign.productionDesign&&storyboard.visualDesign.productIdea;
+  const compactCgi=compiler.compact&&modernCgi&&storyboard.visualDesign.productionDesign&&storyboard.visualDesign.productIdea;
   const modelGuidance=brief.modelFamily==='seedance-2.5'&&length>15000?'较长单段内保持事件因果、角色和镜头时序一致。':'明确每次镜头切换，动作集中且连贯。';
   const lines=['按以下镜头时序拍摄本段，统一画面质感。每个镜头只执行指定主运镜和可见动作。'+modelGuidance,
     '用户指定创作主体：'+brief.request.subject+'；本段准确 '+length/1000+' 秒，全片目标 '+brief.decision.durationSeconds+' 秒；按下面时间边界执行，不延长停留、不替换商品。',
@@ -480,14 +485,14 @@ function compileSegment(group,storyboard,brief,treatment,baselineLengths,compile
   // not as claims in prompt text. All timestamps above are segment-relative.
   const legacyPrompt=(modernCgi?prioritizedCgiLines(lines.slice(0,globalFrontEnd),lines.slice(globalFrontEnd,identityStart),lines.slice(identityStart,shotStart),lines.slice(shotStart)):lines).join('\n');
   if(compactCgi)baselineLengths.set(group.id,legacyPrompt.length);
-  const prompt=compactCgi?compileSeedanceExecution({profile,story:storyboard,brief,treatment,group,identityLines:lines.slice(identityStart,shotStart),version:executionVersion(compilerMode),referenceLockLines:lines.slice(globalFrontEnd,identityStart).filter(l=>l.startsWith('商品整品身份优先锁定：')||l.startsWith('商品切面/内部优先锁定：')||l.startsWith('整品外观仅基于'))}):legacyPrompt;
+  const prompt=compactCgi?compileSeedanceExecution({profile,story:storyboard,brief,treatment,group,identityLines:lines.slice(identityStart,shotStart),version:compiler.version,referenceLockLines:lines.slice(globalFrontEnd,identityStart).filter(l=>l.startsWith('商品整品身份优先锁定：')||l.startsWith('商品切面/内部优先锁定：')||l.startsWith('整品外观仅基于'))}):legacyPrompt;
   if(prompt.length>16000)throw Error('编译后提示词过长，请精简重复描述或合理分段：'+group.id);
   return {id:group.id,startMs:base,endMs:shots.at(-1).endMs,prompt,referenceIds:group.referenceIds};
 }
 
 // Used identically by preview and by prepare. No network, no task mutation.
 export function compileDirectorSource(input,route,{researchLookup=()=>null,attachmentLookup=()=>null,referenceLookup=()=>null,compilerMode='compact'}={}){
-  if(!['compact','previous','v17','v18','legacy'].includes(compilerMode))throw Error('编译实验模式无效');
+  const compiler=compilerByMode(compilerMode);
   object(input,['title','creative','storyboard'],'导演制作方案');
   if(!route||!['seedance-2.0','seedance-2.5'].includes(route.family))throw Error('当前渠道模型配置未知，只能设计草案');
   object(input.creative,['request','treatment'],'导演简报');
@@ -505,11 +510,11 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   const plan={
     totalDurationMs:brief.decision.durationSeconds*1000,modelFamily:route.family,
     shots:story.shots.map(({id,startMs,endMs,purpose})=>({id,startMs,endMs,purpose})),
-    segments:story.groups.map(g=>compileSegment(g,story,brief,treatment,baselineLengths,compilerMode,profile)),references:story.references.map(({source,scope,...reference})=>reference)
+    segments:story.groups.map(g=>compileSegment(g,story,brief,treatment,baselineLengths,compiler,profile)),references:story.references.map(({source,scope,...reference})=>reference)
   };
   const spec=normalizeSpec({title:input.title,ratio:brief.decision.ratio,resolution:brief.decision.resolution,
     generateAudio:brief.decision.generateAudio,creative:{request:brief.request,treatment},plan},route,{attachmentLookup});
-  spec.storyboard=story;spec.compilerVersion=baselineLengths.size?'seedance-storyboard-'+executionVersion(compilerMode):LEGACY_COMPILER_VERSION;
+  spec.storyboard=story;spec.compilerVersion=baselineLengths.size?compiler.id:LEGACY_COMPILER_VERSION;
   const researchEvidence=[];
   for(const s of story.visualBible.subjects){
     if(!s.knowledge?.researchId)continue;
@@ -519,7 +524,7 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   if(researchEvidence.length)spec.researchEvidence=researchEvidence;
   if(referenceProfile?.profileId===referenceId&&referenceProfile)spec.referenceProfile=referenceProfile;
   spec.quality=assessDirectorQuality(story,brief,researchEvidence,spec.referenceProfile);
-  if(spec.quality.cgiDirector3)spec.quality.cgiDirector3.promptDiagnostics=executionDiagnostics(plan.segments,baselineLengths,executionVersion(compilerMode));
+  if(spec.quality.cgiDirector3)spec.quality.cgiDirector3.promptDiagnostics=executionDiagnostics(plan.segments,baselineLengths,compiler.version);
   const warnings=[...brief.warnings];
   if(story.groups.length>1&&!warnings.some(x=>x.includes('独立片段')))warnings.push('当前方案明确选择 '+story.groups.length+' 个独立生成段，尚不支持自动合成或连续续拍。');
   if(story.references.some(r=>r.url))warnings.push('HTTPS参考仅冻结地址，远端图片内容可能变化；严格实物还原优先上传原图以锁定字节。');

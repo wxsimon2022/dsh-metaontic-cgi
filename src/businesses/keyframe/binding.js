@@ -1,3 +1,4 @@
+import {findCompiler} from '../director/compiler-versions.js';
 import {assertMasterLineage} from './visual-anchor.js';
 import {anchorState} from '../director/motion-design.js';
 import {join} from 'node:path';
@@ -39,7 +40,7 @@ export function effectiveKeyframePrompt(spec,segment,route){
   let n=segment.referenceIds.length;
   const lines=b.frames.map(f=>'@图片'+(++n)+'：AI 设计关键帧 '+f.label+'（计划镜头 '+f.shotId+'，对应 '+(f.timeMs/1000).toFixed(3)+' 秒附近的可见状态）。');
   const masterIndex=b.designMaster?b.frames.findIndex(f=>f.assetId===b.designMaster.assetId):-1;
-  if(['seedance-storyboard-v17','seedance-storyboard-v18','seedance-storyboard-v19','seedance-storyboard-v20'].includes(spec.compilerVersion)){
+  if(findCompiler(spec.compilerVersion)?.compact){
     const prompt=segment.prompt+'\n已确认 AI 静态美术参考（非首尾帧/实物）：'+lines.join(' ')+'\n'+(masterIndex>=0?'统一视觉母版 @图片'+(segment.referenceIds.length+masterIndex+1)+' 只锁定光色、材质、空间及主体外形，不复制末镜姿态。':'')+'真实商品参考优先；按原时序执行变化，不做静态幻灯片。';
     if(prompt.length>16000)throw Error('关键帧编排后提示词过长，请精简原分镜');
     return prompt;

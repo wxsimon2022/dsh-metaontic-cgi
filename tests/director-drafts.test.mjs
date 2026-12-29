@@ -202,7 +202,7 @@ test('新短字段路径：简报复用、完整商业分镜和冻结提示词�
 test('复现超出1465字符的完整镜头：中文、引号、换行、过万字源均无损短字段传输',()=>{
  const d=createDirectorDrafts(),owner='micro-long',source=applyMotionFixture(cgiStory());
  const base=source.storyboard.shots[0];
- source.storyboard.shots=Array.from({length:16},(_,i)=>({...structuredClone(base),id:'transport-'+i,startMs:i*1000,endMs:(i+1)*1000,action:'第'+i+'镜：'+('车厘子带梗完整入画；朱漆弧盘与自然倒影，“保持轮廓”。\n'.repeat(30))+'🍒'}));
+ source.storyboard.shots=Array.from({length:16},(_,i)=>({...structuredClone(base),id:'transport-'+i,startMs:i*1000,endMs:(i+1)*1000,dialogue:[{speakerId:'test',line:'第'+i+'镜：'+('车厘子带梗完整入画；朱漆弧盘与自然倒影，“保持轮廓”。\n'.repeat(30))+'🍒'}]}));
  source.storyboard.visualDesign.motionDesign.events=source.storyboard.shots.map(shot=>({...structuredClone(source.storyboard.visualDesign.motionDesign.events[0]),shotId:shot.id,midState:shot.action}));
  source.storyboard.visualDesign.motionDesign.typographyPlan=[{shotId:'transport-0',copy:'原创商品排版',hierarchy:'product',placement:'留白',motion:'淡入'}];
  source.storyboard.visualDesign.motionDesign.referenceTransfer={profileId:'test',adaptations:[{techniqueId:'t0',shotIds:['transport-0'],originalDesign:'独立原创运动'}]};
@@ -239,7 +239,7 @@ test('短字段写入原子性、过长拦截、幂等续段、未完禁止读�
  assert.equal(status().unfinishedCount,0);
  assert.equal(d.read(draftId,owner).storyboard.shots[0].action,head.text+tail.text);
  write([{path:'camera.path',text:'横移跟拍'},{path:'startMs',number:0}]);
- for(const op of [{path:'__proto__.oops',text:'bad'},{path:'camera.constructor',text:'bad'},{path:'id',text:'新版ID'},{path:'camera.size',text:'unknown'},{path:'dialogue.3.line',text:'bad'},{path:'startMs',text:'0'},{path:'action',text:'x'.repeat(241)}])
+ for(const op of [{path:'__proto__.oops',text:'bad'},{path:'camera.constructor',text:'bad'},{path:'id',text:'新版ID'},{path:'camera.size',text:'unknown'},{path:'dialogue.3.line',text:'bad'},{path:'startMs',text:'0'},{path:'action',text:'x'.repeat(501)}])
    assert.throws(()=>write([op]));
  assert.throws(()=>write(Array.from({length:7},()=>({path:'action',text:'字'.repeat(240)}))),/参数超限/);
  assert.equal({}.oops,undefined);
@@ -376,8 +376,8 @@ test('紧凑草稿打开即含缺项，26 字段可一批写入，重开返回�
  assert.ok(!resumed.preflight.missing.includes('treatment.hook'));
 });
 
-test('长包按字符和 UTF-8 字节拆分，批量错误回滚，独立 patch 同样无损',()=>{
- for(const [value,count] of [['字'.repeat(220),3],['a'.repeat(230),4]]){
+test('长包按字段规范和 UTF-8 总字节校验，批量错误回滚，独立 patch 同样无损',()=>{
+ for(const [value,count] of [['字'.repeat(220),3],['a'.repeat(220),4]]){
    const d=createDirectorDrafts(),owner='a',{draftId}=d.open({title:'批量',compact:true},{subject:'测试'},owner);
    const fields=['mood','palette','lighting','texture'].slice(0,count).map(path=>({path,text:value}));
    const packet={section:'style',fields};
@@ -410,4 +410,23 @@ test('批量草稿超过2400字符仍可按字节安全写入，超4800字节整
  for(const p of packets)for(const field of p.fields)field.text='果'.repeat(70);
  assert.throws(()=>d.batch(args,owner),/4800/);
  assert.deepEqual(d.read(draftId,owner),before);
+});
+
+test('生产工具离线回归：拒绝错误写入后重试、编译、按摘要保存并读取',async t=>{
+ const source=applyCreativeLabFixture(applyMotionFixture(cgiStory()));
+ const root=await mkdtemp(join(tmpdir(),'cgi-81-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const tools=new Map(makeTools({}, {},{productionTools:true,store:createStore(root),configSource:cfg,
+   clientFactory:()=>{throw Error('不得付费');}}).map(x=>[x.name,x]));
+ const use=(name,args)=>tools.get('cgi_'+name).execute(JSON.parse(JSON.stringify(args)),exec);
+ await use('director_brief',source.creative.request);
+ const {draftId}=use('director_draft_open',{title:source.title,compact:true});
+ const bad=use('director_draft_patch',{draftId,section:'shot',entryId:'invalid',fields:[{path:'camera.size',text:'bad'}]});
+ assert.equal(bad.committed,false);
+ microStage(args=>assert.equal(use('director_draft_patch',args).status,'written'),draftId,source);
+ const preview=await use('director_compile_draft',{draftId,includeDetails:true});
+ assert.equal(preview.quality.readyForReview,true);
+ const saved=await use('video_prepare_draft',{draftId,previewDigest:preview.previewDigest});
+ assert.equal(saved.status,'draft');
+ assert.ok(await use('video_projects',{action:'read',projectId:saved.projectId}));
 });

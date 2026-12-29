@@ -1,3 +1,4 @@
+import {treatmentTextLimit} from './schema.js';
 import {recommendPreviewMode} from './product-visual-contract.js';
 import {normalizePronunciations} from './voice-design.js';
 import {recommendProductCognition} from './product-knowledge.js';
@@ -168,7 +169,7 @@ export function recommendBrief(input,route=null){
 
 export function normalizeTreatment(input){
   object(input,TREATMENT_FIELDS,'导演方案');
-  return Object.fromEntries(TREATMENT_FIELDS.map(k=>[k,requiredText(input[k],500,'导演方案 '+k)]));
+  return Object.fromEntries(TREATMENT_FIELDS.map(k=>[k,requiredText(input[k],treatmentTextLimit,'导演方案 '+k)]));
 }
 
 export function normalizeCreative(input,route,spec){
