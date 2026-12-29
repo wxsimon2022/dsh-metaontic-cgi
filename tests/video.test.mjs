@@ -218,3 +218,49 @@ test('审核与费用超时保留草案，恢复时仍须独立确认',async t=>
   assert.equal(f.events.length,0);
   await f.service.submit(id,'seg1',owner,exec);assert.equal(f.counts().submitCount,1);
 });
+
+test('生产提交自动查询和取件，单次授权后直接返回播放器，不再次提交',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'cgi-auto-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const store=createStore(root),prompts=[];
+  const ctx={get(name){if(name==='userQuestions')return {ask:async({questions:[q]})=>{
+    prompts.push(q.id);return {answers:[{id:q.id,selected:[q.options[0].label]}]};
+  }};}};
+  let posts=0,queries=0,downloads=0;
+  const tools=createVideoTools(ctx,{},()=>{},{
+    productionTools:true,store,configSource:cfg,videoMonitor:{pause:async()=>{}},
+    clientFactory:()=>({
+      submit:async()=>{posts++;return {taskId:'only-task'};},
+      query:async id=>{assert.equal(id,'only-task');return ++queries===1?{id,state:'running'}:{id,state:'succeeded',videoUrl:'https://cdn.example.test/only.mp4'};}
+    }),
+    download:(url,file,opts)=>downloadVideo(url,file,{...opts,fetcher:async()=>{downloads++;return new Response(mp4);}})
+  });
+  const tool=name=>tools.find(t=>t.name==='cgi_video_'+name);
+  const source=exampleStory();
+  const {projectId}=await tool('prepare').execute({...source,previewDigest:compileDirectorSource(source,cfg().route).digest},exec);
+  await tool('review').execute({projectId},exec);
+  const args={projectId,segmentId:'seg1'};
+  const result=await tool('submit').execute(args,exec);
+  assert.deepEqual(prompts,['cgi_review','cgi_cost']);
+  assert.equal(result.delivery.bytes,mp4.length);
+  assert.equal(tool('submit').output.presentationMeta(args,result).metaonticCgiVideo.projectId,projectId);
+  await tool('submit').execute(args,exec);
+  assert.deepEqual([posts,queries,downloads],[1,2,1]);
+});
+
+test('代理虚拟地址只允许固定 TOS 签名成片地址，拒绝混合内网解析和重定向',async()=>{
+  const {openPublicMedia}=await import('../src/businesses/video/public-download.js');
+  const host='ark-acg-cn-beijing.tos-cn-beijing.volces.com';
+  const url='https://'+host+'/doubao-seedance-2-0-mini/demo.mp4?X-Tos-Algorithm=TOS4-HMAC-SHA256&X-Tos-SignedHeaders=host&X-Tos-Signature='+'a'.repeat(64)+'&X-Tos-Credential=test&X-Tos-Date=20261229T121119Z&X-Tos-Expires=86400';
+  const resolve=async()=>[{address:'198.18.0.30'}];
+  const deny=()=>assert.fail('禁止发起连接');
+  for(const value of [url.split('?')[0],url.replace(host,'cdn.example.test'),url.replace('demo.mp4','demo.html')])
+    await assert.rejects(openPublicMedia(value,{resolve,request:deny}),{code:'MEDIA_NON_PUBLIC'});
+  await assert.rejects(openPublicMedia(url,{resolve:async()=>[...await resolve(),{address:'127.0.0.1'}],request:deny}),{code:'MEDIA_NON_PUBLIC'});
+  await assert.rejects(openPublicMedia(url,{resolve,request:(_url,opts,cb)=>{
+    assert.equal(opts.rejectUnauthorized,true);assert.equal(opts.servername,host);
+    assert.equal(opts.headers,undefined);
+    opts.lookup(host,{},(_,ip)=>assert.equal(ip,'198.18.0.30'));
+    cb({statusCode:302,destroy(){}});return {on(){}};
+  }}),{code:'MEDIA_HTTP',status:302});
+});

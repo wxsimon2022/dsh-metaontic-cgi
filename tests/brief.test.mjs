@@ -139,6 +139,7 @@ test('取消、无宿主或无效画幅选择均阻塞，不替用户选中宽�
     host({answers:[{id:'cgi_ratio',custom:'帮我决定'}]}),host({answers:[{id:'cgi_ratio',selected:['16:9 横屏']}]},'never')]){
       const r=await run(ctx);assert.equal(r.decision.ratio,null);assert.equal(r.canPrepare,false);
       assert.ok(r.blockers.some(b=>b.code==='RATIO_CHOICE_REQUIRED'));
+      assert.match(r.nextStep,/暂停.*不在正文追问/);
   }
   const custom=await run(host({answers:[{id:'cgi_ratio',custom:'9:16',selected:[]}]}));
   assert.equal(custom.request.ratio,'9:16');assert.equal(custom.canPrepare,true);
@@ -232,7 +233,7 @@ test('并行简报只发出一次真实画幅问答，所有同一创作复用�
   assert.equal(a.decision.ratio,'9:16');assert.equal(b.decision.ratio,'9:16');
   assert.equal(b.ratioSelection.reused,true);assert.equal(calls,1);
 });
-test('取消不自动重复弹窗，文字确认可以继续；缓存比例不支持时明确阻塞',async()=>{
+test('取消不自动重复弹窗，用户主动提供规格可以继续；缓存比例不支持时明确阻塞',async()=>{
   let calls=0,seq=1,route=cfg().route;
   const ctx={get:n=>n==='userQuestions'?{ask:async()=>{calls++;return undefined;}}:null};
   const tool=makeTools(ctx,{}, {configSource:()=>({...cfg(),route})}).find(t=>t.name==='cgi_director_brief');

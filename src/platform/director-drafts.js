@@ -1,3 +1,4 @@
+import {creativeWarnings,primaryProduct} from './draft-creative.js';
 import {deriveDraftLinks} from './draft-links.js';
 import {handoffIssue} from '../businesses/director/motion-design.js';
 import {createDraftGuide} from './draft-guide.js';
@@ -262,13 +263,18 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     if(d.modern&&checkpoints){const {source,fragments,creationId,compact}=d;checkpoints.save('draft',d.owner,{id,source,fragments:[...fragments],creationId,compact,modern:true});}
   }
   // Packets may arrive out of order. Only infer position from known timeline values.
-  function handoffWarnings(source,compact){
+  function linkedView(source){
+    const s=source.storyboard;
+    const storyboard={...s,shots:s.shots.map(shot=>({...shot})),visualDesign:{...s.visualDesign}};
+    const view={...source,storyboard};
+    deriveDraftLinks(view);
+    return view;
+  }
+  function handoffWarnings(source){
     const s=source.storyboard;
     const events=s.visualDesign?.motionDesign?.events;
     if(!events?.length)return {};
-    const shots=compact?s.shots.map(shot=>({...shot})):s.shots;
-    if(compact)deriveDraftLinks({creative:source.creative,storyboard:{shots,visualBible:s.visualBible}});
-    const starts=new Map(shots.map(shot=>[shot.id,shot.startMs]));
+    const starts=new Map(s.shots.map(shot=>[shot.id,shot.startMs]));
     const warnings=[];
     for(const event of events){
       const start=starts.get(event.shotId);
@@ -280,11 +286,11 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     return warnings.length?{handoffWarnings:warnings}:{};
   }
   function openSummary(d){
-    const summary={...summarize(d.id,d.source),...handoffWarnings(d.source,d.compact)};
-    if(!d.compact)return summary;
+    const summary=summarize(d.id,d.source);
+    if(!d.compact)return {...summary,...handoffWarnings(d.source)};
     const source=structuredClone(d.source);
     deriveExactFields(source);
-    return {...summary,preflight:preflight(source),...draftGuide.guide(source)};
+    return {...summary,...handoffWarnings(source),...creativeWarnings(source),preflight:preflight(source),...draftGuide.guide(source)};
   }
   function open(input,request,owner,creationId){
     checkKeys(input,['title','compact']);
@@ -333,16 +339,36 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     });
     if(issues.length)throw new DraftFieldError(issues,batch,packets.some(p=>p?.fields?.length>draftPacketLimits.fields));
     const guidance=d.compact?draftGuide.guide(source,d.source):{};
+    const view=d.compact?linkedView(source):source;
+    if(d.compact){
+      const warnings=creativeWarnings(view).creativeWarnings;
+      if(warnings){
+        const previous=creativeWarnings(linkedView(d.source)).creativeWarnings??[];
+        const fresh=warnings.filter(w=>!previous.some(old=>isDeepStrictEqual(old,w)));
+        if(fresh.length)guidance.creativeWarnings=fresh;
+      }
+      const ready=(value,parts)=>['coreMessage','hook','ending'].every(key=>
+        value.creative.treatment[key]?.trim()&&parts.get(JSON.stringify(['treatment','',key]))?.done!==false);
+      if(ready(source,fragments)&&!ready(d.source,d.fragments)){
+        const chars=Array.from(source.creative.treatment.coreMessage);
+        guidance.progressSummary=chars.slice(0,160).join('')+(chars.length>160?'…':'');
+        guidance.progressHint='核心信息、开场和结尾已暂存。简述创意后继续分镜，不等确认。';
+      }
+    }
     commit(d,source,fragments);
     const pending=unfinished(fragments);
     const scoped=batch?pending:pending.filter(p=>p.section===written[0].section&&p.entryId===written[0].entryId);
-    return {draftId:input.draftId,status:'written',committed:true,...guidance,...handoffWarnings(source,d.compact),...(batch?{written}:written[0]),
+    return {draftId:input.draftId,status:'written',committed:true,...guidance,...handoffWarnings(view),...(batch?{written}:written[0]),
       unfinished:scoped.slice(0,10),unfinishedCount:pending.length};
   }
   const patch=(input,owner)=>write(input,owner,false);
   const batch=(input,owner)=>write(input,owner,true);
   function applyPacket(source,fragments,input,issues,packet){
-    const fields=applyFields(source,fragments,input,issues,packet);
+    const fields=[];
+    const size=draftPacketLimits.chunkFields;
+    for(let i=0;i<input.fields.length;i+=size){
+      fields.push(...applyFields(source,fragments,{...input,fields:input.fields.slice(i,i+size)},issues,packet));
+    }
     if(input.section==='motionEvent'&&fields.some(f=>f?.path==='kind')&&!fields.some(f=>f?.path==='turnMs'&&own(f,'number'))){
       const [root,key]=sectionTarget(source,input.section,input.entryId);
       if(root[key].kind==='hold')delete root[key].turnMs;
@@ -425,6 +451,9 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
 // continues to validate all derived fields and the preview digest.
 function deriveExactFields(source){
   deriveDraftLinks(source);
+  const product=primaryProduct(source.storyboard);
+  if(product&&!Object.hasOwn(product,'name')&&source.creative.request.subject)
+    product.name=source.creative.request.subject;
   const s=source.storyboard,v=s.visualDesign;
   if(!v)return;
   const selected=v.creativeSelection?.candidates?.find(c=>c.route===v.creativeSelection.selectedRoute);

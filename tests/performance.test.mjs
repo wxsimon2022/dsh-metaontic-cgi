@@ -38,3 +38,20 @@ test('已有视频任务后台去重、只查询和取件、卸载可取消',asy
  await monitor.start('project','seg1','a',running);monitor.close();resume();
  await new Promise(r=>setImmediate(r));assert.equal(queried,1);assert.equal(downloaded,1);
 });
+
+test('前台等待结束后保留后台取件，后续等待复用同一个下载',async()=>{
+ let resume,downloads=0;
+ const view=state=>({segments:[{segmentId:'s',taskId:'t',state,resultAvailable:state==='succeeded'}]});
+ const monitor=createVideoMonitor({
+   async status(){return view('succeeded');},
+   async downloadResult(){downloads++;return {delivery:{bytes:15}};}
+ },{pause:()=>new Promise(resolve=>{resume=resolve;})});
+ const started=await monitor.start('p','s','a',view('queued'),{waitMs:5});
+ assert.equal(started.status,'monitoring');
+ const waiting=monitor.wait('a','p','s',1000);
+ resume();
+ assert.equal((await waiting).delivery.bytes,15);
+ assert.equal(downloads,1);
+ assert.equal(monitor.state('a','p','s'),'idle');
+ monitor.close();
+});

@@ -11,6 +11,7 @@ const targets={
  interior_reveal:['product_feature','product_medium'],use_reveal:['product_use'],
  sensory_reveal:['product_feature','product_medium'],context_metaphor:['environment'],
 };
+export const allowedPeakTargets=type=>Object.hasOwn(targets,type)?[...targets[type]]:[];
 export const peakTargetLabel=target=>labels[target];
 export function productReferenceCoverage(story,subject,idea){
   const byRef=new Map(story.references.map(r=>[r.id,r]));
@@ -42,7 +43,7 @@ export function assessCgiProductionDesign(story,brief,add){
   }
   if(!Object.values(p.art).every(concrete)||![p.openingImage,p.heroComposition,p.peak.start,p.peak.turn,p.peak.end].every(concrete))
     add('CGI_PRODUCTION_GENERIC','error','美术、开场、高潮三阶段或结尾仍是通用形容词。','描述能直接画出来的光线位置、真实材质反射、主体与空间关系、三阶段可见状态和末镜位置。',shotIds);
-  if(!targets[idea.climaxType]?.includes(p.peak.target))
+  if(!allowedPeakTargets(idea.climaxType).includes(p.peak.target))
     add('CGI_PEAK_TARGET_MISMATCH','error','高潮的实际变化载体与商品创意类别不一致。','商品本体、特征、已知内容物或使用过程应承担主变化；只有明确抽象创意允许环境承担。',[climax.id]);
   const states=[p.peak.start,p.peak.turn,p.peak.end].map(compact);
   if(new Set(states).size!==3)

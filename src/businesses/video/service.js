@@ -287,7 +287,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       if(j.localPath===file&&j.bytes>0&&await store.hasOutput(file,j.bytes)){j.technicalReview=await inspectLocal(p,segmentId);await save(p);return downloadedView(p,segmentId);}
       j.localPath=null;j.bytes=null;delete j.technicalReview;delete j.visualEvidence;delete j.visualReview;delete j.acceptance;
       try{const result=await download(j.videoUrl,file,{signal:exec?.signal});if(result.localPath!==file||!Number.isSafeInteger(result.bytes)||result.bytes<12||!await store.hasOutput(file,result.bytes))throw Error('本地文件取件校验失败');j.localPath=file;j.bytes=result.bytes;j.deliveryError=null;}
-      catch(error){j.deliveryError={...safeError(error),message:'下载失败；请刷新原任务链接后再次下载，不重新生成'};await save(p);return {...viewProject(p),deliveryError:j.deliveryError};}
+      catch(error){j.deliveryError={...safeError(error),message:error?.code==='MEDIA_NON_PUBLIC'?'取件域名解析到非公网地址，检查 DNS 或代理设置后再取原片，不重新生成。':'下载失败；请刷新原任务链接后再次下载，不重新生成'};await save(p);return {...viewProject(p),deliveryError:j.deliveryError};}
       // Technical findings never discard the original file or trigger a new task.
       j.technicalReview=await inspectLocal(p,segmentId);
       await save(p);return downloadedView(p,segmentId);
@@ -339,6 +339,6 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     return createKeyframePreview({project:p,mode,selections:input.selections,materials,exec,file:store.previewPath(p.id,digest({mode,selections:input.selections??[]}))});
   }
   return {markMonitoring,recoverMonitors,keyframePreview,config:()=>publicConfig(getConfig()),prepare,compilerVariant,reviseShot,reviseShots,resultFeedback,retake,review,submit,status,downloadResult,inspectResult,bindExisting,
-    read:async(id,owner)=>viewProject(await get(id,owner),{includePlan:true}),
+    read:async(id,owner,{includePlan=true}={})=>viewProject(await get(id,owner),{includePlan}),
     list:async owner=>(await store.list(owner)).map(x=>viewProject(x))};
 }

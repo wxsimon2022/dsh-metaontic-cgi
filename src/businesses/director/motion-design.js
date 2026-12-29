@@ -64,13 +64,16 @@ export function normalizeMotionDesign(v,shots){
   }
   return {art,events,...(typographyPlan?{typographyPlan}:{}),...(referenceTransfer?{referenceTransfer}:{})};
 }
+export const stableHeroKind=kind=>['hold','assembly','reveal','pose'].includes(kind);
+export const activeMotions=events=>events.filter(e=>!['hold','pose','material'].includes(e.kind));
+export const flatRhythm=active=>new Set(active.map(e=>e.kind)).size<2||new Set(active.map(e=>e.tempo)).size<2;
 export function assessMotionDesign(story,brief,add,referenceProfile){
   const d=story.visualDesign,m=d?.motionDesign;
   const required=brief.visualDirection.commercialDesignRequired&&['cgi_tvc','motion_graphics'].includes(brief.visualDirection.approach)&&story.visualBible.subjects.some(s=>s.kind==='product');
   if(!m){if(required)add('CGI_MOTION_GRAPH_MISSING','error','缺少商品动态事件链，普通摄影/静态特效不能替代 CGI Motion Design。','为每镜安排 motionDesign.events：变化对象、中间状态、速度、轨迹、前镜交接；定义动态品牌空间与图形。');return required?{designed:false}:null;}
   const {events,art}=m,shots=story.shots,hero=d.heroShotId;
   if(!Object.values(art).every(concrete))add('MOTION_ART_GENERIC','error','品牌动态空间描述过于通用。','用商品特征设计图形母题、前中后景、运动图形和留字区域；不复制参考片品牌。');
-  const active=events.filter(e=>!['hold','pose','material'].includes(e.kind));
+  const active=activeMotions(events);
   const product=active.filter(e=>e.kind!=='graphic'&&['product','feature','medium','use'].includes(e.carrier));
   if(required&&(!product.length||!product.some(e=>e.shotId===d.climaxShotId)&&d.productIdea?.climaxType!=='context_metaphor'))
     add('MOTION_PRODUCT_EVENT_MISSING','error','缺少以商品本身或真实特征为载体的动态高潮。','以真实轮廓、材料、结构或用途驱动动态事件。未知内部不可拆解。',[d.climaxShotId]);
@@ -81,7 +84,7 @@ export function assessMotionDesign(story,brief,add,referenceProfile){
     if(!deliberate&&duration>=8000&&duration<=15000&&productMs<duration*.4)
       add('CGI_PRODUCT_EVENT_BUDGET','error','真实商品/特征的动态时间少于全片40%，背景图形或静态留停占据过多。','缩短环境装饰，设计可读的商品进入、真实表面或使用揭示、主体高潮及简洁收束；不强加水花或切面。');
   }
-  if(required&&shots.length>=3&&(new Set(active.map(e=>e.kind)).size<2||new Set(active.map(e=>e.tempo)).size<2))
+  if(required&&shots.length>=3&&flatRhythm(active))
     add('MOTION_RHYTHM_FLAT','error','动态事件或运动节奏重复。','仅统计排除 hold、pose、material 的 motionEvent。当前 '+active.map(e=>e.shotId+'='+e.kind+'/'+e.tempo).join('、')+'。至少两种 kind 和两种 tempo，按实际动作调整，勿只改留停镜头。');
   for(let i=0;i<events.length;i++){
     const e=events[i],s=shots[i],prev=events[i-1];
@@ -97,7 +100,7 @@ export function assessMotionDesign(story,brief,add,referenceProfile){
     if(e.handoff?.via==='independent_cut'&&s.transitionIn==='match_cut')add('MOTION_HANDOFF_CONFLICT','error','匹配剪辑需要实际视觉连接。','明确形状、材质、方向、因果或空间交接。',[s.id]);
   }
   if(required&&shots.length>=3&&events.slice(1).filter(e=>e.handoff.via!=='independent_cut').length<Math.ceil((shots.length-1)/2))add('MOTION_HANDOFFS_WEAK','error','连续视觉链缺少足够交接。','用商品形状、材质、动作方向或因果连接大多数相邻镜头。');
-  if(required&&events.at(-1).shotId===hero&&!['hold','assembly','reveal','pose'].includes(events.at(-1).kind))add('MOTION_HERO_UNSTABLE','error','末镜未安排可稳定辨认的商品状态。','结尾减速并按原 heroHoldMs 留停。',[hero]);
+  if(required&&events.at(-1).shotId===hero&&!stableHeroKind(events.at(-1).kind))add('MOTION_HERO_UNSTABLE','error','末镜未安排可稳定辨认的商品状态。','结尾减速并按原 heroHoldMs 留停。',[hero]);
   if(m.typographyPlan?.length&&(d.typography!=='post_production'||m.typographyPlan.some(t=>!concrete(t.placement)||!concrete(t.motion))))add('MOTION_TYPE_PLAN_INVALID','error','精确文字仅可规划后期排版，且须明确位置与运动。','保留真实商品名/用户文案；文字不进入 Seedance 生成，不声称已后期合成。');
   if(m.referenceTransfer){
     const t=m.referenceTransfer,ids=new Set(referenceProfile?.techniques?.map(x=>x.techniqueId)??[]);

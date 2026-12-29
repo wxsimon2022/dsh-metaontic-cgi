@@ -95,7 +95,20 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
     tool('cgi_video_retake','仅在用户明确要求保持原方案再拍一次时，为当前会话已确认终态的单段项目创建或取回独立下一版草案。原镜头、规格、提示词全部保留；不复制旧审批、结果或费用授权，不提交、不计费。修改内容应使用改稿或重新编译，而不是同方案重拍。',object({projectId:str},['projectId']),(a,e)=>service.retake(a,owner(e))),
     tool('cgi_keyframe_preview','仅在用户选择视觉预演或明确要求参考构图时使用。基于已保存专业分镜，将真实上传且绑定的照片以及用户明确选择的镜头参考图片生成离线 HTML 构图板。selections 可选（shotId、attachmentId），未绑定图仅用于预演，不影响制作。mode=reference 需要真实上传图；mode=design 即使没有图片也返回明确标注的文字构图、时间线和高潮三阶段设计板，有图时附参考；不伪造画面。返回真实本地文件路径；不是AI生成关键帧、模型输出预测或实际成片，不联网、不计费、不审核。',object({projectId:str,mode:{type:'string',enum:['reference','design']},selections:{type:'array',maxItems:9,items:object({shotId:str,attachmentId:str},['shotId','attachmentId'])}},['projectId']),(a,e)=>service.keyframePreview(a,owner(e),e)),
     tool('cgi_video_review','展示完整面向用户的保存方案（规格、镜头、台词、素材用途）后通过宿主弹窗审核，无需重复展示完整执行提示词。只有真实用户答复允许后才标记已审核，不接受 approved 参数，不会生成。',object({projectId:str},['projectId']),(a,e)=>checked(a,e,async()=>{const result=await service.review(a.projectId,owner(e),e);return dependencies.productionTools===true?summarizeReview(result):result;}),300000),
-    tool('cgi_video_submit','仅使用已审核项目ID和生成段ID，宿主弹窗取得本段付费授权后提交真实 Seedance 任务。立即返回任务记录，不自动重试。',object(idFields,['projectId','segmentId']),(a,e)=>checked(a,e,()=>service.submit(a.projectId,a.segmentId,owner(e),e)),360000),
+    {...tool('cgi_video_submit','审核后独立弹窗确认本段费用。只提交一次，自动查询并取回原片。仅用户要求后台时传 background=true。返回 delivery 即可交付，不重复下载。',object({...idFields,background:bool},['projectId','segmentId']),(a,e)=>checked(a,e,async()=>{
+      if(a.background!==undefined&&typeof a.background!=='boolean')throw Error('后台模式无效');
+      const id=owner(e);
+      const view=await service.submit(a.projectId,a.segmentId,id,e);
+      const task=view.segments.find(s=>s.segmentId===a.segmentId);
+      if(!dependencies.productionTools||view.reason||!task?.taskId||task.state!=='queued')return view;
+      try{
+        const background=await monitor.start(a.projectId,a.segmentId,id,view,{waitMs:a.background?0:180000,waitSignal:e.signal});
+        if(background.result)return background.result;
+        return {...view,background,notice:'已提交，尚未获得成片。继续用原任务查询取件，不重复提交。'};
+      }catch{
+        return {...view,notice:'已提交，自动取件未能启动。请用原任务查询取件，禁止重新提交。'};
+      }
+    }),600000),output:videoDeliveryOutput},
     {...tool('cgi_video_status','查询原任务状态；waitSeconds=0单次查询，最大180秒。background=true 启动有上限的本地后台查询并取件（立即返回已存任务状态，不保证主动聊天推送）；与等待互斥。autoDownload=true 在本次查询确认成功后直接取件并返回真实播放器元数据。失败保留原任务、不重提、不新增生成费用。',object({...idFields,waitSeconds:{type:'integer',minimum:0,maximum:180},background:bool,autoDownload:bool},['projectId','segmentId']),(a,e)=>checked(a,e,async()=>{
       const id=owner(e);
       if(a.background!==undefined&&typeof a.background!=='boolean'||a.autoDownload!==undefined&&typeof a.autoDownload!=='boolean')throw Error('查询模式无效');
@@ -106,6 +119,12 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
         if(!task)throw Error('生成段不存在');
         const background=await monitor.start(a.projectId,a.segmentId,id,view);
         return {projectId:a.projectId,segmentId:a.segmentId,taskId:task.taskId,state:task.state,deliveryState:task.deliveryState,background,notice:'后台查询仅处理已提交原任务；之后回查同一任务并取件，不会重复生成。'};
+      }
+      if(a.autoDownload&&Number.isInteger(a.waitSeconds)&&a.waitSeconds>0&&a.waitSeconds<=180&&
+        monitor.state(id,a.projectId,a.segmentId)==='monitoring'){
+        const result=await monitor.wait(id,a.projectId,a.segmentId,a.waitSeconds*1000,e.signal);
+        if(result)return result;
+        return {...await service.read(a.projectId,id,{includePlan:false}),background:monitor.state(id,a.projectId,a.segmentId)};
       }
       if(a.autoDownload){
         const saved=await service.read(a.projectId,id),existing=saved.segments.find(s=>s.segmentId===a.segmentId);

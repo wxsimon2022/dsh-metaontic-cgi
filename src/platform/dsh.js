@@ -1,3 +1,4 @@
+import {progressText} from '../shared/draft-progress.js';
 import {checkHandoffs,createDraftRecovery} from './draft-recovery.js';
 import {createReferenceVideoAnalysis,referenceVideoTools} from './reference-video.js';
 import {registerModelCheck} from './check-model.js';
@@ -56,6 +57,18 @@ export const isDirector=(context,ctx)=>selectedPreset(context,ctx)===AGENT_ID;
 const str={type:'string'}, int={type:'integer'};
 const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
 function guard(exec,ctx){if(!isDirector(exec,ctx))throw new Error('请切换至 CGI广告导演预设再使用该工具。');}
+export const draftWriteOutput={
+  schema:{type:'object'},
+  render(_args,value){
+    const {progressSummary,...result}=value;
+    return [{type:'text',text:JSON.stringify(result)}];
+  },
+  presentationMeta(args,value){
+    const summary=progressText(value?.progressSummary);
+    return summary&&value.status==='written'&&value.committed===true&&args?.draftId===value.draftId
+      ?{metaonticCgiProgress:summary}:{};
+  }
+};
 export function makeTools(ctx,config={},dependencies={}) {
   const selections=dependencies.selections??createBriefSelection((exec,options)=>askVideoSpecs(ctx,exec,options));
   const research=dependencies.research??createProductResearch(dependencies.getWebService??(exec=>exec?.agent?.ctx?.get?.('web')??ctx.get?.('web')));
@@ -110,7 +123,7 @@ export function makeTools(ctx,config={},dependencies={}) {
             notice:'未保存。按错误建议用 cgi_director_draft_patch 局部修复同一草稿再编译，无需查文件。'};
         }
         const result=presentPlan({...preview,
-          ...(draft&&preview.quality.readyForReview?{nextStep:'先展示方案。尚未保存，用户确认方案或明确要求保存后才调用 cgi_video_prepare_draft。'}:{}),
+          ...(draft&&preview.quality.readyForReview?{nextStep:'先展示方案，尚未保存。需确认时用 ask_user_question 弹窗合并方案和模式，用户确认或明确要求保存后才调用 cgi_video_prepare_draft。'}:{}),
           configured:resolved.configured===true,canPrepare:resolved.configured===true&&preview.quality.readyForReview},includePrompts);
         return compact&&!includePrompts?summarizeProduction(result):result;
       }catch(error){return storyboardLayoutFailure(error,{configured:resolved.configured===true});}
@@ -136,7 +149,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_brief',
-      description:'生成结构化导演简报。画幅与时长首次缺失时合并弹窗；同一创作补资料、重试、跨轮继续、改稿请传 briefMode=continue，沿用真实已确认规格，不重复询问。真正开始独立新片传 new；用户主动要求未明确值的重新选择时，画幅 reselect、时长 reselect_duration、两者 reselect_both。明确时长和比例直接传 durationSeconds/ratio，不需要弹窗；无有效选择等待文字答复，不猜测。其他缺失规格由工具推荐，商品简报返回 productCognition 非阻塞认知策略，分别返回传播目的 creativeDirection 与视觉表现 visualDirection（商品宣传大片/广告默认 CGI 商业广告，真实产地品牌可混合实景；明确纪实或介绍等优先对应意图）。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
+      description:'生成结构化导演简报。画幅与时长首次缺失时合并弹窗；同一创作补资料、重试、跨轮继续、改稿请传 briefMode=continue，沿用真实已确认规格，不重复询问。真正开始独立新片传 new；用户主动要求未明确值的重新选择时，画幅 reselect、时长 reselect_duration、两者 reselect_both。明确时长和比例直接传 durationSeconds/ratio，不需要弹窗；无有效选择暂停，不转正文询问。其他缺失规格由工具推荐，商品简报返回 productCognition 非阻塞认知策略，分别返回传播目的 creativeDirection 与视觉表现 visualDirection（商品宣传大片/广告默认 CGI 商业广告，真实产地品牌可混合实景；明确纪实或介绍等优先对应意图）。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
       timeoutMs:300000,
       parameters:object({...requestSchema.properties,briefMode:{type:'string',enum:['new','continue','reselect','reselect_duration','reselect_both'],description:'新独立创作=new；继续=continue；明确要求重新选择画幅=reselect、时长=reselect_duration、两者=reselect_both（未给具体值时）。默认识别同一当前创作。'}},requestSchema.required),
       async execute(args,exec){
@@ -174,7 +187,11 @@ export function makeTools(ctx,config={},dependencies={}) {
         const prior=creationId&&directions.get(sessionOwner(exec));
         const previousDirection=prior&&prior.creationId!==creationId&&prior.subject===brief.request.subject&&prior.origin===brief.request.origin
           ?{route:prior.route,technique:prior.technique}:null;
-        return {...summary,creationId,
+        const interrupted=[ratioSelection,durationSelection].some(choice=>
+          ['cancelled','timed_out','unavailable','unconfirmed','superseded'].includes(choice.status));
+        const nextStep=interrupted?'规格弹窗未取得有效选择。暂停相关步骤，不在正文追问，不立即再次弹窗。':
+          brief.blockers.length?'先处理简报阻塞。需要用户选择时只用专用弹窗或 ask_user_question，不在正文提问。':null;
+        return {...summary,creationId,...(nextStep?{nextStep}:{}),
           ...(continuing&&unavailable?{modelNotice:'上一轮对话模型不可用。请简述中断原因，按当前简报恢复。若再次发生，请在宿主检查对话模型名称和分组权限。勿重提视频。'}:{}),
           ...(previousDirection?{previousDirection}:{}),
           ...(resumableProject?{resumableProject}:{}),...(resumableDraft?{resumableDraft,
@@ -200,13 +217,13 @@ export function makeTools(ctx,config={},dependencies={}) {
       execute(args,exec){guard(exec,ctx);const owner=sessionOwner(exec);return guideResult(owner,drafts.open(dependencies.productionTools?{...args,compact:true}:args,intent.draftRequest(exec),owner,intent.creationId?.(exec)));},
     },
     {
-      name:'cgi_director_draft_patch',
+      name:'cgi_director_draft_patch',output:draftWriteOutput,
       description:'字段不明先查 cgi_director_draft_fields。微包回退与定点修复方式，必须使用真实 draftId。section 选模块，重复条目用 entryId。shot/effect/motionEvent 也可用 shotNo 从1连续编号，自动关联 shot_1 等，按镜头 endMs 推导相邻起点。'+writeInstructions+'path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 和首镜误填的 handoff 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。committed=false 按 retry 处理：resend_patch 修正后重发本次全部字段，split_request 拆小请求。传输结果未知先查 status 和 nextChunk。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
       parameters:directorDraftPatchSchema,
       execute(args,exec){return writeDraft('patch',args,exec);},
     },
     {
-      name:'cgi_director_draft_batch',
+      name:'cgi_director_draft_batch',output:draftWriteOutput,
       description:'未知路径或枚举先查 cgi_director_draft_fields。批量短字段草稿：同一 draftId 的 packets。'+writeInstructions+'原子写入。resend_batch 修正后整批重发，split_request 拆小请求。JSON传输失败查 status 再用微包。无生成或计费。',
       parameters:directorDraftBatchSchema,
       execute(args,exec){return writeDraft('batch',args,exec);},

@@ -1,3 +1,4 @@
+import {mountDraftProgress} from './draft-progress.js';
 import {VIDEO_RESULT_KIND,deliveryMetadata,playbackUrl} from '../shared/video-delivery.js';
 
 // Only replay tool-owned, successfully completed download/status metadata.
@@ -7,7 +8,7 @@ export function videoDeliveryFromEvent(event){
   if(event?.type!=='tool/result'||!Number.isSafeInteger(event.seq)||event.seq<0||
     !Number.isSafeInteger(d?.turn)||d.turn<0||message?.role!=='tool'||message.source?.kind!=='tool'||message.isError||d.isError)return null;
   const name=d.name??d.call?.name??message.source?.name;
-  if(name!==undefined&&!['cgi_video_download','cgi_video_status'].includes(name))return null;
+  if(name!==undefined&&!['cgi_video_download','cgi_video_status','cgi_video_submit'].includes(name))return null;
   return deliveryMetadata(d.meta?.metaonticCgiVideo);
 }
 
@@ -101,6 +102,7 @@ export function mountVideoResults(ctx,React){
     scope.effect(()=>scope.slots.inject('conversation.chat.node',()=>scope.slots.register({
       name:'conversation.chat.node',key:VIDEO_RESULT_KIND,
     },createVideoResultNode(React))),'metaontic-cgi: inline video player');
+    mountDraftProgress(scope,conversation,React);
   };
   if(typeof ctx.inject==='function')ctx.inject(['uiConversation'],mount);
   else mount(ctx);

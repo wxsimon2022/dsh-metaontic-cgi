@@ -1,0 +1,32 @@
+import {DRAFT_PROGRESS_KIND,progressText} from '../shared/draft-progress.js';
+
+function fromEvent(event){
+  const d=event?.data,m=d?.message;
+  if(event?.type!=='tool/result'||!Number.isSafeInteger(event.seq)||event.seq<0||
+    !Number.isSafeInteger(d?.turn)||d.turn<0||m?.role!=='tool'||m.source?.kind!=='tool'||m.isError||d.isError)return null;
+  const name=d.name??d.call?.name??m.source.name;
+  if(name!==undefined&&!['cgi_director_draft_patch','cgi_director_draft_batch'].includes(name))return null;
+  return progressText(d.meta?.metaonticCgiProgress);
+}
+export const progressDefinition={
+  kind:DRAFT_PROGRESS_KIND,target:'chat',
+  match(event){return fromEvent(event)?{id:'draft-progress:'+event.seq,role:'start'}:null;},
+  start(_context,{event}){return {seq:event.seq,turn:event.data.turn,summary:fromEvent(event)};},
+  update(context){return context.state;},
+  buildViewNode({key,id,state}){
+    if(!progressText(state?.summary))return null;
+    return {key,id,kind:DRAFT_PROGRESS_KIND,target:'chat',anchorSeq:state.seq,
+      location:{kind:'session'},visibility:'visible',data:{turn:state.turn,summary:state.summary}};
+  },
+};
+export function mountDraftProgress(scope,conversation,React){
+  scope.effect(()=>conversation.events.register(progressDefinition),'metaontic-cgi: draft progress');
+  scope.effect(()=>scope.slots.inject('conversation.chat.node',()=>scope.slots.register({
+    name:'conversation.chat.node',key:DRAFT_PROGRESS_KIND
+  },({node})=>{
+    const text=progressText(node?.data?.summary);
+    return text?React.createElement('section',{role:'status',style:{borderLeft:'3px solid currentColor',padding:'4px 12px',overflowWrap:'anywhere'}},
+      React.createElement('strong',null,'创意已暂存 · 尚未生成视频'),
+      React.createElement('div',{style:{marginTop:4}},text)):null;
+  })),'metaontic-cgi: draft progress card');
+}

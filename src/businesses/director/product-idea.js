@@ -12,6 +12,16 @@ const abstractRequest=request=>{
   const motif=/光环|光轨|光圈|几何|抽象|图形动效|粒子艺术|abstract|graphic[s]?\b/iu;
   return motif.test(stated)&&![stated,...(request.constraints??[])].some(v=>/(?:不要|禁止|避免|不用|不使用|拒绝|无需|without|no)\s*[^，。；、！？,;!?]{0,8}(?:光环|光轨|光圈|几何|抽象|图形动效|粒子艺术|abstract|graphic)/iu.test(v));
 };
+export function matchesProductName(name,request){
+  const origin=compact(request.origin);
+  const canonical=value=>{const v=compact(value);return origin&&v.startsWith(origin)?v.slice(origin.length):v;};
+  return canonical(name)===canonical(request.subject);
+}
+export function revealSupported(type,feature,known){
+  if(!['interior_reveal','use_reveal','sensory_reveal'].includes(type))return true;
+  return feature.basis==='known_feature'&&known&&
+    (type==='sensory_reveal'||feature.aspect===(type==='use_reveal'?'usage':'interior'));
+}
 export function assessProductIdea(story,brief,direction,add){
   const d=story.visualDesign,idea=d?.productIdea,focus=new Set(story.editorial?.focusSubjectIds??[]);
   const visible=new Set(story.shots.flatMap(s=>s.subjectIds));
@@ -27,8 +37,6 @@ export function assessProductIdea(story,brief,direction,add){
   }
   const byShot=new Map(story.shots.map(s=>[s.id,s]));
   const subject=products.find(p=>p.id===idea.subjectId);
-  const requested=compact(brief.request.subject),origin=compact(brief.request.origin);
-  const canonical=name=>{const v=compact(name);return origin&&v.startsWith(origin)?v.slice(origin.length):v;};
   const proof=byShot.get(idea.proofShotId),climax=byShot.get(d.climaxShotId),hero=byShot.get(d.heroShotId);
   const effect=d.effects.find(e=>e.shotId===d.climaxShotId);
   const ids=[...new Set([idea.proofShotId,d.climaxShotId,d.heroShotId])];
@@ -36,7 +44,7 @@ export function assessProductIdea(story,brief,direction,add){
   if(!subject||!focus.has(idea.subjectId)){
     add('CGI_IDEA_SUBJECT','error','创意所选商品不是真正可见且核心传播的主体。','绑定 editorial.focusSubjectIds 中实际存在的商品；不能以光环、包装装饰或其他物体代替。',ids);
   }
-  if(required&&subject&&canonical(subject.name)!==canonical(requested))
+  if(required&&subject&&!matchesProductName(subject.name,brief.request))
     add('CGI_IDEA_IDENTITY_MISMATCH','error','核心商品「'+subject.name+'」与用户明确商品「'+brief.request.subject+'」不一致。','核心档案使用用户原商品名称（可省略用户明确单列的产地），通用类名、别名或替代商品需先明确为同一对象；重建当前商品外观、参考和创意。',ids);
   if(!role(proof,'evidence')||!onScreen(proof)||!onScreen(climax)||!onScreen(hero)||proof.startMs>climax.startMs)
     add('CGI_IDEA_PROOF_CHAIN','error','商品的可见证据、高潮和最终主视觉没有连成同一商品链，或证据晚于高潮。','证据镜头明确呈现该商品并承担 evidence；高潮和末镜均出现同一商品。证据可与高潮共镜，不必额外增加切镜。',ids);
@@ -54,10 +62,10 @@ export function assessProductIdea(story,brief,direction,add){
   if([feature.statement,idea.mechanism,idea.climaxResult,idea.heroResult].some(v=>compact(v).length<4||generic.test(compact(v)))||
       compact(idea.climaxResult)===compact(idea.heroResult))
     add('CGI_IDEA_GENERIC','error','创意只写通用形容词或高潮与结尾无信息差。','具体说明可见产品特征如何产生动态事件、高潮出现什么新画面、末镜观众记住什么；不得只写光效、质感或高级感。',ids);
-  if(idea.climaxType==='interior_reveal'&&(feature.aspect!=='interior'||feature.basis!=='known_feature'||!known)||
-     idea.climaxType==='use_reveal'&&(feature.aspect!=='usage'||feature.basis!=='known_feature'||!known))
+  const unsupported=!revealSupported(idea.climaxType,feature,known);
+  if(unsupported&&idea.climaxType!=='sensory_reveal')
     add('CGI_IDEA_REVEAL_UNSUPPORTED','error','高潮涉及内部/使用结果，却没有相应内部或使用事实。','先取得真实切面/内部或用法依据；否则用已知外观、独特材质、可信产品运动，不编造结构或功效。',[d.climaxShotId]);
-  if(idea.climaxType==='sensory_reveal'&&(feature.basis!=='known_feature'||!known))
+  if(idea.climaxType==='sensory_reveal'&&unsupported)
     add('CGI_IDEA_REVEAL_UNSUPPORTED','error','感官高潮缺少实际产品特征依据。','以已知食品状态、真实表面/果肉/液体等可见特征设计；未知内部或液体不生成。',[d.climaxShotId]);
   const abstractAllowed=d.approach!=='cgi_tvc'||abstractRequest(brief.request);
   if(idea.climaxType==='context_metaphor'&&!abstractAllowed)

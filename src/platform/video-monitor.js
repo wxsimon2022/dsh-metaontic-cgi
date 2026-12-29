@@ -29,7 +29,23 @@ export function createVideoMonitor(service,{maxActive=4,intervalMs=5000,maxWaitM
   const jobs=new Map();let closed=false;
   const key=(owner,id,segment)=>JSON.stringify([owner,id,segment]);
   const state=(owner,id,segment)=>jobs.has(key(owner,id,segment))?'monitoring':'idle';
-  async function start(id,segment,owner,view,{restored=false}={}){
+  async function wait(owner,id,segment,waitMs,waitSignal){
+    const completion=jobs.get(key(owner,id,segment))?.completion;
+    if(!completion||!waitMs||waitSignal?.aborted)return null;
+    // The chat wait can end before the independent download job.
+    let timer,release;
+    const waiting=new Promise(resolve=>{
+      release=()=>resolve(null);
+      timer=setTimeout(release,waitMs);
+      waitSignal?.addEventListener('abort',release,{once:true});
+    });
+    try{return await Promise.race([completion,waiting]);}
+    finally{
+      clearTimeout(timer);
+      waitSignal?.removeEventListener('abort',release);
+    }
+  }
+  async function start(id,segment,owner,view,{restored=false,waitMs=0,waitSignal}={}){
     if(closed)throw Error('后台查询已停止，重新打开插件后可查询原任务');
     const k=key(owner,id,segment);
     if(jobs.has(k))return {status:'monitoring',deduplicated:true};
@@ -44,7 +60,7 @@ export function createVideoMonitor(service,{maxActive=4,intervalMs=5000,maxWaitM
     }catch(e){jobs.delete(k);throw e;}
     const timeout=setTimeout(()=>controller.abort(),maxWaitMs);timeout.unref?.();
     const run=async()=>{
-      let current=task,attempt=0,transient=0,deliveryFailures=0;
+      let latest=view,current=task,attempt=0,transient=0,deliveryFailures=0;
       try{
         while(!signal.aborted&&now()<deadline&&pendingDelivery(current)){
           const error=current.queryError;
@@ -54,7 +70,8 @@ export function createVideoMonitor(service,{maxActive=4,intervalMs=5000,maxWaitM
           if(current.state==='succeeded'&&current.resultAvailable&&!error){
             const result=await service.downloadResult(id,segment,owner,{signal});
             // Legacy/mock delivery returns no structured error; production does.
-            if(!result?.deliveryError)break;
+            if(result)latest=result;
+            if(!result?.deliveryError||result.deliveryError.code==='MEDIA_NON_PUBLIC')break;
             if(++deliveryFailures>2)break;
             // A stale signed URL is refreshed by a GET of the SAME task.
           }
@@ -64,11 +81,15 @@ export function createVideoMonitor(service,{maxActive=4,intervalMs=5000,maxWaitM
           const next=await service.status(id,segment,owner,{signal},{waitSeconds:0});
           current=next.segments.find(s=>s.segmentId===segment);
           if(!current||current.taskId!==task.taskId)break;
+          latest=next;
         }
       }catch{/* The original task remains recoverable. No automatic POST. */}
       finally{clearTimeout(timeout);if(jobs.get(k)===controller)jobs.delete(k);void drain();}
+      return latest;
     };
-    void run();return {status:'monitoring',deduplicated:false};
+    controller.completion=run();
+    const result=await wait(owner,id,segment,waitMs,waitSignal);
+    return result?{status:'finished',result}:{status:'monitoring',deduplicated:false};
   }
   async function restore(){
     if(closed||!service.recoverMonitors)return 0;
@@ -80,5 +101,5 @@ export function createVideoMonitor(service,{maxActive=4,intervalMs=5000,maxWaitM
     }catch{return 0;}
     return drain();
   }
-  return {start,restore,state,stop(owner,id,segment){const k=key(owner,id,segment);backlog.delete(k);jobs.get(k)?.abort();jobs.delete(k);void drain();},close(){closed=true;backlog.clear();for(const c of jobs.values())c.abort();jobs.clear();}};
+  return {start,restore,state,wait,stop(owner,id,segment){const k=key(owner,id,segment);backlog.delete(k);jobs.get(k)?.abort();jobs.delete(k);void drain();},close(){closed=true;backlog.clear();for(const c of jobs.values())c.abort();jobs.clear();}};
 }
