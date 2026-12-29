@@ -1,0 +1,102 @@
+// Use the host's keyed tool rows. Keep the original arguments and results
+// available through the host inspector, never interpolate them into chat.
+export const toolTitles=Object.freeze({
+  cgi_reference_videos:'查找参考视频',cgi_reference_sample:'抽取参考画面',cgi_reference_report:'分析参考风格',
+  cgi_materials:'查看当前素材',cgi_product_assets:'核对商品资料',cgi_product_research:'检索商品资料',
+  cgi_director_brief:'整理创作需求',cgi_director_rules:'加载导演规则',cgi_director_validate:'校验时间线',
+  cgi_director_draft_open:'建立创意草稿',cgi_director_draft_fields:'核对分镜要求',cgi_director_draft:'查看草稿进度',
+  cgi_director_draft_batch:'编写分镜草稿',cgi_director_draft_patch:'调整分镜草稿',
+  cgi_director_compile_draft:'校验创作方案',cgi_director_compile:'校验完整方案',
+  cgi_keyframes_config:'检查关键帧配置',cgi_keyframes_plan:'规划关键帧',cgi_keyframes_revise:'修改关键帧',
+  cgi_keyframes_submit:'提交关键帧任务',cgi_keyframes_status:'查询关键帧进度',cgi_keyframes_get:'获取关键帧',
+  cgi_keyframes_boards:'查看关键帧方案',cgi_keyframes_select:'选择关键帧',cgi_keyframes_bind:'绑定关键帧',
+  cgi_keyframes_consistency:'核对关键帧一致性',cgi_keyframes_consistency_report:'记录一致性检查',
+  cgi_keyframe_preview:'预览分镜构图',cgi_video_config:'检查视频配置',cgi_video_plan:'规划视频分段',
+  cgi_video_prepare:'保存制作方案',cgi_video_prepare_draft:'保存制作方案',cgi_video_projects:'查看视频项目',
+  cgi_video_revise_shot:'调整单个镜头',cgi_video_revise_shots:'调整关联镜头',cgi_video_retake:'建立重拍方案',
+  cgi_video_review:'审核制作方案',cgi_video_submit:'提交视频并取件',cgi_video_status:'查询生成进度',
+  cgi_video_download:'下载原片',cgi_video_reconcile:'关联原任务',cgi_video_inspect:'检查成片规格',
+  cgi_video_visual_evidence:'抽取成片画面',cgi_video_visual_report:'记录画面检查',cgi_video_acceptance:'验收成片',
+  cgi_video_compiler_variant:'对比生成方案',cgi_video_quality_compare:'对比成片质量',
+  cgi_video_result_feedback:'整理改稿意见',cgi_performance_report:'查看执行耗时',
+});
+
+const errorLabels=new Map([
+  ['DSH_WEB_UNAVAILABLE','当前环境不支持联网检索'],
+  ['DSH_WEB_NOT_READY','检索服务尚未就绪'],
+  ['DSH_WEB_SEARCH_FAILED','商品资料检索失败'],
+  ['WEB_SEARCH_TIMEOUT','商品资料检索超时'],
+  ['NO_USABLE_SOURCES','未找到可用资料'],
+  ['RESEARCH_BUSY','检索服务繁忙'],
+  ['WEB_PROVIDER_ERROR','商品资料检索服务暂时不可用，未取得外部资料'],
+  ['MEDIA_NON_PUBLIC','下载地址解析异常，请检查网络或代理设置'],
+  ['MEDIA_CONNECTION','视频下载连接失败，原任务已保留'],
+  ['MEDIA_HTTP','未能下载原片，可刷新原任务链接'],
+  ['model_not_found','当前对话模型不可用，请检查模型配置'],
+  ['CGI_IDEA_IDENTITY_MISMATCH','商品名称与简报不一致'],
+  ['CGI_IDEA_REVEAL_UNSUPPORTED','高潮设计缺少商品依据'],
+  ['CGI_PEAK_TARGET_MISMATCH','高潮动作与商品表现不一致'],
+  ['MOTION_RHYTHM_FLAT','镜头动作或节奏重复'],
+  ['MOTION_HERO_UNSTABLE','末镜需要稳定展示商品'],
+  ['OPENING_HANDOFF_FORBIDDEN','首镜多填了衔接'],
+  ['INCOMING_HANDOFF_REQUIRED','镜头缺少入场衔接'],
+]);
+const states=new Map([
+  ['queued','等待生成'],['running','生成中'],['generating','生成中'],['reviewed','已通过方案审核'],
+  ['draft','方案已保存'],['staging','草稿已暂存'],['loaded','规则已加载'],['delta','已补充规则'],
+  ['already_loaded','已复用规则'],['unavailable','暂不可用'],['cancelled','已取消'],['failed','处理失败'],
+  ['submission_unknown','提交结果待核实，请勿重复提交'],['segments_succeeded','生成完成，待核对原片'],
+  ['match','规格匹配'],['mismatch','规格存在偏差'],['inconclusive','暂时无法核实'],['quality_hold','验收暂停'],
+]);
+
+export function summarizeTool(name,value){
+  if(!value||typeof value!=='object')return '已返回结果';
+  const error=errorLabels.get(value.deliveryError?.code??value.code);
+  if(error)return error;
+  if(value.deliveryError)return '原片下载未完成，原任务已保留';
+  if(value.delivery)return value.delivery.technicalStatus==='mismatch'?'原片已取回，规格存在偏差':'已取回原片';
+  if(value.pendingConfirmation)return '尚未确认';
+  if(value.recovery?.stopRetry)return '已暂停重复尝试，草稿已保留';
+  if(value.status==='needs_revision'||value.committed===false){
+    const issues=value.quality?.issues??value.issues;
+    const first=Array.isArray(issues)&&issues.find(i=>i?.severity!=='warning');
+    return errorLabels.get(first?.code)??(value.committed===false?'本次未写入，需调整内容':'方案需要修改');
+  }
+  if(value.reason)return '操作未继续';
+  if(value.status==='written')return value.creativeWarnings?.length||value.handoffWarnings?.length?'已暂存，有待核对项':'已暂存';
+  if(name==='cgi_director_brief'){
+    if(value.blockers?.length)return '需求尚未确认完整';
+    const {durationSeconds,ratio}=value.request??{};
+    if(Number.isSafeInteger(durationSeconds)&&/^\d+:\d+$/.test(ratio))return durationSeconds+' 秒 · '+ratio;
+  }
+  if(name==='cgi_materials'&&Array.isArray(value.images))return value.images.length?'找到 '+value.images.length+' 张图片':'未发现图片';
+  if(name==='cgi_product_research'&&value.status==='found')return '已找到候选资料，待核实';
+  if(name==='cgi_director_compile_draft'&&value.quality?.readyForReview)return '方案校验通过';
+  return states.get(value.status)??states.get(value.state)??'已返回结果';
+}
+
+export function toolSummary(name,phase,block){
+  if(phase!=='result')return phase==='preparing'?'准备中':'执行中';
+  if(block?.meta?.stopped||block?.error?.code==='interrupted')return '已停止';
+  if(block?.isError||block?.error)return errorLabels.get(block.error?.code)??'执行失败，请查看详情';
+  const text=Array.isArray(block?.content)&&block.content.find(item=>item?.type==='text')?.text;
+  if(typeof text!=='string'||text.length>512000)return '已返回结果';
+  try{return summarizeTool(name,JSON.parse(text));}catch{return '已返回结果';}
+}
+
+export function mountToolSummaries(scope,React){
+  const slot='tool.call.toolview',h=React.createElement;
+  scope.effect(()=>scope.slots.inject(slot,()=>{
+    const dispose=[];
+    for(const [name,title] of Object.entries(toolTitles)){
+      dispose.push(scope.slots.register({name:slot,key:name},function DirectorToolRow({phase,block,inspect}){
+        const summary=toolSummary(name,phase,block);
+        return h('div',{'data-tool':name,style:{display:'flex',alignItems:'baseline',gap:8,flexWrap:'wrap',padding:'3px 0',fontSize:13}},
+          h('span',null,title),h('span',{style:{opacity:.8}},summary),
+          typeof inspect==='function'&&phase==='result'?h('button',{type:'button',onClick:inspect,'aria-label':title+'，查看详情',
+            style:{color:'inherit',background:'none',border:0,padding:0,cursor:'pointer',textDecoration:'underline',fontSize:12}},'查看详情'):null);
+      }));
+    }
+    return ()=>{for(const remove of dispose)if(typeof remove==='function')remove();};
+  }),'metaontic-cgi: Chinese tool summaries');
+}

@@ -1,3 +1,4 @@
+import {mountToolSummaries} from './tool-summary.js';
 import {mountDraftProgress} from './draft-progress.js';
 import {VIDEO_RESULT_KIND,deliveryMetadata,playbackUrl} from '../shared/video-delivery.js';
 
@@ -103,6 +104,7 @@ export function mountVideoResults(ctx,React){
       name:'conversation.chat.node',key:VIDEO_RESULT_KIND,
     },createVideoResultNode(React))),'metaontic-cgi: inline video player');
     mountDraftProgress(scope,conversation,React);
+    mountToolSummaries(scope,React);
   };
   if(typeof ctx.inject==='function')ctx.inject(['uiConversation'],mount);
   else mount(ctx);
