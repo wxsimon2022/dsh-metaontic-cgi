@@ -88,10 +88,10 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
   async function compilerVariant(input,owner,exec){
     if(!input||Object.keys(input).some(k=>!['projectId','action','previewDigest'].includes(k))||!['preview','prepare'].includes(input.action))throw Error('编译器对照参数无效');
     const p=await get(input.projectId,owner),cfg=verifyProject(p);
-    if(!p.spec.quality?.readyForReview||!p.spec.storyboard?.visualDesign?.creativeSelection||p.spec.keyframeBinding||!['seedance-storyboard-v17','seedance-storyboard-v18'].includes(p.spec.compilerVersion)||p.spec.plan.segments.length!==1)
+    if(!p.spec.quality?.readyForReview||!p.spec.storyboard?.visualDesign?.creativeSelection||p.spec.keyframeBinding||!['seedance-storyboard-v17','seedance-storyboard-v18','seedance-storyboard-v19'].includes(p.spec.compilerVersion)||p.spec.plan.segments.length!==1)
       throw Error('仅新版未绑定 AI 关键帧、质量通过的单段 CGI 方案可建立旧编译器对照');
     const source={title:p.spec.title,creative:{request:p.spec.creative.request,treatment:p.spec.creative.treatment},storyboard:p.spec.storyboard};
-    const compiled=compileDirectorSource(source,cfg.route,{...lookupFor(owner,p.spec.researchEvidence??[],await materialLookup(source.storyboard.references,exec),p.spec.referenceProfile),compilerMode:p.spec.compilerVersion==='seedance-storyboard-v18'?'previous':'legacy'});
+    const compiled=compileDirectorSource(source,cfg.route,{...lookupFor(owner,p.spec.researchEvidence??[],await materialLookup(source.storyboard.references,exec),p.spec.referenceProfile),compilerMode:p.spec.compilerVersion==='seedance-storyboard-v19'?'previous':p.spec.compilerVersion==='seedance-storyboard-v18'?'v17':'legacy'});
     const candidate={spec:compiled.spec,route:cfg.route,binding:cfg.binding};
     if(!compiled.spec.quality.readyForReview||!compilerPair(p,candidate))throw Error('原料、规格或分镜已变化，不能建立只改变编译器的对照');
     const info={comparisonKind:'compiler_ab',sourceProjectId:p.id,sourceCompiler:p.spec.compilerVersion,variantCompiler:compiled.spec.compilerVersion,

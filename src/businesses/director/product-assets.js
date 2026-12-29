@@ -3,7 +3,7 @@
 import {hasProductionReview} from '../video/confirmation.js';
 import {productionDigest} from '../video/spec.js';
 import {hash} from '../../providers/seedance/config.js';
-const scopeSet=new Set(['product_exterior','product_interior','product_full']);
+const scopeSet=new Set(['product_exterior','product_interior','product_full','product_detail','product_packaging']);
 const text=v=>String(v??'').normalize('NFKC').trim();
 function matchProject(p,request){
   if(!p?.spec?.storyboard||!p.spec.quality?.readyForReview||!hasProductionReview(p)||productionDigest(p.spec,p.route)!==p.digest)return null;

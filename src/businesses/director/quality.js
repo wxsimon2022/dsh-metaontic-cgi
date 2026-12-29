@@ -1,3 +1,4 @@
+import {assessExecutionGuards} from './execution-guards.js';
 import {assessVisualContract} from './product-visual-contract.js';
 import {assessReferenceStyle} from './reference-style.js';
 import {assessVoiceDesign} from './voice-design.js';
@@ -21,6 +22,7 @@ const hasText=v=>typeof v==='string'&&Boolean(v.trim());
 export function assessDirectorQuality(story,brief,researchEvidence=[],referenceProfile=null){
   const issues=[];
   const add=(code,severity,message,recommendation,shotIds=[])=>issues.push({code,severity,shotIds,message,recommendation});
+  assessExecutionGuards(story,brief,add);
   const shots=story.shots,editorial=story.editorial;
   const duration=brief.decision.durationSeconds*1000;
   const intent=recommendCreativeDirection(brief.request).type;

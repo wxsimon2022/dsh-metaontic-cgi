@@ -63,7 +63,7 @@ export const visualChecksSchema={
     observation:{type:'string',maxLength:500},
   }},
 };
-export function interpretVisualChecks(receipt,checks,{productIdea=false,referenceStyle=null}={}){
+export function interpretVisualChecks(receipt,checks,{productIdea=false,referenceStyle=null,shotIds=null}={}){
   const dimensions=requiredVisualDimensions(productIdea,referenceStyle);
   if(!Array.isArray(checks)||checks.length!==Object.keys(dimensions).length)throw Error('须逐项检查 '+Object.keys(dimensions).length+' 个视觉维度；证据不足标记 uncertain');
   const seen=new Set();
@@ -94,6 +94,15 @@ export function interpretVisualChecks(receipt,checks,{productIdea=false,referenc
       observation:check.observation,frames:selected.map(({frameId,timeMs,plannedShotId})=>({frameId,timeMs,plannedShotId})),
       referenceIds,plannedShotIds:[...new Set(selected.map(f=>f.plannedShotId).filter(Boolean))]};
   });
+  const planned=shotIds??[...new Set(receipt.frames.map(f=>f.plannedShotId).filter(Boolean))];
+  const coverage=productIdea?planned.map(shotId=>{
+    const cited=reviews.filter(r=>r.status!=='uncertain'&&r.plannedShotIds.includes(shotId));
+    const sampled=receipt.frames.some(f=>f.plannedShotId===shotId);
+    const covered=cited.some(r=>['story','creative_execution','product_appeal','effect_relevance'].includes(r.dimension));
+    return {shotId,sampled,covered,dimensions:cited.map(r=>r.dimension),
+      ...(!covered?{nextStep:sampled?'补查本镜实际画面并引用对应帧':'补采本镜或人工查看原视频'}:{})};
+  }):[];
+  const missingShotIds=coverage.filter(x=>!x.covered).map(x=>x.shotId);
   const issues=reviews.filter(r=>r.status==='issue'),uncertain=reviews.filter(r=>r.status==='uncertain');
   const fullReplan=issues.some(r=>['identity','appearance','story','creative_execution','product_appeal','effect_relevance','reference_art','reference_motion','reference_hero'].includes(r.dimension)&&r.severity==='major');
   const styleChecks=reviews.filter(r=>Object.hasOwn(STYLE_LABELS,r.dimension));
@@ -101,8 +110,8 @@ export function interpretVisualChecks(receipt,checks,{productIdea=false,referenc
     status:styleChecks.some(r=>r.status==='issue')?'style_deviation_observed':styleChecks.some(r=>r.status==='uncertain')||referenceStyle.uncertainTechniques.length?'inconclusive':'no_style_issue_seen_in_samples',
     uncertainTechniques:referenceStyle.uncertainTechniques,
     notice:'仅对照冻结的抽样风格原则与当前成片样本，非原片逐帧相似度、完整运动或音频验收。'}:null;
-  return {...(styleAudit?{referenceStyleAudit:styleAudit}:{}),...(productIdea?{cgiAudit:cgiAudit(reviews)}:{}),status:issues.length?'issues_observed':uncertain.length===reviews.length?'inconclusive':'no_issue_seen_in_samples',checks:reviews,issues,uncertainDimensions:uncertain.map(r=>r.dimension),
+  return {...(styleAudit?{referenceStyleAudit:styleAudit}:{}),...(productIdea?{cgiAudit:cgiAudit(reviews),coverage,missingShotIds}:{}),status:issues.length?'issues_observed':missingShotIds.length||uncertain.length===reviews.length?'inconclusive':'no_issue_seen_in_samples',checks:reviews,issues,uncertainDimensions:uncertain.map(r=>r.dimension),
     affectedShotIds:[...new Set(issues.flatMap(r=>r.plannedShotIds))],
-    nextStep:issues.length?(fullReplan?'review_identity_or_story_then_replan':'review_targeted_shots'):'manual_review_before_delivery',
+    nextStep:issues.length?(fullReplan?'review_identity_or_story_then_replan':'review_targeted_shots'):missingShotIds.length?'review_missing_shots':'manual_review_before_delivery',
     notice:'由当前同一 Agent 对实际抽样帧进行视觉判断；不是逐帧视频理解、实物鉴定、声音审核或质量保证。采样时点是真实画面时间，关联镜头为计划区间，未证明模型实际剪辑切点。仅记录建议，不自动修改、重拍、提交或支付。'};
 }

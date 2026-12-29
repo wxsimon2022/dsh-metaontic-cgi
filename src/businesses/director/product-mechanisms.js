@@ -11,6 +11,22 @@ const guidance={produce:[volume,surface,silhouette],food:[surface,volume,fluid],
   jewelry:[surface,silhouette,motif],electronics:[structure,surface,motif],automotive:[surface,motif,silhouette],sports:[volume,structure,motif],home:[silhouette,structure,surface],
   industrial:[structure,motif,surface],general:[silhouette,surface,motif]};
 export function productMechanisms(industry,request){
-  return {subject:request.subject,candidates:guidance[industry]??guidance.general,
+  const facts=(request.facts??[]).filter(v=>!/未知|不确定|禁止|不要/.test(v));
+  const limits=(request.constraints??[]).join(' ');
+  const cues=[
+    [/纹理|网纹|棱线|光泽|金属|磨砂/,surface,'微距侧光沿真实纹理移动，焦点落在材质边界'],
+    [/圆形|圆柱|轮廓|弧形|高桩/,silhouette,'轮廓光沿外缘揭示比例，整品稳定居中'],
+    [/可拆|可折叠|开合/,structure,'侧视固定机位，沿真实连接点运动并在限位处停下'],
+    [/液体|流动|黏稠/,fluid,'逆光观察液面惯性和回落，保持容器稳定']
+  ];
+  const blocked=m=>m===volume&&/静止|禁止滚动/.test(limits)||m===fluid&&/禁止液体|不要水花/.test(limits)||m===structure&&/禁止拆解|保持完整/.test(limits);
+  const candidates=[];
+  for(const [pattern,m,camera] of cues){
+    const evidence=facts.find(v=>pattern.test(v));
+    if(evidence&&!blocked(m))candidates.push({...m,evidence,camera});
+  }
+  for(const m of [...(guidance[industry]??guidance.general),surface,silhouette,motif])
+    if(!blocked(m)&&!candidates.some(x=>x.id===m.id))candidates.push(m);
+  return {subject:request.subject,candidates:candidates.slice(0,3),
     selectionRule:'只在本商品认知档案实际有该可见证据时采用机制；选择一个主事件，不自动执行全部机制、不自动选风格。'};
 }

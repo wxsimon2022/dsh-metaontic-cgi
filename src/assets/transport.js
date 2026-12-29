@@ -12,7 +12,7 @@ export const PACK_NAME=/^cgi-product-[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9
 export const referenceName=image=>`cgi-${image.id}-${image.scope}.${TYPES[image.type]}`;
 // A partial surface detail or packaging picture is supplemental, not proof
 // of the whole product, nor of an unshown cutaway.
-export const referenceScope=scope=>({whole:'product_exterior',interior:'product_interior',origin:'scene',detail:'style',packaging:'style',style:'style'})[scope];
+export const referenceScope=scope=>({whole:'product_exterior',interior:'product_interior',origin:'scene',detail:'product_detail',packaging:'product_packaging',style:'style'})[scope];
 const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
 function validateManifest(m){
   if(!exact(m,['format','transferId','product','images'])||m.format!=='metaontic-cgi-material-v1'||typeof m.transferId!=='string'||!UUID.test(m.transferId)||!exact(m.product,['id','mainImageId',...Object.keys(FIELDS)])||

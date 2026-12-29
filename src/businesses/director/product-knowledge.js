@@ -51,7 +51,7 @@ export function assessProductKnowledge(story,brief,researchEvidence,add){
         const ref=refs.get(f.referenceId);
         const scope=ref?.scope;
         valid=subject.referenceIds.includes(f.referenceId)&&['user_provided','user_confirmed'].includes(ref?.source)&&
-          (f.aspect==='interior'?['product_interior','product_full'].includes(scope):f.aspect==='exterior'?['product_exterior','product_full'].includes(scope):f.aspect==='material'?['product_exterior','product_interior','product_full'].includes(scope):f.aspect==='identity'&&['product_exterior','product_interior','product_full'].includes(scope));
+          (f.aspect==='interior'?['product_interior','product_full'].includes(scope):f.aspect==='exterior'?['product_exterior','product_full'].includes(scope):f.aspect==='material'?['product_detail','product_exterior','product_interior','product_full'].includes(scope):f.aspect==='identity'&&['product_exterior','product_interior','product_full'].includes(scope));
         if(!valid)issue('PRODUCT_REFERENCE_FACT_UNSUPPORTED','图片事实与实际已绑定的可见参考范围不一致。','仅根据用户提供/确认的对应参考图片提取可见外观；图片本身不证明产地、功效或完整规格。');
       }else if(f.basis==='research'){
         const source=sourceMap.get(f.sourceId),quote=cleanEvidenceText(f.evidence);

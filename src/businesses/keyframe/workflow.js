@@ -127,7 +127,7 @@ export function createKeyframeWorkflow({videoStore,keyframes,configSource,store=
         }
         if(r.plan.designMaster&&materials){
           const story=p.spec.storyboard,subject=story.visualBible.subjects.find(s=>s.id===story.visualDesign.productIdea.subjectId);
-          const potential=story.references.filter(ref=>ref.attachmentId&&ref.source==='user_provided'&&ref.role==='reference_image'&&['product_exterior','product_interior','product_full'].includes(ref.scope)&&subject.referenceIds.includes(ref.id));
+          const potential=story.references.filter(ref=>ref.attachmentId&&ref.source==='user_provided'&&ref.role==='reference_image'&&['product_exterior','product_interior','product_full','product_detail','product_packaging'].includes(ref.scope)&&subject.referenceIds.includes(ref.id));
           let bytes=frames.reduce((n,f)=>n+f.image.bytes,0);
           for(const ref of potential.slice(0,Math.min(4,route.maxImages-frames.length))){
             try{
@@ -136,7 +136,7 @@ export function createKeyframeWorkflow({videoStore,keyframes,configSource,store=
               const {data,...image}=actual;delete image.name;
               const sha256=hash(data);
               if(!await keyframeHost.verify(image,sha256,exec))continue;
-              references.push({referenceId:ref.id,scope:ref.scope,identityComparable:true,actualSha256:sha256,image:await visualHost.verify(image,exec)});bytes+=image.bytes;
+              references.push({referenceId:ref.id,scope:ref.scope,identityComparable:!['product_detail','product_packaging'].includes(ref.scope),actualSha256:sha256,image:await visualHost.verify(image,exec)});bytes+=image.bytes;
             }catch{/* bounded actual attachment comparison only; never invent references */}
           }
         }

@@ -107,7 +107,7 @@ export function createStore(root=join(homedir(),'.dsh','metaontic-cgi')){
           if(!Number.isFinite(since)||since>Date.now()||Date.now()-since>86400000||!j.taskId||
             !(['queued','running'].includes(j.state)||j.state==='succeeded'&&!j.localPath))continue;
           out.push({owner:p.owner,projectId:p.id,segmentId,taskId:j.taskId});
-          if(out.length>=Math.max(1,Math.min(4,limit)))return out;
+          if(out.length>=Math.max(1,Math.min(32,limit)))return out;
         }
       }catch{}
     }

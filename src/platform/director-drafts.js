@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util';
 import {digest} from '../providers/seedance/config.js';
 import {recommendCreativeDirection} from '../businesses/director/creative-engine.js';
 import {recommendVisualDirection} from '../businesses/director/visual-direction.js';
@@ -346,6 +347,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
   }
   function commit(d,source,fragments){
     if(JSON.stringify(source).length>maxDraft||JSON.stringify([...fragments]).length>maxDraft*2)throw Error('导演草稿容量超限，请精简冗余文字但保留创意及约束');
+    if(isDeepStrictEqual(d.source,source)&&isDeepStrictEqual(d.fragments,fragments))return;
     persist({...d,source,fragments});d.source=source;d.fragments=fragments;
   }
   function compactMode(id,owner){return get(id,owner).compact===true;}
@@ -387,6 +389,12 @@ function deriveExactFields(source){
   if(typeof v.heroShotId==='string')fill(s.campaign,'heroShotId',v.heroShotId);
   const focused=s.visualBible.subjects.filter(p=>p.kind==='product'&&s.editorial?.focusSubjectIds?.includes(p.id));
   if(focused.length===1)fill(v.productIdea,'subjectId',focused[0].id);
+  for(const shot of s.shots){
+    if(typeof shot.action==='string')fill(shot.beat,'visibleChange',shot.action);
+  }
+  const proof=s.campaign?.evidence?.filter(e=>e?.kind==='observable_feature');
+  if(proof?.length===1&&proof[0].observation===v.productIdea?.feature?.statement)
+    fill(v.productIdea,'proofShotId',proof[0].shotId);
   const shot=s.shots.find(x=>x.id===v.climaxShotId),peak=v.productionDesign?.peak;
   if(shot&&peak){
     if(typeof shot.entryState==='string')fill(peak,'start',shot.entryState);

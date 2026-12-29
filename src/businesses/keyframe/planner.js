@@ -9,7 +9,7 @@ import {IMAGE_SIZES,SEEDREAM_MODEL} from '../../providers/seedream/config.js';
 
 const roles={opening:'开场视觉',proof:'商品证据',climax:'视觉高潮',hero:'最终主视觉'};
 const confirmed=r=>r?.source==='user_provided'||r?.source==='user_confirmed';
-const scopeLabels={product_exterior:'仅可见整品外观',product_interior:'仅可见内部或切面',product_full:'图中确实展示部分的外观和内部',scene:'可见真实空间',style:'仅光色与构图风格'};
+const scopeLabels={product_detail:'仅局部纹理与材质',product_packaging:'仅包装形制与配色',product_exterior:'仅可见整品外观',product_interior:'仅可见内部或切面',product_full:'图中确实展示部分的外观和内部',scene:'可见真实空间',style:'仅光色与构图风格'};
 const roleLabels={first_frame:'开场边界构图参考',last_frame:'末镜边界构图参考'};
 function referenceSelection(story,shot,role){
   const group=story.groups.find(g=>g.shotIds.includes(shot.id));
