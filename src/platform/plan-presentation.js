@@ -25,7 +25,7 @@ export function summarizeProduction(result){
     shots:s.shots.map(({id,startMs,endMs,purpose,action,camera,light,sound,narration,dialogue,pronunciationHints,subjectIds,locationId,beat})=>({id,startMs,endMs,purpose,action,camera,light,sound,narration,dialogue,pronunciationHints,subjectIds,locationId,roles:beat?.roles,visibleChange:beat?.visibleChange})),
     references:s.references??[],
     subjects:s.visualBible?.subjects?.map(({id,name,kind,basis,referenceIds,knowledge})=>({id,name,kind,basis,referenceIds,...(knowledge?{knowledge}: {})})),
-    ...(v?{visualDesign:{climaxShotId:v.climaxShotId,heroShotId:v.heroShotId,productIdea:v.productIdea,productionDesign:v.productionDesign,selectedRoute:v.creativeSelection?.selectedRoute,referenceTransfer:v.motionDesign?.referenceTransfer}}:{})
+    ...(v?{visualDesign:{climaxShotId:v.climaxShotId,heroShotId:v.heroShotId,productIdea:v.productIdea,productionDesign:v.productionDesign,selectedRoute:v.creativeSelection?.selectedRoute,referenceTransfer:v.motionDesign?.referenceTransfer,signatureEvent:v.motionDesign?.events.find(e=>e.shotId===v.climaxShotId),artLock:v.creativeSelection?.artLock}}:{})
   },...(q?{quality:{readyForReview:q.readyForReview,issues:q.issues,creativeProof:q.creativeSelection?.creativeProof,voiceDesign:q.voiceDesign,productKnowledge:q.productKnowledge,
     identityReadability:q.cgiDirector3?.identityReadability,referenceStyle:q.referenceStyle,productFidelity:q.productFidelity}}:{}),
     detailsAvailable:true};
