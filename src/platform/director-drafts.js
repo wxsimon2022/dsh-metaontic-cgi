@@ -54,9 +54,18 @@ function upsert(list,value,key,max){
   if(i<0){if(list.length>=max)throw Error('导演草稿条目数超限');list.push(value);}
   else list[i]=value;
 }
+const candidateFeature=vd.creativeSelection.properties.candidates.items.properties.feature.properties;
+function fieldHints(){
+  return {
+    style:{text:[...vb.style.required]},
+    'visualDesign.creativeSelection.candidates.0.feature':{
+      aspect:[...candidateFeature.aspect.enum],basis:[...candidateFeature.basis.enum]
+    }
+  };
+}
 function summarize(id,source){
   const s=source.storyboard,v=s.visualBible,m=s.visualDesign?.motionDesign;
-  return {draftId:id,status:'staging',title:source.title,
+  return {draftId:id,status:'staging',title:source.title,fieldHints:fieldHints(),
     sections:{style:!!v.style,subjects:v.subjects.map(x=>x.id),locations:v.locations.map(x=>x.id),shots:s.shots.map(x=>x.id),references:s.references?.map(x=>x.id)??[],groups:s.groups?.map(x=>x.id)??[],editorial:!!s.editorial,campaign:!!s.campaign,visualDesign:!!s.visualDesign,effects:s.visualDesign?.effects?.map(x=>x.shotId)??[],motionArt:!!m?.art,motionEvents:m?.events?.map(x=>x.shotId)??[],typographyPlan:!!m?.typographyPlan,referenceTransfer:!!m?.referenceTransfer},
     notice:'仅暂存导演源字段，不是已编译方案或制作授权。全部短字段及模块写完后用 cgi_director_compile_draft；新版 patch 按路径局部更新，旧版 write 按 ID 完整替换。'};
 }
@@ -106,8 +115,18 @@ function sectionTarget(source,section,entryId){
   parent[key]??=patchSections[section].type==='array'?[]:{};
   return [parent,key];
 }
+function fieldHint(schema,identity){
+  if(schema.type==='object')return '按子路径分别写入，可用字段 '+Object.keys(schema.properties).filter(k=>k!==identity).join('、');
+  if(schema.type==='array'){
+    if(schema.items.type!=='string')return '用数字索引逐项写入，从 0 开始';
+    return '用 texts 写字符串数组，最多 '+Math.min(12,schema.maxItems??12)+' 项'+(schema.items.enum?'，可选值 '+schema.items.enum.join('、'):'');
+  }
+  if(schema.type==='string')return schema.enum?'用 text，可选值 '+schema.enum.join('、'):'用 text，每段最多 '+Math.min(draftPacketLimits.text,schema.maxLength??Infinity)+' 字符';
+  return schema.type==='integer'?'用 number 写整数':'用 flag 写布尔值';
+}
 function leafTarget(parent,key,schema,path,identity){
   if(typeof path!=='string'||path.length>120)throw Error('短字段路径无效');
+  const root=parent[key];
   const tokens=path===''?[]:path.split('.');
   if(tokens.length>12||tokens.some(x=>!x||['__proto__','prototype','constructor'].includes(x))||identity&&tokens[0]===identity)
     throw Error('短字段路径无效；条目 ID 固定');
@@ -119,7 +138,7 @@ function leafTarget(parent,key,schema,path,identity){
       index=Number(token);
       if(!Number.isSafeInteger(index)||index>= (schema.maxItems??120)||index>container.length)throw Error('数组索引无效；请按顺序写入，不允许跳项');
       next=schema.items;
-    }else throw Error('短字段不属于导演规范：'+path);
+    }else throw Error('短字段不属于导演规范。'+fieldHint(schema,parent[key]===root?identity:null));
     parent=container;key=index;schema=next;
     if(!own(parent,key)&&(schema.type==='object'||schema.type==='array'))parent[key]=schema.type==='object'?{}:[];
   }
@@ -282,7 +301,10 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     const packets=input.packets.map(p=>{checkKeys(p,['section','entryId','fields']);const packet={...p,draftId:input.draftId};validatePacket(packet);return packet;});
     if(packets.reduce((n,p)=>n+p.fields.length,0)>l.fields)throw Error('批量字段数量超限');
     const d=get(input.draftId,owner),source=structuredClone(d.source),fragments=structuredClone(d.fragments);
-    const written=packets.map(p=>({section:p.section,...(p.entryId?{entryId:p.entryId}:{}),written:applyPacket(source,fragments,p).map(f=>f.path)}));
+    const written=packets.map((p,i)=>{
+      try{return {section:p.section,...(p.entryId?{entryId:p.entryId}:{}),written:applyPacket(source,fragments,p).map(f=>f.path)};}
+      catch(error){throw Error('packets['+i+'] '+error.message+'。整批未写入，修正后重发整批');}
+    });
     commit(d,source,fragments);
     const pending=unfinished(fragments);
     return {draftId:input.draftId,status:'written',written,unfinished:pending.slice(0,10),unfinishedCount:pending.length};
@@ -306,8 +328,16 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
         delete root[key].turnMs;
         continue;
       }
-      const target=leafTarget(root,key,patchSections[input.section],op?.path,identity);
-      writeField(target,op,fragments,JSON.stringify([input.section,input.entryId??'',op.path]));
+      const path=typeof op?.path==='string'&&op.path.length<=120?op.path:'';
+      const label=input.section+(path?'.'+path:'');
+      let target;
+      try{
+        target=leafTarget(root,key,patchSections[input.section],op?.path,identity);
+        writeField(target,op,fragments,JSON.stringify([input.section,input.entryId??'',op.path]));
+      }catch(error){
+        const hint=target?'。'+fieldHint(target.schema,path?null:identity):'';
+        throw Error(label+' '+error.message+hint);
+      }
     }
     // Switching to a hold invalidates the previous event's timing.
     if(input.section==='motionEvent'&&root[key].kind==='hold'&&fields.some(f=>f.path==='kind')&&!fields.some(f=>f.path==='turnMs'&&own(f,'number')))

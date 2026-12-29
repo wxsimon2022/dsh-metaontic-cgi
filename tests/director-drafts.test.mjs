@@ -327,3 +327,33 @@ test('原子批量失败不部分写入；禁止跨会话、微包或整体超�
  d.batch({draftId,packets:[{section:'treatment',fields:[{path:'hook',text:'第二段',chunk:1}]}]},owner);
  assert.equal(d.read(draftId,owner).creative.treatment.hook,'第一段第二段');
 });
+
+test('草稿风格字段可发现，整对象误写和未知路径都指向有效字段',()=>{
+ const d=createDirectorDrafts(),owner='cherry';
+ const {draftId,fieldHints}=d.open({title:'樱桃',compact:true},{subject:'樱桃'},owner);
+ const paths=['mood','palette','lighting','texture'];
+ assert.deepEqual(fieldHints.style.text,paths);
+ const write=fields=>d.patch({draftId,section:'style',fields},owner);
+ for(const op of [{path:'',texts:['红']},{path:'',text:'红'},{path:'name',text:'红'},{path:'lens',text:'微距'}]){
+   assert.throws(()=>write([op]),/style.*mood、palette、lighting、texture/);
+ }
+ assert.throws(()=>write([{path:'palette',texts:['红']}]),/style.palette.*用 text，/);
+ assert.deepEqual(write(paths.map((path,i)=>({path,text:['轻快','红','侧光','光滑'][i]}))).written,paths);
+});
+
+test('创意依据写错时给出规范路径、枚举和批次位置，修正前不部分写入',()=>{
+ const d=createDirectorDrafts(),owner='cherry';
+ const {draftId}=d.open({title:'樱桃',compact:true},{subject:'樱桃'},owner);
+ const status=()=>d.execute({action:'status',draftId},owner);
+ const feature=status().fieldHints['visualDesign.creativeSelection.candidates.0.feature'];
+ assert.deepEqual(feature.basis,['known_feature','illustrative']);
+ const packets=[{section:'style',fields:[{path:'mood',text:'鲜活'}]},
+   {section:'visualDesign',fields:[{path:'candidates.0.feature.basis',text:'general'}]}];
+ const batch=()=>d.batch({draftId,packets},owner);
+ assert.throws(batch,/packets\[1\] visualDesign\.creativeSelection\.candidates\.0\.feature\.basis.*known_feature、illustrative.*整批未写入/);
+ assert.equal(status().sections.style,false);
+ assert.equal(status().sections.visualDesign,false);
+ packets[1].fields[0].text='illustrative';
+ assert.equal(batch().status,'written');
+ assert.equal(status().sections.style,true);
+});
