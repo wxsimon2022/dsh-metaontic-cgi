@@ -61,7 +61,7 @@ const subset=(values,valid,label)=>{
   for(const v of values)resolve(valid,v,label);
 };
 function normalizedReference(r,route,attachmentLookup){
-  object(r,['id','kind','role','url','attachmentId','source','scope'],'参考素材');
+  object(r,['id','kind','role','url','attachmentId','source','scope','contentSha256'],'参考素材');
   const material=r.attachmentId?attachmentLookup(r.attachmentId):null;
   const declared=material?.materialSource==='product_asset_pack'?material.referenceScope:undefined;
   if(declared&&r.scope!==undefined&&r.scope!==declared)throw Error('商品素材包图片用途与用户选择不符；请按素材清单 referenceScope 绑定');
@@ -499,6 +499,7 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   if(spec.quality.cgiDirector3)spec.quality.cgiDirector3.promptDiagnostics=executionDiagnostics(plan.segments,baselineLengths);
   const warnings=[...brief.warnings];
   if(story.groups.length>1&&!warnings.some(x=>x.includes('独立片段')))warnings.push('当前方案明确选择 '+story.groups.length+' 个独立生成段，尚不支持自动合成或连续续拍。');
+  if(story.references.some(r=>r.url))warnings.push('HTTPS参考仅冻结地址，远端图片内容可能变化；严格实物还原优先上传原图以锁定字节。');
   if(story.references.length===0)warnings.push('未绑定真实图片，视觉一致性依靠文本档案，不承诺角色或商品外观完全一致。');
   return {spec,digest:productionDigest(spec,route),warnings,...(repairs.length?{layoutRepairs:repairs}:{})};
 }
@@ -517,15 +518,34 @@ export function storyboardPreview(result){
 export function reviseShotSource(spec,shotId,changes){
   if(!spec.storyboard||!spec.creative||!spec.compilerVersion)throw Error('原项目没有专业分镜源数据，请重新设计完整方案');
   id(shotId,'待修改镜头');
-  object(changes,['purpose','action','camera','light','sound','entryState','exitState','transitionDetail','beat'],'局部修改');
+  object(changes,['purpose','action','camera','light','sound','entryState','exitState','transitionDetail','beat','links'],'局部修改');
   if(!Object.keys(changes).length)throw Error('没有需要修改的镜头字段');
   const storyboard=structuredClone(spec.storyboard);
   const shot=storyboard.shots.find(s=>s.id===shotId);
   if(!shot)throw Error('原项目找不到待修改镜头');
   const v=storyboard.visualDesign;
-  if(v&&(v.heroShotId===shotId||v.climaxShotId===shotId||v.productIdea?.proofShotId===shotId||v.effects.some(e=>e.shotId===shotId)||v.motionDesign?.events.some(e=>e.shotId===shotId))&&['purpose','action','entryState','exitState','transitionDetail','beat'].some(k=>own(changes,k)))
-    throw Error('商业视觉效果、高潮或主视觉关联镜头需要完整重编，以便同步 visualDesign、动作、节拍与状态。');
-  const {camera,beat,...rest}=changes;
+  const event=v?.motionDesign?.events.find(e=>e.shotId===shotId),effect=v?.effects.find(e=>e.shotId===shotId);
+  const major=['purpose','action','entryState','exitState','transitionDetail','beat'].some(k=>own(changes,k));
+  const linked=!!(v&&(v.heroShotId===shotId||v.climaxShotId===shotId||v.productIdea?.proofShotId===shotId||effect||event));
+  const {camera,beat,links,...rest}=changes;
+  if(major&&linked&&!links)throw Error('商业视觉效果、高潮或主视觉关联镜头需要 links 联合修改或完整重编，以同步动作、节拍与状态。');
+  if(links!==undefined){
+    object(links,['motionEvent','effect','peak','productIdea','openingImage','heroComposition'],'镜头关联修改');
+    if(!v||!Object.keys(links).length)throw Error('当前镜头没有可修改的商业视觉关联字段');
+    const merge=(target,patch,fields,label)=>{
+      if(!target)throw Error(label+'不存在或不属于当前镜头');
+      object(patch,fields,label);if(!Object.keys(patch).length)throw Error(label+'没有修改字段');
+      Object.assign(target,structuredClone(patch));
+    };
+    if(major&&linked&&((event&&!links.motionEvent)||(effect&&!links.effect)))throw Error('关联动作修改必须同步当前运动事件及已有特效；不猜测关联状态');
+    if(links.motionEvent)merge(event,links.motionEvent,['element','trajectory','tempo','midState','turnMs','causality','handoff'],'镜头运动事件');
+    if(links.effect)merge(effect,links.effect,['element','motion','startState','endState','guard'],'镜头效果');
+    if(links.peak)merge(v.climaxShotId===shotId?v.productionDesign?.peak:null,links.peak,['start','turn','end'],'高潮阶段');
+    if(links.productIdea)merge(v.productIdea&&(v.climaxShotId===shotId||v.heroShotId===shotId)?v.productIdea:null,links.productIdea,
+      v.climaxShotId===shotId?['mechanism','climaxResult']:['heroResult'],'商品创意表现');
+    if(own(links,'openingImage')){if(storyboard.shots[0].id!==shotId||!v.productionDesign)throw Error('只允许修改开场镜头的开场构图');v.productionDesign.openingImage=links.openingImage;}
+    if(own(links,'heroComposition')){if(v.heroShotId!==shotId||!v.productionDesign)throw Error('只允许修改主视觉镜头的最终构图');v.productionDesign.heroComposition=links.heroComposition;}
+  }
   if(own(changes,'camera')){
     object(camera,['size','angle','movement','path','composition','focus','lens'],'局部摄影修改');
     if(!Object.keys(camera).length)throw Error('没有需要修改的摄影字段');
@@ -536,7 +556,7 @@ export function reviseShotSource(spec,shotId,changes){
     if(!Object.keys(beat).length)throw Error('没有需要修改的节拍字段');
   }
   const next={...shot,...rest,...(camera?{camera:{...shot.camera,...camera}}:{}),...(beat?{beat:{...shot.beat,...beat}}:{})};
-  if(digest(shot)===digest(next))throw Error('镜头内容没有改变，不创建重复方案');
+  if(digest(shot)===digest(next)&&digest(storyboard)===digest(spec.storyboard))throw Error('镜头内容没有改变，不创建重复方案');
   storyboard.shots=storyboard.shots.map(s=>s.id===shotId?next:s);
   return {title:spec.title,creative:{request:spec.creative.request,treatment:spec.creative.treatment},storyboard};
 }
