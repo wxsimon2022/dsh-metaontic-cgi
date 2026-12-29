@@ -42,9 +42,17 @@ export function recommendCgiRoutes(request,direction){
     industrial:['precision_structure','product_reveal','micro_world']
   }[industry]??['luxury_sculpture','geometric_space','product_reveal'];
   const allowed=routeIds.filter(id=>id!=='origin_metaphor'||Boolean(request.origin));
-  const ids=[...new Set([...focus,...allowed])];
+  // Reorder only creative suggestions. Keep every available route discoverable.
+  const limits=[request.goal,...(request.constraints??[])].join(' ');
+  const facts=(request.facts??[]).filter(s=>!/未知|未确认|无法确认|禁止/.test(s)).join(' ');
+  const preferred=[];
+  if(/纹理|网纹|果皮|绒毛|拉丝|磨砂/.test(facts)&&!/禁止微距|不要特写/.test(limits))preferred.push('micro_world');
+  if(/开合|折叠|卡扣|接缝/.test(facts))preferred.push('precision_structure');
+  const excluded=/禁止液体|不要水花|禁止水滴|无水花/.test(limits)?['fluid_kinetic']:[];
+  const ranking=[...new Set([...preferred,...focus,...allowed])];
+  const ids=[...ranking.filter(id=>!excluded.includes(id)),...excluded];
   return {subject:request.subject,industry,mechanisms:productMechanisms(industry,request),shortlist:ids.slice(0,3),routes:ids.map(id=>({id,...CGI_ROUTES[id]})),
-    brief:'从一项已经确认的商品视觉特征设计一个可被观众记住的事件：入画钩子 → 可见证据 → 核心转折 → 商品记忆。10秒优先一个主创意、2–3个必要视觉阶段（可合镜），不按固定四镜模板。',
+    brief:'候选分别尝试材质揭示、动作反馈、尺度反转。用同一商品特征串联开场伏笔、感官证据、高潮变化和末镜呼应。10秒优先一个主创意、2–3个必要视觉阶段（可合镜），不按固定四镜模板。',
     notice:'仅为创意启发，不表示已知商品属性、产地或用户已选风格。先比较三种实质不同的事件；不把摄影机运动、反复悬浮或更换布景当成商品创意。未知内部、液体及真实地理禁止猜测。'};
 }
 const compact=v=>String(v??'').replace(/[\s，。！？、；：,.!?:;“”"'']/gu,'').toLowerCase();

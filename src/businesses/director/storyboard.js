@@ -16,8 +16,8 @@ import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,normalizeReferenceLocator,publicReferenceLocator} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v19';
-const PREVIOUS_COMPILER_VERSION='seedance-storyboard-v18';
+export const COMPILER_VERSION='seedance-storyboard-v20';
+const versions={v17:'v17',v18:'v18',previous:'v19',compact:'v20'};
 const LEGACY_COMPILER_VERSION='seedance-storyboard-v16';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
@@ -342,7 +342,7 @@ function normalizeStoryboard(input,brief,route,attachmentLookup){
 }
 
 const sec=ms=>String(ms/1000);
-const executionVersion=mode=>mode==='v17'?'v17':mode==='previous'?'v18':'v19';
+const executionVersion=mode=>versions[mode];
 function compileSegment(group,storyboard,brief,treatment,baselineLengths,compilerMode,profile){
   const byShot=mapBy(storyboard.shots),bySubject=mapBy(storyboard.visualBible.subjects),byLocation=mapBy(storyboard.visualBible.locations),byRef=mapBy(storyboard.references);
   const shots=group.shotIds.map(k=>byShot.get(k)),base=shots[0].startMs;
@@ -487,7 +487,7 @@ function compileSegment(group,storyboard,brief,treatment,baselineLengths,compile
 
 // Used identically by preview and by prepare. No network, no task mutation.
 export function compileDirectorSource(input,route,{researchLookup=()=>null,attachmentLookup=()=>null,referenceLookup=()=>null,compilerMode='compact'}={}){
-  if(!['compact','previous','v17','legacy'].includes(compilerMode))throw Error('编译实验模式无效');
+  if(!['compact','previous','v17','v18','legacy'].includes(compilerMode))throw Error('编译实验模式无效');
   object(input,['title','creative','storyboard'],'导演制作方案');
   if(!route||!['seedance-2.0','seedance-2.5'].includes(route.family))throw Error('当前渠道模型配置未知，只能设计草案');
   object(input.creative,['request','treatment'],'导演简报');
@@ -509,7 +509,7 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   };
   const spec=normalizeSpec({title:input.title,ratio:brief.decision.ratio,resolution:brief.decision.resolution,
     generateAudio:brief.decision.generateAudio,creative:{request:brief.request,treatment},plan},route,{attachmentLookup});
-  spec.storyboard=story;spec.compilerVersion=baselineLengths.size?(compilerMode==='v17'?'seedance-storyboard-v17':compilerMode==='previous'?PREVIOUS_COMPILER_VERSION:COMPILER_VERSION):LEGACY_COMPILER_VERSION;
+  spec.storyboard=story;spec.compilerVersion=baselineLengths.size?'seedance-storyboard-'+executionVersion(compilerMode):LEGACY_COMPILER_VERSION;
   const researchEvidence=[];
   for(const s of story.visualBible.subjects){
     if(!s.knowledge?.researchId)continue;

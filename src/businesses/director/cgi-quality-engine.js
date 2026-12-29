@@ -1,3 +1,4 @@
+import {commercialPlan,sensoryDirection} from './commercial-direction.js';
 // CGI Director 3.0: explainable editorial budgets, not model capabilities or
 // visual quality scores. Never silently change the user's time/ratio/product.
 import {recommendCgiIndustry} from './cgi-industry.js';
@@ -17,7 +18,7 @@ const artProfiles=Object.freeze({
 export function recommendCgiQualityProfile(request,direction){
   if(direction?.approach!=='cgi_tvc'||!direction.commercialDesignRequired)return undefined;
   const industry=recommendCgiIndustry(request),[style,palette,material,motion]=artProfiles[industry.id]??artProfiles.general;
-  return {version:'cgi-director-quality-v3',industry:industry.id,artProfile:{style,palette,material,motion,
+  return {version:'cgi-director-quality-v3',industry:industry.id,sensory:sensoryDirection(industry.id),artProfile:{style,palette,material,motion,
     space:'明确主体、辅助物、前中后景；各镜头沿统一视觉母题组织不同构图',light:'锁定主光方向、补光反差与高光规则；不同机位保持合理反射关系'},
     rhythm:{hook:'尽早让当前商品可辨或建立与商品直接相关的视觉悬念',proof:'安排实际可见证据，不用装饰替代卖点',climax:'一项主动态事件有可读的起势、关键变化、结果',hero:'收束到同一商品，避免末镜重新爆发复杂变化'},
     executionPriority:['商品身份及用户硬约束','可见状态与动态因果','构图/主运镜/统一光色','辅助图形与环境'],
@@ -77,7 +78,7 @@ export function assessCgiQualityEngine(story,brief,add){
     add('CGI2_PRODUCT_EVENT_READABILITY','warning','商品证据或高潮的复杂变化不足约1.4秒，可能难以辨认。','让一项可见商品变化成为每镜唯一主要事件；时长保持用户要求。',primary.filter(x=>x.mainDynamic&&x.durationMs<1400).map(x=>x.shotId));
   const lock=d.creativeSelection.artLock,art=d.productionDesign.art;
   const pairs=[['光线',lock.lightHierarchy,art.lighting],['空间',lock.depthPlan,art.space],['材质',lock.materialContrast,art.surface]];
-  return {version:profile.version,artProfile:profile.artProfile,selectedRoute:d.creativeSelection.selectedRoute,
+  return {version:profile.version,commercial:commercialPlan(story,brief,profile.industry,add),artProfile:profile.artProfile,selectedRoute:d.creativeSelection.selectedRoute,
     frozenArt:{palette:lock.paletteRule,motif:lock.formMotif,light:lock.lightHierarchy,space:lock.depthPlan,material:lock.materialContrast},
     artChecks:pairs.map(([facet,a,b])=>({facet,global:normalize(a),production:normalize(b),requiresSemanticReview:normalize(a)!==normalize(b)})),
     identityReadability:{firstReadableShotId:firstReadable?.id??null,firstReadablePlannedMs:firstReadable?.startMs??null,heroReadableFraming:hero?readableSizes.has(hero.camera.size):null,suspendedPlannedMs:suspendedMs,notice:'由计划景别和主体判断，不是视频像素覆盖率或商品识别结果。'},

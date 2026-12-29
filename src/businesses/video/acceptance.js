@@ -46,9 +46,19 @@ export function createAcceptanceService({store,ask,fingerprint=videoFingerprint,
         visualIssues:issues.map(x=>({dimension:x.dimension,severity:x.severity})),illustration,identityReferenceUnverified,script};
       const basisDigest=digest(basis);
       const blocked=technical.status!=='match'||issues.some(x=>x.severity==='major');
+      const commercial=p.spec.quality?.cgiDirector3?.commercial;
+      const reviewPrompts=[];
+      if(commercial){
+        const inSegment=id=>commercial.beats.some(b=>b.shotId===id&&b.timeMs>=s.startMs&&b.timeMs<s.endMs);
+        if(inSegment(commercial.roles.proof))reviewPrompts.push(commercial.sensory.question);
+        if(inSegment(commercial.roles.hero))reviewPrompts.push('看完后记住了商品的什么特征？是否想进一步了解或购买？');
+        if(commercial.audioTurnMs!=null&&inSegment(commercial.roles.climax))
+          reviewPrompts.push('请听辨本段第 '+(commercial.audioTurnMs-s.startMs)/1000+' 秒附近的声画同步和余音。');
+        if(visual?.missingShotIds?.length)reviewPrompts.push('抽样证据不足，请人工复查镜头 '+visual.missingShotIds.join('、')+'。');
+      }
       const existing=j.acceptance?.basisDigest===basisDigest&&j.acceptance?.source==='host_user_review'?j.acceptance:null;
       const result={projectId:p.id,segmentId:s.id,status:blocked?'quality_hold':existing?'user_reviewed':'review_pending',
-        technicalStatus:technical.status,visualStatus:visual?.status??'not_reviewed',visualIssues:basis.visualIssues,
+        ...(reviewPrompts.length?{reviewPrompts}:{}),technicalStatus:technical.status,visualStatus:visual?.status??'not_reviewed',visualIssues:basis.visualIssues,
         identityStatus:illustration?'illustration_only':identityReferenceUnverified?'unverified':'no_known_identity_block',
         audioStatus:!p.spec.generateAudio?'no_audio_requested':existing?(script.length?'user_listened':'user_reviewed'):(script.length?'listening_required':'sound_review_pending'),
         script,...(script.length?{listeningChecklist:listening,audioSignal}:{}), ...(existing?{reviewedAt:existing.at}:{}),
@@ -56,7 +66,7 @@ export function createAcceptanceService({store,ask,fingerprint=videoFingerprint,
       if(input.action==='read'||blocked||existing)return result;
       if(exec?.signal?.aborted)return result;
       const lines=[p.spec.title+' · '+(s.endMs-s.startMs)/1000+'秒',
-        '请先完整观看已下载的本段原视频，核对商品外观、动态和结尾。'];
+        '请先完整观看已下载的本段原视频，核对商品外观、动态和结尾。',...reviewPrompts];
       if(illustration)lines.push('此版本为创意示意，不能作为具体实物还原验收。');
       else if(identityReferenceUnverified)lines.push('具体商品实物一致性仍未核实；人工确认不代表已鉴定。');
       if(issues.length)lines.push('抽样仍有非重大问题，请先核对。');

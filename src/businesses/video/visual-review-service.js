@@ -13,6 +13,14 @@ function localShots(project,segment){
   const shots=project.spec.storyboard?.shots??project.spec.plan.shots;
   return shots.filter(s=>s.startMs<segment.endMs&&s.endMs>segment.startMs).map(s=>({...s,startMs:s.startMs-segment.startMs,endMs:s.endMs-segment.startMs}));
 }
+function localCommercial(project,segment){
+  const plan=project.spec.quality?.cgiDirector3?.commercial;
+  if(!plan)return null;
+  const beats=plan.beats.filter(b=>b.timeMs>=segment.startMs&&b.timeMs<segment.endMs)
+    .map(b=>({...b,timeMs:b.timeMs-segment.startMs}));
+  const roles=Object.fromEntries(Object.entries(plan.roles).filter(([,id])=>beats.some(b=>b.shotId===id)));
+  return {beats,roles,sensory:plan.sensory,motif:plan.motif};
+}
 function planContext(project,segment,shots){
   const bible=project.spec.storyboard?.visualBible;
   const visual=project.spec.storyboard?.visualDesign;
@@ -24,6 +32,7 @@ function planContext(project,segment,shots){
     shots,subjects:bible?.subjects?.filter(s=>shots.some(shot=>shot.subjectIds?.includes(s.id)))??[],
     locations:bible?.locations?.filter(l=>shots.some(shot=>shot.locationId===l.id))??[],
     coreMessage:project.spec.creative?.treatment?.coreMessage??null,
+    commercial:localCommercial(project,segment),
     reviewPriority:'先核对用户商品类别与档案外观、果皮/材质自然度和实际画面产品识别，再判断开场是否吸引、主体是否有信息增量、高潮是否与商品直接因果相关、重复停留及结尾构图。无身份参考只能判断大类及可见外观，不鉴定品种或品牌。',
     visualStyle:bible?.style??null,
     requiredReviewDimensions:requiredVisualDimensions(Boolean(idea),referenceStyle),
@@ -112,7 +121,7 @@ export function createVisualReviewService({store,host,materials=null,extract=ext
           }
           referenceNotice=references.some(r=>r.identityComparable)?'已提供部分真实身份参考；仅比较图片可见范围，不鉴定产品、产地或人物身份。':'没有可直接比较的已绑定真实身份图片；身份一致性必须标记 uncertain，可检查文本档案与可见外观。';
           const frameLimit=Math.min(MAX_REVIEW_FRAMES,route.maxImages-references.length);
-          targetMs=sampleTargets(sampleDuration,shots,frameLimit,{climaxShotId:context.commercialVisual?.climaxShotId,threePhase:Boolean(context.commercialVisual?.productionDesign?.peak),climaxTurnMs:context.commercialVisual?.motionDesign?.events.find(e=>e.shotId===context.commercialVisual?.climaxShotId)?.turnMs});
+          targetMs=sampleTargets(sampleDuration,shots,frameLimit,{proofShotId:context.commercial?.roles.proof,climaxShotId:context.commercialVisual?.climaxShotId,threePhase:Boolean(context.commercialVisual?.productionDesign?.peak),climaxTurnMs:context.commercialVisual?.motionDesign?.events.find(e=>e.shotId===context.commercialVisual?.climaxShotId)?.turnMs});
           const decoded=await extract(file,targetMs,{signal:exec?.signal});
           if(!Array.isArray(decoded)||decoded.length<2||decoded.length>frameLimit)throw Error('实际解码抽样数量不足或超限');
           let byteCount=references.reduce((n,r)=>n+r.image.bytes,0);
@@ -156,7 +165,7 @@ export function createVisualReviewService({store,host,materials=null,extract=ext
       // Verify the real result carrying the image blocks was committed by DSH
       // before this subsequent tool call (not a fabricated or parallel report).
       if(!await host.delivered(receipt,exec))throw Error('未找到宿主实际投递的图片结果，不能保存视觉观察');
-      const interpretation=interpretVisualChecks(receipt,input.checks,{shotIds:localShots(p,segment).map(s=>s.id),productIdea:Boolean(p.spec.storyboard?.visualDesign?.productIdea),referenceStyle:referenceReviewContext(p.spec,localShots(p,segment).map(s=>s.id))});
+      const interpretation=interpretVisualChecks(receipt,input.checks,{commercial:localCommercial(p,segment),shotIds:localShots(p,segment).map(s=>s.id),productIdea:Boolean(p.spec.storyboard?.visualDesign?.productIdea),referenceStyle:referenceReviewContext(p.spec,localShots(p,segment).map(s=>s.id))});
       if(prior&&!interpretation.issues.length&&prior.coverage.some(old=>old.covered&&!interpretation.coverage.some(next=>next.shotId===old.shotId&&next.covered)))
         throw Error('补充报告须保留已核对镜头的实际证据');
       const revisionPlan=buildEvidenceRevisionPlan(p,segment,interpretation);
