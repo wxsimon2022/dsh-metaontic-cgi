@@ -1,3 +1,4 @@
+import {inspectAudioSignal,listeningChecklist} from './audio-review.js';
 import {productionDigest} from './spec.js';
 import {digest} from '../../providers/seedance/config.js';
 import {videoFingerprint} from './frame-sampler.js';
@@ -16,7 +17,7 @@ function verifiedVisual(job,p,s,videoHash){
 // Only host-confirmed user judgments can close the manual listening gate.
 // This does not claim automated TTS, ASR, complete motion analysis or exact
 // product authentication. Receipts are scoped to original bytes and plan.
-export function createAcceptanceService({store,ask,fingerprint=videoFingerprint,inspect=inspectTechnicalResult}){
+export function createAcceptanceService({store,ask,fingerprint=videoFingerprint,inspect=inspectTechnicalResult,audioInspector=inspectAudioSignal}){
   return async function acceptance(input,owner,exec){
     if(!input||Object.keys(input).some(k=>!['projectId','segmentId','action'].includes(k))||!['read','review'].includes(input.action))throw Error('验收参数无效');
     return store.lock(input.projectId,async()=>{
@@ -32,6 +33,9 @@ export function createAcceptanceService({store,ask,fingerprint=videoFingerprint,
       const technical=await inspect(file,expected,{expectedBytes:j.bytes});
       const visual=verifiedVisual(j,p,s,videoHash);
       const script=collectVoice(p,s);
+      const audioSignal=p.spec.generateAudio&&script.length&&technical.status==='match'?await audioInspector(file,{durationMs:s.endMs-s.startMs,signal:exec?.signal}):null;
+      const listening= listeningChecklist(script,audioSignal);
+      // Silence diagnostics are advisory, not an ASR or pronunciation judgment.
       const products=p.spec.quality?.productKnowledge?.products??[];
       const visibleIds=new Set((p.spec.storyboard?.shots??[]).filter(x=>x.startMs>=s.startMs&&x.endMs<=s.endMs).flatMap(x=>x.subjectIds??[]));
       const illustration=products.some(x=>visibleIds.has(x.subjectId)&&x.identityKind==='specific'&&(x.status==='illustrative'||(x.appearanceUnverified??!p.spec.quality?.productFidelity?.products?.some(y=>y.subjectId===x.subjectId&&y.referenceBound&&y.sourceDeclared&&y.referenceScopes?.some(r=>['product_exterior','product_full'].includes(r))))));
@@ -47,7 +51,7 @@ export function createAcceptanceService({store,ask,fingerprint=videoFingerprint,
         technicalStatus:technical.status,visualStatus:visual?.status??'not_reviewed',visualIssues:basis.visualIssues,
         identityStatus:illustration?'illustration_only':identityReferenceUnverified?'unverified':'no_known_identity_block',
         audioStatus:!p.spec.generateAudio?'no_audio_requested':existing?(script.length?'user_listened':'user_reviewed'):(script.length?'listening_required':'sound_review_pending'),
-        script, ...(existing?{reviewedAt:existing.at}:{}),
+        script,...(script.length?{listeningChecklist:listening,audioSignal}:{}), ...(existing?{reviewedAt:existing.at}:{}),
         notice:'用户亲自查看/听取原视频才可记录人工验收；抽样、术语词典、音轨或计划不代表真实准确。原片始终保留，不自动重拍或付费。'};
       if(input.action==='read'||blocked||existing)return result;
       if(exec?.signal?.aborted)return result;
@@ -56,6 +60,7 @@ export function createAcceptanceService({store,ask,fingerprint=videoFingerprint,
       if(illustration)lines.push('此版本为创意示意，不能作为具体实物还原验收。');
       else if(identityReferenceUnverified)lines.push('具体商品实物一致性仍未核实；人工确认不代表已鉴定。');
       if(issues.length)lines.push('抽样仍有非重大问题，请先核对。');
+      if(listening.some(x=>x.signalHint==='mostly_low_signal'))lines.push('本地音频信号提示：部分台词时间段大多为低电平，请重点实际听辨。');
       if(p.spec.generateAudio)lines.push(script.length?'请对照上方台词原文实际听辨商品名、地名、每句发音与声画同步。':'请实际听辨环境声和音画配合，确认没有意外旁白。');
       const response=await ask(exec,{id:'cgi_quality_accept',header:'成片人工验收',question:lines.join('\n'),approveLabel:'已观看并确认',rejectLabel:'暂不验收'});
       if(!response?.approved||exec?.signal?.aborted)return {...result,...(response?.feedback?{feedback:response.feedback}:{}),reason:response?.timedOut?'确认超时':'未经真实用户确认'};

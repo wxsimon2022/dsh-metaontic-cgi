@@ -108,6 +108,8 @@ export function planKeyframes(project,{includeProof=false,mode}={}){
     assertAnchoredVideoReady(project,frames);
     for(const f of frames)if(f.role!=='hero'){f.prompt+=anchorPrompt(f);if(f.prompt.length>12000)throw Error('加入母版后关键帧提示词过长，请精简冗余设计');}
   }
+  const visualContract=project.spec.quality?.productVisualContract;
+  if(visualContract?.products.some(p=>p.evidenceState!=='byte_locked_exterior'))warnings.push('本方案仍有外观未锁定原始字节的商品；母版只统一设计，不证明身份。');
   const illustrationApprovalRequired=project.spec.quality?.productKnowledge?.illustrationApprovalRequired===true;
   if(illustrationApprovalRequired)warnings.push('具体商品外观未核实，本次为创意示意，不承诺实物还原。');
   const plan={version:'keyframe-plan-v1',...(illustrationApprovalRequired?{illustrationApprovalRequired:true}:{}),...(['anchored','master_only'].includes(mode)?{visualStrategy:{mode:'anchored',...(mode==='master_only'?{scope:'master_only'}:{}),masterFrameId:'kf_hero',notice:'先生成并确认主视觉母版，再以同一真实图片版本指导其他镜头；只作为 AI 美术参考。'}}:{}),sourceProjectId:project.id,sourceDigest:project.digest,title:project.spec.title,ratio:project.spec.ratio,

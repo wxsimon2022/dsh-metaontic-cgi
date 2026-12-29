@@ -1,3 +1,4 @@
+import {digest} from '../providers/seedance/config.js';
 import {recommendCreativeDirection} from '../businesses/director/creative-engine.js';
 import {recommendVisualDirection} from '../businesses/director/visual-direction.js';
 import {StoryboardLayoutError} from '../businesses/director/storyboard-layout.js';
@@ -201,7 +202,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
       }
       case 'status':{
         checkKeys(input,['action','draftId']);
-        const d=get(input.draftId,owner);return {...summarize(input.draftId,d.source),unfinished:unfinished(d.fragments).slice(0,20),unfinishedCount:unfinished(d.fragments).length};
+        const d=get(input.draftId,owner);const source=structuredClone(d.source);if(d.compact)deriveExactFields(source);return {...summarize(input.draftId,d.source),...(d.compact?{preflight:preflight(source)}:{}),unfinished:unfinished(d.fragments).slice(0,20),unfinishedCount:unfinished(d.fragments).length};
       }
       case 'write':{
         checkKeys(input,['action','draftId','part']);
@@ -250,6 +251,16 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     if(input.compact!==undefined&&typeof input.compact!=='boolean')throw Error('compact 必须为布尔值');
     if(typeof input.title!=='string'||!input.title.trim()||input.title.length>80||!isObject(request))throw Error('请先完成导演简报，再用短标题建立草稿');
     if(typeof owner!=='string'||!owner)throw Error('导演草稿需要可识别的会话');
+    // A repeated open with identical current creation + title + brief is
+    // idempotent. Never re-open on JSON transport failure or erase progress.
+    if(creationId&&input.compact===true){
+      prune();
+      const candidates=[...drafts.values()].filter(d=>d.owner===owner&&d.modern&&d.compact);
+      const saved=checkpoints?.load('draft',owner);
+      if(saved?.id&&!candidates.some(d=>d.id===saved.id))candidates.push({...saved,owner});
+      const prior=candidates.find(d=>d.creationId===creationId&&d.source?.title===input.title&&digest(d.source?.creative?.request)===digest(request));
+      if(prior){const d=get(prior.id,owner);return {...summarize(prior.id,d.source),resumed:true,unfinishedCount:unfinished(d.fragments).length};}
+    }
     const source=structuredClone({title:input.title,creative:{request,treatment:{}},storyboard:{visualBible:{subjects:[],locations:[]},shots:[]}});
     if(JSON.stringify(source).length>maxDraft)throw Error('导演草稿容量超限');
     prune();if(drafts.size>=maxDrafts)throw Error('临时导演草稿容量已满，请稍后重试');
@@ -342,11 +353,46 @@ function deriveExactFields(source){
   const fill=(obj,key,value)=>{if(obj&&!Object.hasOwn(obj,key)&&value!==undefined)obj[key]=structuredClone(value);};
   if(selected?.feature?.aspect&&selected.feature.basis&&selected.feature.statement)fill(v.productIdea,'feature',selected.feature);
   if(typeof selected?.concept==='string')fill(s.campaign,'concept',selected.concept);
+  if(typeof s.campaign?.heroShotId==='string')fill(v,'heroShotId',s.campaign.heroShotId);
+  if(typeof v.heroShotId==='string')fill(s.campaign,'heroShotId',v.heroShotId);
+  const focused=s.visualBible.subjects.filter(p=>p.kind==='product'&&s.editorial?.focusSubjectIds?.includes(p.id));
+  if(focused.length===1)fill(v.productIdea,'subjectId',focused[0].id);
   const shot=s.shots.find(x=>x.id===v.climaxShotId),peak=v.productionDesign?.peak;
   if(shot&&peak){
     if(typeof shot.entryState==='string')fill(peak,'start',shot.entryState);
     if(typeof shot.exitState==='string')fill(peak,'end',shot.exitState);
     const event=v.motionDesign?.events?.find(e=>e.shotId===shot.id);
     if(typeof peak.turn==='string')fill(event,'midState',peak.turn);
+    if(typeof event?.midState==='string')fill(peak,'turn',event.midState);
+    if(typeof peak.start==='string')fill(shot,'entryState',peak.start);
+    if(typeof peak.end==='string')fill(shot,'exitState',peak.end);
   }
+}
+
+// Cheap field-presence preflight for compact drafts. The authoritative compiler
+// still checks semantic, cross-field, reference and user constraints.
+function preflight(source){
+  const missing=[];
+  const visit=(value,schema,path)=>{
+    if(!schema||missing.length>=60)return;
+    if(schema.type==='object'&&value&&typeof value==='object'){
+      for(const key of schema.required??[])if(!Object.hasOwn(value,key)&&missing.length<60)missing.push(path+'.'+key);
+      for(const [k,child] of Object.entries(schema.properties??{}))if(Object.hasOwn(value,k))visit(value[k],child,path+'.'+k);
+    }else if(schema.type==='array'&&Array.isArray(value)){
+      if(schema.minItems!==undefined&&value.length<schema.minItems)missing.push(path+' (至少 '+schema.minItems+' 项)');
+      for(const [i,item] of value.entries())visit(item,schema.items,path+'.'+i);
+    }
+  };
+  visit(source.creative.treatment,treatmentSchema,'treatment');
+  const sb=source.storyboard;
+  if(!sb.visualBible.style)missing.push('style');else visit(sb.visualBible.style,vb.style,'style');
+  for(const [key,part] of [['subjects','subject'],['locations','location']]){
+    if(!sb.visualBible[key].length)missing.push(part);
+    for(const item of sb.visualBible[key])visit(item,parts[part],part+'.'+item.id);
+  }
+  if(!sb.shots.length)missing.push('shot');
+  for(const shot of sb.shots)visit(shot,parts.shot,'shot.'+shot.id);
+  for(const part of ['editorial','campaign','visualDesign'])if(sb[part])visit(sb[part],parts[part],part);
+  for(const [part,list] of [['effect',sb.visualDesign?.effects],['motionEvent',sb.visualDesign?.motionDesign?.events]])for(const item of list??[])visit(item,parts[part],part+'.'+item.shotId);
+  return {missingCount:missing.length,truncated:missing.length>=60,missing:missing.slice(0,20),notice:'仅列已建立模块的必填缺项；最终以 compile_draft 完整校验为准。'};
 }

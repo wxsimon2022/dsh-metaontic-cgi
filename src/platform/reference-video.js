@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {digest} from '../providers/seedance/config.js';
 import {validAttachmentId} from '../businesses/video/material-reference.js';
 import {readMp4Metadata} from '../businesses/video/technical-review.js';
-import {extractVideoFrames,referenceSampleTargets,referenceSceneHints,videoFingerprint,MAX_REVIEW_FRAMES} from '../businesses/video/frame-sampler.js';
+import {extractVideoFrames,referenceSampleTargets,referenceSceneHints,referenceMotionHints,referenceEventTargets,sampledTemporalFingerprint,videoFingerprint,MAX_REVIEW_FRAMES} from '../businesses/video/frame-sampler.js';
 import {visualEvidenceOutput} from './visual-host.js';
 import {sessionOwner} from '../businesses/video/store.js';
 
@@ -29,7 +29,7 @@ const object=(properties,required=Object.keys(properties))=>({type:'object',addi
 const str={type:'string'};
 const beatSchema=object({frameIds:{type:'array',minItems:1,maxItems:12,items:str},visibleChange:str,handoff:str});
 const checkSchema=object({techniqueId:{type:'string',enum:Object.keys(REFERENCE_TECHNIQUES)},status:{type:'string',enum:['observed','uncertain']},frameIds:{type:'array',maxItems:12,items:str},observation:str,reusablePrinciple:str});
-export function createReferenceVideoAnalysis({getAttachments,host,extract=extractVideoFrames,metadata=readMp4Metadata,checkpoints=null,sceneHints=extract===extractVideoFrames?referenceSceneHints:async()=>[]}){
+export function createReferenceVideoAnalysis({getAttachments,host,extract=extractVideoFrames,metadata=readMp4Metadata,checkpoints=null,sceneHints=extract===extractVideoFrames?referenceSceneHints:async()=>[],motionHints=extract===extractVideoFrames?referenceMotionHints:async()=>[]}){
   // Temporary evidence and abstract reports have bounded per-process retention,
   // keyed by actual session owner. Prepared projects freeze reports in their digest.
   const sessions=new Map();
@@ -74,7 +74,7 @@ export function createReferenceVideoAnalysis({getAttachments,host,extract=extrac
       if(count!==ref.bytes)throw Error('视频字节长度不匹配');
       const videoHash=await videoFingerprint(file,ref.bytes,exec.signal);
       if(!input.detailed){
-        const cached=[...state(owner).profiles.values(),...(checkpoints?.load('reference',owner)??[])].find(p=>p.videoHash===videoHash&&p.version==='reference-motion-v1'&&p.techniques?.length>=4);
+        const cached=[...state(owner).profiles.values(),...(checkpoints?.load('reference',owner)??[])].find(p=>p.videoHash===videoHash&&p.version==='reference-motion-v1'&&p.styleFingerprint?.temporalCoverage&&p.techniques?.length>=4);
         if(cached){put(state(owner).profiles,cached.profileId,cached);return {status:'profile_ready',...cached,reused:true,notice:'当前真实视频哈希匹配已验证风格档案；复用抽象手法，无重复图片输入。证据不足可显式详细解析。'};}
       }
       const meta=await metadata(file,{expectedBytes:ref.bytes});
@@ -82,7 +82,8 @@ export function createReferenceVideoAnalysis({getAttachments,host,extract=extrac
       if(meta.videoTrackCount!==1||!Number.isSafeInteger(durationMs)||durationMs<200||durationMs>60000)throw Error('无法核实唯一视频轨、时长或超过60秒');
       const limit=Math.min(input.detailed?MAX_REVIEW_FRAMES:durationMs<=15000?8:MAX_REVIEW_FRAMES,route.maxImages);
       const hints=await sceneHints(file,{signal:exec.signal});
-      const targets=referenceSampleTargets(durationMs,limit,hints);
+      const motion=input.detailed?await motionHints(file,{signal:exec.signal}):[];
+      const targets=input.detailed?referenceEventTargets(durationMs,limit,hints,motion):referenceSampleTargets(durationMs,limit,hints);
       const decoded=await extract(file,targets,{signal:exec.signal});
       if(!Array.isArray(decoded)||decoded.length<2||decoded.length>limit)throw Error('实际抽样不足');
       let bytes=0;const frames=[];
@@ -96,7 +97,7 @@ export function createReferenceVideoAnalysis({getAttachments,host,extract=extrac
       if(exec.signal?.aborted||!current.available||current.provider!==route.provider||current.model!==route.model||await videoFingerprint(file,ref.bytes,exec.signal)!==videoHash)throw Error('文件或模型状态变化');
       const receipt={source:'user_video_sample',attachmentId:ref.attachmentId,videoHash,durationMs,provider:route.provider,model:route.model,callId:exec.callId,frames,references:[]};
       receipt.evidenceId=digest(receipt);put(state(owner).receipts,receipt.evidenceId,receipt);
-      return {...receipt,status:'evidence_ready',context:{requiredTechniques:REFERENCE_TECHNIQUES,sampling:hints.length?'scene_hint_adaptive':'even_fallback'},notice:'仅按真实解码帧时间观察，未播放音频或完整逐帧视频。运动、节奏或转场必须至少引用两个时间不同的真实帧，无法判断用 uncertain。只提炼通用创作手法，不复用原品牌、文字、水印、音乐或商品身份。当前视觉模型可能产生图像 token 用量，不调用视频生成。'};
+      return {...receipt,status:'evidence_ready',context:{requiredTechniques:REFERENCE_TECHNIQUES,sampling:input.detailed&&(hints.length||motion.length)?'event_cluster':hints.length?'scene_hint_adaptive':'even_fallback',temporalCoverage:sampledTemporalFingerprint(frames,durationMs)},notice:'仅按真实解码帧时间观察，未播放音频或完整逐帧视频。运动、节奏或转场必须至少引用两个时间不同的真实帧，无法判断用 uncertain。只提炼通用创作手法，不复用原品牌、文字、水印、音乐或商品身份。当前视觉模型可能产生图像 token 用量，不调用视频生成。'};
     }catch(e){return unavailable(e?.message?.startsWith('宿主未安装 FFmpeg')?'宿主未安装 FFmpeg，无法解码真实参考视频':'无法核实或解码真实参考视频（仅支持可解析 MP4/MOV，0.2–60秒）');}
     finally{if(handle)await handle.close().catch(()=>{});await rm(dir,{recursive:true,force:true});}
   }
@@ -127,7 +128,7 @@ export function createReferenceVideoAnalysis({getAttachments,host,extract=extrac
     // This makes the same observed rhythm portable to another duration.
     profile.styleFingerprint={version:'reference-style-v4',principles:Object.fromEntries(profile.techniques.map(t=>[t.techniqueId,t.reusablePrinciple])),
       phases:beats.map(b=>({beatId:b.beatId,fromRatio:Math.round(b.fromMs/r.durationMs*1000)/1000,toRatio:Math.round(b.toMs/r.durationMs*1000)/1000,referenceFrameIds:b.frames.map(f=>f.id)})),
-      uncertain:profile.uncertainTechniques,notice:'阶段比例来自实际样本，不是剪辑点或固定时间模板；按新商品、新片长做原创节奏设计。'};
+      temporalCoverage:sampledTemporalFingerprint(r.frames,r.durationMs),uncertain:profile.uncertainTechniques,notice:'阶段比例来自实际样本，不是剪辑点或固定时间模板；按新商品、新片长做原创节奏设计。'};
     profile.profileId=digest(profile);put(data.profiles,profile.profileId,profile);
     checkpoints?.save('reference',sessionOwner(exec),[...data.profiles.values()]);
     return {status:'profile_ready',...profile};

@@ -134,3 +134,46 @@ export function referenceSampleTargets(durationMs,limit,hints=[]){
   }
   return [...points].sort((a,b)=>a-b);
 }
+
+// Low-resolution motion candidates supplement hard scene-change hints.
+// Scores are non-semantic and cannot prove a cut or a particular movement.
+export async function referenceMotionHints(file,{signal,env=process.env}={}){
+  try{
+    const {stderr}=await run(configuredBinary(env),['-nostdin','-hide_banner','-loglevel','info','-xerror',
+      '-protocol_whitelist','file,pipe','-f','mov','-enable_drefs','0','-use_absolute_path','0','-threads','2','-t','60','-i',file,
+      '-map','0:V:0','-an','-sn','-dn','-filter_threads','1','-vf',"setpts=PTS-STARTPTS,fps=8,scale=160:-2,select='gt(scene,0.10)',showinfo",
+      '-frames:v','64','-f','null','-'],{signal,timeout:12000,maxBuffer:512*1024,windowsHide:true,encoding:'utf8'});
+    return [...stderr.matchAll(/\bpts_time:\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)/gi)].map(m=>Math.round(Number(m[1])*1000)).filter(t=>Number.isSafeInteger(t)&&t>0&&t<60000);
+  }catch{return [];}
+}
+export function referenceEventTargets(durationMs,limit,scene=[],motion=[]){
+  const base=sampleTargets(durationMs,[],limit),last=base.at(-1);
+  if(limit<5)return base;
+  // Prioritize hard change candidates and the largest temporal distance from
+  // already selected candidates, not the first N changes in a long clip.
+  const window= Math.max(80,Math.min(220,Math.round(durationMs/45)));
+  const valid=v=>Number.isSafeInteger(v)&&v>=window&&v<=last-window;
+  const hard=[...new Set(scene.filter(valid))],soft=[...new Set(motion.filter(valid))].filter(t=>!hard.some(h=>Math.abs(t-h)<window*2));
+  const points=new Set([0,last]),clusters=[];
+  const count=Math.min(Math.floor((limit-2)/3),hard.length+soft.length);
+  for(let i=0;i<count;i++){
+    const available=[...hard.map(t=>({t,priority:1})),...soft.map(t=>({t,priority:0}))].filter(x=>clusters.every(c=>Math.abs(x.t-c)>=window*3));
+    if(!available.length)break;
+    available.sort((a,b)=>b.priority-a.priority||Math.min(...[0,last,...clusters].map(t=>Math.abs(b.t-t)))-Math.min(...[0,last,...clusters].map(t=>Math.abs(a.t-t))));
+    const t=available[0].t;clusters.push(t);points.add(t-window);points.add(t);points.add(t+window);
+  }
+  while(points.size<limit){
+    const ordered=[...points].sort((a,b)=>a-b),gaps=ordered.slice(1).map((b,i)=>[ordered[i],b]).sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]));
+    if(!gaps.length||gaps[0][1]-gaps[0][0]<100)break;
+    points.add(Math.round((gaps[0][0]+gaps[0][1])/2));
+  }
+  return [...points].sort((a,b)=>a-b);
+}
+export function sampledTemporalFingerprint(frames,durationMs){
+  const times=frames.map(f=>f.timeMs).sort((a,b)=>a-b),gaps=times.slice(1).map((t,i)=>t-times[i]);
+  return {sampleCount:times.length,sampledSpanMs:times.length?times.at(-1)-times[0]:0,
+    maxUnobservedGapMs:Math.max(0,times[0]??durationMs,durationMs-(times.at(-1)??0),...gaps),
+    relativePositions:times.map(t=>Math.round(t/durationMs*1000)/1000),
+    nearbySamplePairs:gaps.filter(g=>g<=500).length,
+    notice:'真实解码样本时间覆盖与近邻帧数；不是剪切点、运动速度、准确节拍或完整观察。'};
+}

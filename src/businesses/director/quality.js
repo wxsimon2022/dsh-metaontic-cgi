@@ -1,3 +1,4 @@
+import {assessVisualContract} from './product-visual-contract.js';
 import {assessReferenceStyle} from './reference-style.js';
 import {assessVoiceDesign} from './voice-design.js';
 import {assessCgiQualityEngine} from './cgi-quality-engine.js';
@@ -88,6 +89,7 @@ export function assessDirectorQuality(story,brief,researchEvidence=[],referenceP
   const productFidelity=assessProductFidelity(story,brief,add);
   const campaign=assessCampaign(story,brief,add);
   const productKnowledge=assessProductKnowledge(story,brief,researchEvidence,add);
+  const productVisualContract=assessVisualContract(story,brief,add);
   const visualDirection=assessVisualDesign(story,brief,brief.visualDirection,add);
   const productIdea=assessProductIdea(story,brief,brief.visualDirection,add);
   const cgiProduction=assessCgiProductionDesign(story,brief,add);
@@ -96,6 +98,6 @@ export function assessDirectorQuality(story,brief,researchEvidence=[],referenceP
   const creativeSelection=assessCreativeSelection(story,brief,add);
   const cgiDirector3=assessCgiQualityEngine(story,brief,add);
   const voiceDesign=assessVoiceDesign(story,brief,add);
-  return {version:QUALITY_VERSION,voiceDesign,...(referenceStyle?{referenceStyle}:{}),...(cgiDirector3?{cgiDirector3}:{}),...(creativeSelection?{creativeSelection}:{}),...(motionDesign?{motionDesign}:{}),...(cgiProduction?{cgiProduction}:{}),...(productIdea?{productIdea}:{}),...(visualDirection?{visualDirection}:{}),...(productKnowledge?{productKnowledge}:{}),...(campaign?{campaign}:{}),...(productFidelity?{productFidelity}:{}),readyForReview:!issues.some(x=>x.severity==='error'),issues,
+  return {version:QUALITY_VERSION,voiceDesign,...(productVisualContract?{productVisualContract}:{}),...(referenceStyle?{referenceStyle}:{}),...(cgiDirector3?{cgiDirector3}:{}),...(creativeSelection?{creativeSelection}:{}),...(motionDesign?{motionDesign}:{}),...(cgiProduction?{cgiProduction}:{}),...(productIdea?{productIdea}:{}),...(visualDirection?{visualDirection}:{}),...(productKnowledge?{productKnowledge}:{}),...(campaign?{campaign}:{}),...(productFidelity?{productFidelity}:{}),readyForReview:!issues.some(x=>x.severity==='error'),issues,
     notice:'仅检查创意设计字段与可解释编辑规则；不判断真实视频、自然语言创意优劣、模型执行效果或广告真实性。'};
 }

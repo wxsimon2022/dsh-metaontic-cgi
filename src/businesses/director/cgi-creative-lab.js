@@ -1,3 +1,4 @@
+import {productMechanisms} from './product-mechanisms.js';
 // Creative route library and deterministic design checks for one director.
 // Routes are recommendations, not classifiers or pre-written shot templates.
 // Neither candidate selection nor quality gates claim video-model execution.
@@ -42,7 +43,7 @@ export function recommendCgiRoutes(request,direction){
   }[industry]??['luxury_sculpture','geometric_space','product_reveal'];
   const allowed=routeIds.filter(id=>id!=='origin_metaphor'||Boolean(request.origin));
   const ids=[...new Set([...focus,...allowed])];
-  return {subject:request.subject,industry,shortlist:ids.slice(0,3),routes:ids.map(id=>({id,...CGI_ROUTES[id]})),
+  return {subject:request.subject,industry,mechanisms:productMechanisms(industry,request),shortlist:ids.slice(0,3),routes:ids.map(id=>({id,...CGI_ROUTES[id]})),
     brief:'从一项已经确认的商品视觉特征设计一个可被观众记住的事件：入画钩子 → 可见证据 → 核心转折 → 商品记忆。10秒优先一个主创意、2–3个必要视觉阶段（可合镜），不按固定四镜模板。',
     notice:'仅为创意启发，不表示已知商品属性、产地或用户已选风格。先比较三种实质不同的事件；不把摄影机运动、反复悬浮或更换布景当成商品创意。未知内部、液体及真实地理禁止猜测。'};
 }

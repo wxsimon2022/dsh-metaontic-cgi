@@ -47,7 +47,7 @@ export function compilerComparisonSignature(spec,route){
 export function compilerPair(a,b){
   return Boolean(a&&b&&!a.spec.keyframeBinding&&!b.spec.keyframeBinding&&
     new Set([a.spec.compilerVersion,b.spec.compilerVersion]).size===2&&
-    [a.spec.compilerVersion,b.spec.compilerVersion].every(v=>['seedance-storyboard-v16','seedance-storyboard-v17'].includes(v))&&
+    [a.spec.compilerVersion,b.spec.compilerVersion].every(v=>['seedance-storyboard-v16','seedance-storyboard-v17','seedance-storyboard-v18'].includes(v))&&
     a.binding===b.binding&&compilerComparisonSignature(a.spec,a.route)===compilerComparisonSignature(b.spec,b.route)&&
     a.spec.plan.segments[0]?.prompt!==b.spec.plan.segments[0]?.prompt);
 }
@@ -73,7 +73,8 @@ export function compareCgiReports(a,b,ra,rb){
   });
   const describe=(p,j,r)=>({projectId:p.id,taskId:j.taskId,mode:p.spec.keyframeBinding?(p.spec.keyframeBinding.designMaster?'visual_master':'keyframe_reference'):'text_storyboard',
     compilerVersion:p.spec.compilerVersion,promptCharacters:p.spec.plan.segments[0].prompt.length,evidenceId:r.evidenceId,frameCount:r.frameCount,reviewModel:r.model,actualDurationMs:r.actualDurationMs,unobservedShotIds:r.unobservedShotIds??[]});
-  return {status:'samples_compared',comparisonKind,subject:a.spec.creative.request.subject,model:a.route.model,ratio:a.spec.ratio,resolution:a.spec.resolution,
+  const paired=dimensions.filter(d=>!['unassessed','uncertain'].includes(d.a.status)&&!['unassessed','uncertain'].includes(d.b.status));
+  return {status:'samples_compared',comparisonKind,coverage:{dimensions:dimensions.length,bothObserved:paired.length,unpairedOrUncertain:dimensions.length-paired.length,notice:'只计实际报告证据覆盖，不评审美分数或模型胜率。'},subject:a.spec.creative.request.subject,model:a.route.model,ratio:a.spec.ratio,resolution:a.spec.resolution,
     plannedDurationMs:a.spec.plan.totalDurationMs,generateAudio:a.spec.generateAudio,identicalVideoBytes:ra.videoHash===rb.videoHash,a:describe(a,ja,ra),b:describe(b,jb,rb),dimensions,
     notice:'对照的是两次真实抽样观察，不代表完整运动、音质、真实身份或稳定胜率。模型/样本覆盖不同及随机性可能影响结论；不计算虚构分数、不自动选胜者、不生成或估算费用。'};
 }

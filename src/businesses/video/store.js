@@ -89,6 +89,30 @@ export function createStore(root=join(homedir(),'.dsh','metaontic-cgi')){
     }
     return found.sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   }
+  async function pendingMonitors(limit=4){
+    // Discover only explicitly requested background tasks, with a 24h recovery
+    // window and bounded disk scan. No user assets or URLs leave the store.
+    let files;try{files=await readdir(projects);}catch(e){if(e.code==='ENOENT')return [];throw e;}
+    const candidates=[];
+    for(const name of files.filter(x=>/^[a-f0-9]{64}\.json$/.test(x))){
+      try{const file=join(projects,name),m=await stat(file);if(m.isFile()&&m.size<=8*1024*1024)candidates.push({file,mtime:m.mtimeMs,name});}catch{}
+    }
+    const out=[];
+    for(const f of candidates.sort((a,b)=>b.mtime-a.mtime).slice(0,128)){
+      try{
+        const p=JSON.parse(await readFile(f.file,'utf8'));
+        if(p.schemaVersion!==1||p.id!==f.name.slice(0,-5)||! /^[a-f0-9]{64}$/.test(p.owner))continue;
+        for(const [segmentId,j] of Object.entries(p.jobs??{})){
+          const since=Date.parse(j.monitorRequestedAt??'');
+          if(!Number.isFinite(since)||since>Date.now()||Date.now()-since>86400000||!j.taskId||
+            !(['queued','running'].includes(j.state)||j.state==='succeeded'&&!j.localPath))continue;
+          out.push({owner:p.owner,projectId:p.id,segmentId,taskId:j.taskId});
+          if(out.length>=Math.max(1,Math.min(4,limit)))return out;
+        }
+      }catch{}
+    }
+    return out;
+  }
   function outputPath(id,segmentId){
     if(typeof segmentId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(segmentId))throw Error('非法生成段 ID');
     return join(root,'outputs',valid(id),segmentId+'.mp4');
@@ -100,5 +124,5 @@ export function createStore(root=join(homedir(),'.dsh','metaontic-cgi')){
       return bytesRead===12&&header.toString('ascii',4,8)==='ftyp';
     }catch{return false;}finally{if(handle)await handle.close().catch(()=>{});}
   }
-  return {root,read,write,lock,list,taskConflict,outputPath,hasOutput,previewPath:(id,key)=>join(root,'outputs',valid(id),'reference-preview-'+valid(key).slice(0,24)+'.html')};
+  return {root,read,write,lock,list,taskConflict,pendingMonitors,outputPath,hasOutput,previewPath:(id,key)=>join(root,'outputs',valid(id),'reference-preview-'+valid(key).slice(0,24)+'.html')};
 }

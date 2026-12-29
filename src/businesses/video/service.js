@@ -10,9 +10,9 @@ import {createKeyframePreview} from '../director/keyframe-preview.js';
 import {mapResultFeedback} from '../director/result-feedback.js';
 import {compilerPair} from '../director/cgi-review-loop.js';
 import {deliveryMetadata} from '../../shared/video-delivery.js';
+import {pendingQuery,retryableQuery,deliveryState} from './task-state.js';
 import {inspectTechnicalResult} from './technical-review.js';
 const active=new Set(['queued','running']);
-const retryableQuery=e=>e&&([408,429].includes(e.httpStatus)||e.httpStatus>=500&&e.httpStatus<=599);
 const terminal=new Set(['succeeded','failed','cancelled','expired']);
 const now=()=>new Date().toISOString();
 function safeError(e){return {code:typeof e?.code==='string'&&/^[A-Za-z0-9_.-]{1,100}$/.test(e.code)?e.code:'OPERATION_FAILED',...(Number.isInteger(e?.status)?{httpStatus:e.status}:{})};}
@@ -21,6 +21,7 @@ function projectStatus(p){
   if(values.every(j=>j.state==='succeeded'&&j.videoUrl))return 'segments_succeeded';
   if(values.some(j=>j.state==='submitting'||j.state==='submission_unknown'))return 'submission_unknown';
   if(values.some(j=>active.has(j.state)))return 'generating';
+  if(values.some(j=>j.state==='succeeded'&&!j.videoUrl))return 'awaiting_artifact';
   if(values.some(j=>terminal.has(j.state)))return 'partial';
   return hasProductionReview(p)?'reviewed':'draft';
 }
@@ -31,7 +32,7 @@ export function viewProject(p,{includePlan=false}={}){
     segments:p.spec.plan.segments.map(s=>{
       const j=p.jobs[s.id];
       return {segmentId:s.id,startMs:s.startMs,endMs:s.endMs,state:j.state==='submitting'?'submission_unknown':j.state,
-        taskId:j.taskId??null,resultAvailable:!!j.videoUrl,localPath:j.localPath??null,bytes:j.bytes??null,
+        taskId:j.taskId??null,deliveryState:deliveryState(j),resultAvailable:!!j.videoUrl,localPath:j.localPath??null,bytes:j.bytes??null,
         error:j.error??null,queryError:j.queryError??null,...(j.technicalReview?{technicalReview:j.technicalReview}:{}),...(j.visualReview?{visualReviewRecorded:{status:j.visualReview.status,frameCount:j.visualReview.frameCount,issueCount:j.visualReview.issues?.length??0,evidenceId:j.visualReview.evidenceId,notice:'已记录抽样视觉审查；使用 cgi_video_visual_evidence action=read 验证当前文件并查看'}}:{}),...(includePlan?{prompt:effectiveKeyframePrompt(p.spec,s,p.route),referenceIds:s.referenceIds}:{})};
     }),
     ...(includePlan?{shots:p.spec.plan.shots,references:p.spec.plan.references.map(r=>({id:r.id,kind:r.kind,role:r.role,...publicReferenceLocator(r)})),digest:p.digest,...(p.spec.creative?{creative:p.spec.creative}:{}),...(p.spec.storyboard?{storyboard:publicStoryboard(p.spec.storyboard),compilerVersion:p.spec.compilerVersion}:{}),...(p.spec.quality?{quality:p.spec.quality}:{})}:{}),
@@ -87,10 +88,10 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
   async function compilerVariant(input,owner,exec){
     if(!input||Object.keys(input).some(k=>!['projectId','action','previewDigest'].includes(k))||!['preview','prepare'].includes(input.action))throw Error('编译器对照参数无效');
     const p=await get(input.projectId,owner),cfg=verifyProject(p);
-    if(!p.spec.quality?.readyForReview||!p.spec.storyboard?.visualDesign?.creativeSelection||p.spec.keyframeBinding||p.spec.compilerVersion!=='seedance-storyboard-v17'||p.spec.plan.segments.length!==1)
+    if(!p.spec.quality?.readyForReview||!p.spec.storyboard?.visualDesign?.creativeSelection||p.spec.keyframeBinding||!['seedance-storyboard-v17','seedance-storyboard-v18'].includes(p.spec.compilerVersion)||p.spec.plan.segments.length!==1)
       throw Error('仅新版未绑定 AI 关键帧、质量通过的单段 CGI 方案可建立旧编译器对照');
     const source={title:p.spec.title,creative:{request:p.spec.creative.request,treatment:p.spec.creative.treatment},storyboard:p.spec.storyboard};
-    const compiled=compileDirectorSource(source,cfg.route,{...lookupFor(owner,p.spec.researchEvidence??[],await materialLookup(source.storyboard.references,exec),p.spec.referenceProfile),compilerMode:'legacy'});
+    const compiled=compileDirectorSource(source,cfg.route,{...lookupFor(owner,p.spec.researchEvidence??[],await materialLookup(source.storyboard.references,exec),p.spec.referenceProfile),compilerMode:p.spec.compilerVersion==='seedance-storyboard-v18'?'previous':'legacy'});
     const candidate={spec:compiled.spec,route:cfg.route,binding:cfg.binding};
     if(!compiled.spec.quality.readyForReview||!compilerPair(p,candidate))throw Error('原料、规格或分镜已变化，不能建立只改变编译器的对照');
     const info={comparisonKind:'compiler_ab',sourceProjectId:p.id,sourceCompiler:p.spec.compilerVersion,variantCompiler:compiled.spec.compilerVersion,
@@ -237,7 +238,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     let v=await queryOnce(id,segmentId,owner,exec),attempt=0;
     while(waitSeconds>0&&Date.now()<deadline){
       const s=v.segments.find(x=>x.segmentId===segmentId);
-      if(!s||!s.taskId||!active.has(s.state)||s.queryError&&!retryableQuery(s.queryError)||exec?.signal?.aborted)break;
+      if(!s||!pendingQuery(s)||s.queryError&&!retryableQuery(s.queryError)||exec?.signal?.aborted)break;
       try{await pause(Math.min(Math.min(15000,5000*(1+attempt++)),Math.max(0,deadline-Date.now())),undefined,{signal:exec?.signal});}catch{break;}
       if(Date.now()>=deadline)break;
       // Never hand off a POST when polling expires.
@@ -301,6 +302,26 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       return viewProject(p);
     });
   }
+  async function markMonitoring(id,segmentId,owner){
+    return store.lock(id,async()=>{
+      const p=await get(id,owner);verifyProject(p);
+      const j=requireSegment(p,segmentId);
+      if(!j.taskId||!(['queued','running'].includes(j.state)||j.state==='succeeded'&&!j.localPath))return false;
+      j.monitorRequestedAt=now();await save(p);return true;
+    });
+  }
+  async function recoverMonitors(limit=4){
+    if(!store.pendingMonitors)return [];
+    const candidates=await store.pendingMonitors(limit),ready=[];
+    for(const c of candidates){
+      try{const p=await get(c.projectId,c.owner);verifyProject(p);
+        const j=requireSegment(p,c.segmentId);
+        if(j.taskId!==c.taskId||!j.monitorRequestedAt)continue;
+        ready.push({...c,view:viewProject(p)});
+      }catch{/* Changed account, missing config or corrupt project: never query. */}
+    }
+    return ready;
+  }
   async function keyframePreview(input,owner,exec){
     if(!input||Object.keys(input).some(k=>!['projectId','selections','mode'].includes(k)))throw Error('预演参数不合法');
     const p=await get(input.projectId,owner);
@@ -308,7 +329,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     const mode=input.mode??'reference';
     return createKeyframePreview({project:p,mode,selections:input.selections,materials,exec,file:store.previewPath(p.id,digest({mode,selections:input.selections??[]}))});
   }
-  return {keyframePreview,config:()=>publicConfig(getConfig()),prepare,compilerVariant,reviseShot,reviseShots,resultFeedback,retake,review,submit,status,downloadResult,inspectResult,bindExisting,
+  return {markMonitoring,recoverMonitors,keyframePreview,config:()=>publicConfig(getConfig()),prepare,compilerVariant,reviseShot,reviseShots,resultFeedback,retake,review,submit,status,downloadResult,inspectResult,bindExisting,
     read:async(id,owner)=>viewProject(await get(id,owner),{includePlan:true}),
     list:async owner=>(await store.list(owner)).map(x=>viewProject(x))};
 }

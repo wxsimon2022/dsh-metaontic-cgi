@@ -17,18 +17,22 @@ const handoffs={shape:'形状匹配',texture:'材质匹配',direction:'运动方
 
 // Keep the entire identity block from the compatibility compiler, including
 // local reference ordinals, exact user wording, scene provenance and guards.
-export function compileSeedanceExecution({story,brief,treatment,group,identityLines,referenceLockLines}){
+export function compileSeedanceExecution({story,brief,treatment,group,identityLines,referenceLockLines,version='v18'}){
   const d=story.visualDesign,m=d.motionDesign,p=d.productionDesign,a=d.creativeSelection.artLock,chosen=selectedCreative(story);
   const byId=new Map(story.shots.map(s=>[s.id,s])),subjects=new Map(story.visualBible.subjects.map(s=>[s.id,s])),locations=new Map(story.visualBible.locations.map(l=>[l.id,l]));
   const shots=group.shotIds.map(id=>byId.get(id)),base=shots[0].startMs,end=shots.at(-1).endMs;
   const commonGuard=shots.length>1&&shots[0].beat?.physicalGuard&&shots.every(s=>s.beat?.physicalGuard===shots[0].beat.physicalGuard)?shots[0].beat.physicalGuard:null;
   // Remove only a complete, exact guidance value already embedded in a
   // more specific authored art lock. No fuzzy similarity or content loss.
-  const additionalArt=values=>values.filter(v=>v&&!Object.values(a).some(locked=>locked.includes(v)));
+  const v2=version==='v18';
+  const artValues=new Set(Object.values(a));
+  const additionalArt=values=>values.filter(v=>v&&(v2?!artValues.has(v):!Object.values(a).some(locked=>locked.includes(v))));
+  const audio=[];
   const lines=[
     '原创 CGI 商业广告｜'+brief.request.subject+'｜本段'+sec(end-base)+'秒；按时序执行。',
-    '执行优先级：用户硬约束、真实商品和参考图 > 可见动作与物理因果 > 美术和摄影。一个主创意，每镜一个主要动作，不新增动作、商品、文字或商标。',
-    ...identityLines,...referenceLockLines,
+    v2?'执行优先级：硬约束/实物参考 > 动作因果 > 美术摄影。每镜一个主动作。':'执行优先级：用户硬约束、真实商品和参考图 > 可见动作与物理因果 > 美术和摄影。一个主创意，每镜一个主要动作，不新增动作、商品、文字或商标。',
+    ...(v2?['【商品与已确认参考 SUBJECT】']:[]),...identityLines,...referenceLockLines,
+    ...(v2?['【统一商业美术 ART】']:[]),
     '选定 CGI 创意路线：'+(chosen?CGI_ROUTES[chosen.route].label+'；'+chosen.concept:'待修正')+'。',
     '全片美术锁定：'+join([a.paletteRule,a.formMotif,a.lightHierarchy,a.depthPlan,a.materialContrast])+'。',
     ...(treatment.coreMessage!==chosen?.concept?['核心表达（不增加画面）：'+treatment.coreMessage+'。']:[]),
@@ -38,6 +42,7 @@ export function compileSeedanceExecution({story,brief,treatment,group,identityLi
     ...(commonGuard?['全段真实状态约束：'+commonGuard+'。']:[]),
     '动态品牌美术：'+join([m.art.motif,m.art.graphicSpace,m.art.depth,m.art.typographyZone])+'。不生成精确文字；非发光实物不自发光。'
   ];
+  if(v2)lines.push('【时间轴 TIMELINE / 摄影 CAMERA】');
   for(const [i,s] of shots.entries()){
     const c=s.camera,e=m.events.find(x=>x.shotId===s.id),effect=d.effects.find(x=>x.shotId===s.id),idea=d.productIdea;
     const used=new Set();
@@ -78,22 +83,32 @@ export function compileSeedanceExecution({story,brief,treatment,group,identityLi
     details.push(part('结束：',s.exitState));
     // Dialogue and narration must never be deduplicated between shots.
     if(brief.decision.generateAudio){
-      if(s.sound)details.push('现场声音：'+s.sound+'。');
-      if(s.narration)details.push('画外旁白（仅朗读原文）：“'+s.narration+'”');
-      for(const dialogue of s.dialogue)details.push('说话人「'+subjects.get(dialogue.speakerId).name+'」'+(dialogue.delivery?'（'+dialogue.delivery+'）':'')+'：“'+dialogue.line+'”');
-      details.push(...voicePromptLines(s,brief.request));
+      const track=[];
+      if(s.sound)track.push('现场声音：'+s.sound+'。');
+      if(s.narration)track.push('画外旁白（仅朗读原文）：“'+s.narration+'”');
+      for(const dialogue of s.dialogue)track.push('说话人「'+subjects.get(dialogue.speakerId).name+'」'+(dialogue.delivery?'（'+dialogue.delivery+'）':'')+'：“'+dialogue.line+'”');
+      const readings=voicePromptLines(s,brief.request);
+      if(v2){
+        // The common speech obligation is stated once; every utterance and
+        // actual reading still belongs to its actual segment-relative time.
+        if(s.narration||s.dialogue.length)track.push(...readings.slice(1));
+        if(track.length)audio.push(sec(s.startMs-base)+'–'+sec(s.endMs-base)+'秒｜'+track.join(' '));
+      }else details.push(...track,...readings);
     }
     lines.push(details.filter(Boolean).join(' '));
   }
-  if(brief.decision.generateAudio)lines.push('声音整体设计：'+treatment.soundDesign+'。不得新增台词。');
+  if(v2){
+    if(brief.decision.generateAudio)lines.push('【声音 AUDIO】'+treatment.soundDesign+'。只在指定时间段逐字朗读原文，按用户语言/口音，其他时间不自行加入旁白、人声歌词；音乐和拟音不盖过语音。',...audio);
+    lines.push('【执行边界 GUARDS】同一商品、真实材质、动作中态及跨镜交接；特效不遮主体；不新增动作、商品、文字、商标、候选创意或未知内部/产地。');
+  }else if(brief.decision.generateAudio)lines.push('声音整体设计：'+treatment.soundDesign+'。不得新增台词。');
   return lines.join('\n');
 }
 
-export function executionDiagnostics(segments,baselineLengths){
+export function executionDiagnostics(segments,baselineLengths,version='v18'){
   return segments.map(s=>{
     const before=baselineLengths.get(s.id),after=s.prompt.length,seconds=(s.endMs-s.startMs)/1000;
     return {segmentId:s.id,characters:after,plannedMs:s.endMs-s.startMs,baselineCharacters:before??after,
-      reductionCharacters:(before??after)-after,compiler:before===undefined?'legacy':'seedance-execution-v1',
+      reductionCharacters:(before??after)-after,compiler:before===undefined?'legacy':version==='v18'?'seedance-execution-v2':'seedance-execution-v1',
       nearBudget:after>12000,experimentalTarget:seconds>=4&&seconds<=15?{min:800,max:1500}:null,
       notice:'精简目标仅用于A/B实验，不是模型官方上限或质量分数；不截断真实身份、动作、参考、台词或用户硬约束。'};
   });
