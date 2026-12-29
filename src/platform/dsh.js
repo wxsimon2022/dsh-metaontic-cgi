@@ -12,7 +12,7 @@ import {createKeyframeTools,createKeyframeHost} from './keyframe-tools.js';
 import {requestSchema} from '../businesses/director/schema.js';
 import {directorSourceSchema} from '../businesses/director/storyboard-schema.js';
 import {storyboardLayoutFailure} from '../businesses/director/storyboard-layout.js';
-import {compileDirectorSource,storyboardPreview} from '../businesses/director/storyboard.js';
+import {storyboardPreview} from '../businesses/director/storyboard.js';
 import {createProductResearch} from '../businesses/director/product-research.js';
 import {createVisualHost} from './visual-host.js';
 import {createMaterials} from './materials.js';
@@ -26,6 +26,8 @@ import {presentPlan,splitPromptVisibility,promptVisibilitySchema,summarizeProduc
 import {createDirectorDrafts,directorDraftSchema,draftCompileSchema,directorDraftOpenSchema,directorDraftPatchSchema,directorDraftBatchSchema} from './director-drafts.js';
 import {createPerformanceTracker} from './performance.js';
 import {createDirectorIntent,currentTurn} from './director-intent.js';
+import {createCreationCheckpoints} from './creation-checkpoints.js';
+import {createCompilerCache} from './compiler-cache.js';
 
 export function selectedPreset(context,ctx) {
   const agent=context?.agent, session=agent?.session;
@@ -51,7 +53,9 @@ export function makeTools(ctx,config={},dependencies={}) {
   const referenceAnalysis=dependencies.referenceAnalysis??createReferenceVideoAnalysis({getAttachments:exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),host:visualHost});
   const drafts=dependencies.drafts??createDirectorDrafts();
   const intent=dependencies.intent??createDirectorIntent();
-  const performance=dependencies.performance??createPerformanceTracker();
+  const performance=dependencies.performance??createPerformanceTracker({creationIdFor:e=>intent.creationId?.(e)});
+  const compiler=dependencies.compiler??createCompilerCache();
+  dependencies.addCleanup?.(()=>compiler.clear());
   const rules=dependencies.ruleDelivery??createRuleDelivery();
   dependencies.addCleanup?.(()=>rules.clear());
   dependencies.addCleanup?.(()=>performance.clear());
@@ -63,7 +67,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     intent.assertSource(exec,source,resolved.route);
     const compile=attachmentLookup=>{
       try{
-        const preview=storyboardPreview(compileDirectorSource(source,resolved.route,{attachmentLookup,researchLookup:(id,subject)=>research.lookup(sessionOwner(exec),id,subject),referenceLookup:id=>referenceAnalysis.lookup(sessionOwner(exec),id)}));
+        const preview=storyboardPreview(compiler.run(sessionOwner(exec),source,resolved.route,{attachmentLookup,researchLookup:(id,subject)=>research.lookup(sessionOwner(exec),id,subject),referenceLookup:id=>referenceAnalysis.lookup(sessionOwner(exec),id)}));
         if(draft&&!includePrompts&&!preview.quality.readyForReview){
           return {status:'needs_revision',configured:resolved.configured===true,canPrepare:false,
             quality:{readyForReview:false,issues:preview.quality.issues},
@@ -75,7 +79,7 @@ export function makeTools(ctx,config={},dependencies={}) {
         return compact&&!includePrompts?summarizeProduction(result):result;
       }catch(error){return storyboardLayoutFailure(error,{configured:resolved.configured===true});}
     };
-    return source.storyboard?.references?.some?.(r=>r?.attachmentId)?materials.lookup(exec,source.storyboard.references.map(r=>r.attachmentId).filter(Boolean)).then(compile):compile();
+    return source.storyboard?.references?.some?.(r=>r?.attachmentId)?(dependencies.productionTools&&materials.freeze?materials.freeze:materials.lookup)(exec,source.storyboard.references.map(r=>r.attachmentId).filter(Boolean)).then(compile,error=>storyboardLayoutFailure(error,{configured:resolved.configured===true})):compile();
   }
   const toolList=[
     ...referenceVideoTools(referenceAnalysis,guard,ctx),
@@ -110,7 +114,7 @@ export function makeTools(ctx,config={},dependencies={}) {
         const turn=await currentTurn(exec);
         let brief=recommendBrief(intent.inheritReferenceStyle(exec,request,briefMode),route??null);
         const {ratio:ratioSelection,durationSeconds:durationSelection}=await selections.resolve({owner:sessionOwner(exec),request:brief.request,
-          ratioOptions:brief.ratioOptions,durationOptions:brief.durationOptions,durationSupported:n=>durationSupported(n,route??null),turn,mode:briefMode,exec});
+          ratioOptions:brief.ratioOptions,durationOptions:brief.durationOptions,durationSupported:n=>durationSupported(n,route??null),turn,mode:briefMode,exec,restored:intent.restoreSpecs?.(exec,brief.request,briefMode)});
         const confirmed={...(ratioSelection.ratio!==undefined?{ratio:ratioSelection.ratio}:{}),
           ...(durationSelection.durationSeconds!==undefined?{durationSeconds:durationSelection.durationSeconds}:{})};
         if(Object.keys(confirmed).some(k=>confirmed[k]!==brief.request[k]))
@@ -123,28 +127,29 @@ export function makeTools(ctx,config={},dependencies={}) {
           brief.blockers.push({code:'RATIO_SELECTION_INTERRUPTED',message:'画幅确认已取消或当前简报已变化；请继续最新有效简报。'});
         if(['superseded','cancelled'].includes(durationSelection.status)&&!brief.blockers.some(b=>b.code==='DURATION_CHOICE_REQUIRED'))
           brief.blockers.push({code:'DURATION_SELECTION_INTERRUPTED',message:'时长确认已取消或当前简报已变化；请继续最新有效简报。'});
-        if(![ratioSelection,durationSelection].some(s=>s.status==='superseded')&&!exec.signal?.aborted){intent.capture(exec,brief,turn);rules.brief(exec,turn,brief.request);}
+        let creationId=null;
+        if(![ratioSelection,durationSelection].some(s=>s.status==='superseded')&&!exec.signal?.aborted){creationId=intent.capture(exec,brief,turn,briefMode);rules.brief(exec,turn,brief.request);}
         const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,inlineImages:route.inlineImages===true,allowAudio:route.allowAudio}:null;
-        return {...brief,...(referenceStyleProfile?{referenceStyleProfile}:{}),ratioSelection,durationSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
+        return {...brief,creationId,...(creationId&&briefMode!=='new'&&intent.activeProject?.(exec)?{resumableProject:intent.activeProject(exec)}:{}),...(creationId&&briefMode!=='new'&&intent.activeDraft?.(exec)?{resumableDraft:intent.activeDraft(exec)}:{}),...(referenceStyleProfile?{referenceStyleProfile}:{}),ratioSelection,durationSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
       },
     },
     {
       name:'cgi_director_draft_open',
       description:'新版正式制作入口：先完成 cgi_director_brief、选择比例与时长并解决阻塞，再仅传短标题 title（不重传 creative 或 request）。自动复用当前会话简报原文和规格，返回 draftId。新流程 compact=true，然后优先短字段批量写入。无生成、无计费。',
       parameters:directorDraftOpenSchema,
-      execute(args,exec){guard(exec,ctx);return drafts.open(args,intent.draftRequest(exec),sessionOwner(exec));},
+      execute(args,exec){guard(exec,ctx);return drafts.open(dependencies.productionTools?{...args,compact:true}:args,intent.draftRequest(exec),sessionOwner(exec),intent.creationId?.(exec));},
     },
     {
       name:'cgi_director_draft_patch',
       description:'微包回退与定点修复方式，必须使用真实 draftId。section 选模块，subject/location/shot/reference/group/effect/motionEvent 必须给 entryId（effect/motionEvent 为对应 shotId，其他为条目 id）。fields 每次最多12个短字段，单次 JSON 不超过900字符/1800 UTF-8字节；在限额内合并同一条目的短字段，优先一次写完，每次 text 最多240字符，长段独立发。path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。失败先 status 核对 unfinished/nextChunk，仅重试失败字段。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
       parameters:directorDraftPatchSchema,
-      execute(args,exec){guard(exec,ctx);return drafts.patch(args,sessionOwner(exec));},
+      execute(args,exec){guard(exec,ctx);drafts.assertCreation?.(args.draftId,sessionOwner(exec),intent.creationId?.(exec));return drafts.patch(args,sessionOwner(exec));},
     },
     {
       name:'cgi_director_draft_batch',
       description:'批量短字段草稿：同一 draftId 的1–4个 packets，优先1400字符内，合计硬上限24字段/2400字符/4800 UTF-8字节。每 packet 遵循 cgi_director_draft_patch 的字段、大小、分段约束，不重复 draftId。原子写入，任一字段错误全部不写；JSON传输失败查 status 再用微包。无生成或计费。',
       parameters:directorDraftBatchSchema,
-      execute(args,exec){guard(exec,ctx);return drafts.batch(args,sessionOwner(exec));},
+      execute(args,exec){guard(exec,ctx);drafts.assertCreation?.(args.draftId,sessionOwner(exec),intent.creationId?.(exec));return drafts.batch(args,sessionOwner(exec));},
     },
     {
       name:'cgi_director_draft',
@@ -156,7 +161,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       name:'cgi_director_compile_draft',
       description:'推荐的正式制作编译入口，只传实际草稿 draftId，不重发分镜。与 cgi_director_compile 执行完全相同的校验、素材绑定、质量规则及 Seedance 编译；错误按字段修复暂存模块后重试。禁止用系统工具查找插件源码、日志或草稿文件。正常制作省略 includePrompts，用户明确索取才 true。返回 previewDigest；质量通过后先展示方案，用户确认方案或明确要求保存后才以 draftId、previewDigest 调用 cgi_video_prepare_draft。',
       parameters:promptVisibilitySchema({...draftCompileSchema,properties:{...draftCompileSchema.properties,includeDetails:{type:'boolean'}}}),
-      execute(args,exec){guard(exec,ctx);const {source,includePrompts}=splitPromptVisibility(args);try{const owner=sessionOwner(exec);return previewSource(drafts.read(source.draftId,owner,{production:true}),includePrompts,exec,true,drafts.compactMode?.(source.draftId,owner)===true&&source.includeDetails!==true);}catch(error){return storyboardLayoutFailure(error);}},
+      execute(args,exec){guard(exec,ctx);const {source,includePrompts}=splitPromptVisibility(args);try{const owner=sessionOwner(exec);drafts.assertCreation?.(source.draftId,owner,intent.creationId?.(exec));return previewSource(drafts.read(source.draftId,owner,{production:true}),includePrompts,exec,true,drafts.compactMode?.(source.draftId,owner)===true&&source.includeDetails!==true);}catch(error){return storyboardLayoutFailure(error);}},
     },
     {
       name:'cgi_director_compile',
@@ -193,9 +198,14 @@ export function makeTools(ctx,config={},dependencies={}) {
       execute(args,exec){guard(exec,ctx);return validatePlan(args);},
     },
     ...createKeyframeTools(ctx,config,guard,{...dependencies,materials,keyframeHost,visualHost}),
-    ...createVideoTools(ctx,config,guard,{...dependencies,drafts,intent,materials,visualHost,referenceLookup:(owner,id)=>referenceAnalysis.lookup(owner,id),researchLookup:(owner,id,subject)=>research.lookup(owner,id,subject)}),
+    ...createVideoTools(ctx,config,guard,{...dependencies,compiler,drafts,intent,materials,visualHost,referenceLookup:(owner,id)=>referenceAnalysis.lookup(owner,id),researchLookup:(owner,id,subject)=>research.lookup(owner,id,subject)}),
   ];
-  return [...toolList.map(t=>performance.wrap(t)),{name:'cgi_performance_report',description:'只读当前会话本地工具耗时与JSON字符/字节聚合指标；非模型token或供应商测速，不联网、不计费。',parameters:object({},[]),execute(_a,e){guard(e,ctx);return performance.report(sessionOwner(e));}}];
+  const exposed=dependencies.productionTools?toolList.filter(t=>!['cgi_director_compile','cgi_video_prepare'].includes(t.name)).map(t=>t.name==='cgi_director_draft'?{
+    ...t,description:'仅查询当前草稿的条目与未完成文本片段；传 action=status 和 draftId。旧整镜写入入口不开放。',
+    parameters:object({action:{type:'string',enum:['status']},draftId:str},['action','draftId']),
+    execute(a,e){if(a?.action!=='status')throw Error('请使用新版短字段草稿入口');return t.execute(a,e);}
+  }:t):toolList;
+  return [...exposed.map(t=>performance.wrap(t)),{name:'cgi_performance_report',description:'只读当前会话本地工具耗时与JSON字符/字节聚合指标；非模型token或供应商测速，不联网、不计费。',parameters:object({},[]),execute(_a,e){guard(e,ctx);return performance.report(sessionOwner(e));}}];
 }
 export function mount(ctx,config={},dependencies={}) {
   const cleanups=[];
@@ -237,13 +247,14 @@ export function mount(ctx,config={},dependencies={}) {
     const materials=dependencies.materials??createMaterials(attachmentFor);
     const visualHost=dependencies.visualHost??createVisualHost(attachmentFor,exec=>llmService??exec?.agent?.ctx?.get?.('llm')??ctx.get?.('llm'));
     const keyframeHost=dependencies.keyframeHost??createKeyframeHost(attachmentFor);
-    const referenceAnalysis=dependencies.referenceAnalysis??createReferenceVideoAnalysis({getAttachments:attachmentFor,host:visualHost});
+    const checkpoints=dependencies.checkpoints??(store.root?createCreationCheckpoints(store.root):null);
+    const referenceAnalysis=dependencies.referenceAnalysis??createReferenceVideoAnalysis({getAttachments:attachmentFor,host:visualHost,checkpoints});
     add(()=>referenceAnalysis.clear());
-    const drafts=dependencies.drafts??createDirectorDrafts();
-    const intent=dependencies.intent??createDirectorIntent();
+    const drafts=dependencies.drafts??createDirectorDrafts({checkpoints});
+    const intent=dependencies.intent??createDirectorIntent({checkpoints});
     const selections=dependencies.selections??createBriefSelection((exec,options)=>askVideoSpecs(ctx,exec,options));
     add(()=>{drafts.clear();intent.clear();selections.clear();});
-    for(const tool of makeTools(ctx,config,{...dependencies,addCleanup:add,drafts,intent,selections,store,materials,visualHost,keyframeHost,referenceAnalysis,research:dependencies.research??research})) {
+    for(const tool of makeTools(ctx,config,{...dependencies,productionTools:dependencies.productionTools??true,addCleanup:add,drafts,intent,selections,store,materials,visualHost,keyframeHost,referenceAnalysis,research:dependencies.research??research})) {
       add(ctx.tools.register({
         output:{
           schema:{type:'object'},
