@@ -43,7 +43,7 @@ test('编译器精简实际发送文本：完整规格、真实图作用、用�
   p.groups=[{id:'seg1',shotIds:p.shots.map(s=>s.id),referenceIds:['style','identity']}];
   const a=compile(s),b=compile(s,{compilerMode:'legacy'}),prompt=a.spec.plan.segments[0].prompt;
   assert.deepEqual(a.spec.quality.issues.filter(i=>i.severity==='error'),[]);
-  assert.equal(a.spec.compilerVersion,'seedance-storyboard-v17');assert.equal(a.spec.plan.totalDurationMs,10000);assert.equal(a.spec.plan.segments.length,1);
+  assert.equal(a.spec.compilerVersion,'seedance-storyboard-v18');assert.equal(a.spec.plan.totalDurationMs,10000);assert.equal(a.spec.plan.segments.length,1);
   assert.ok(prompt.length<b.spec.plan.segments[0].prompt.length*.8);
   assert.match(prompt,/@图片1 仅作为本段光色与构图倾向参考/);assert.match(prompt,/商品整品身份优先锁定：@图片2/);
   assert.ok(prompt.includes('不得增加人物'));assert.ok(prompt.includes('不得出现包装'));
@@ -65,7 +65,7 @@ test('新旧编译器严格单变量对照：同源预览、摘要变化拒绝�
   const service=createVideoService({store,configSource:()=>cfg,clientFactory:()=>{network++;throw Error('forbidden fixture call');}});
   const owner='fixture-owner',a=await service.prepare({...source,previewDigest:r.digest},owner);
   const preview=await service.compilerVariant({projectId:a.projectId,action:'preview'},owner);
-  assert.equal(preview.comparisonKind,'compiler_ab');assert.ok(preview.variantCharacters>preview.sourceCharacters);
+  assert.equal(preview.comparisonKind,'compiler_ab');assert.equal(preview.variantCompiler,'seedance-storyboard-v17');assert.notEqual(preview.variantCharacters,preview.sourceCharacters);
   assert.equal((await service.list(owner)).length,1);
   await assert.rejects(service.compilerVariant({projectId:a.projectId,action:'prepare',previewDigest:'bad'},owner),/先预览/);
   const b=await service.compilerVariant({projectId:a.projectId,action:'prepare',previewDigest:preview.previewDigest},owner);
