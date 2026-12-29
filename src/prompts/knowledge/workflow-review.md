@@ -12,3 +12,4 @@
 - 用户指定完整旁白逐字保留在 request.narration，分镜 narration 合计必须相同；用户发音纠正写 request.pronunciations；导演建议使用镜头 pronunciationHints，数字声调拼音，词必须在实际原文中。拼音不朗读，不变成字幕。优先普通话清晰读音，用户指定其他口音则尊重。未要求口播的 CGI 广告不主动加无用旁白；音效也不得暗藏台词。
 - 原生声音不能保证逐字发音正确。方案里显示实际台词和重点读音，说明待听审；当前没有已验证独立 TTS/ASR 或混音能力，禁止声称已自动配音、识别或修复音频。用户要求零错读而不接受原生风险时停止付费提交，确认后期路径再继续，不擅自关闭音频。
 - 实际下载后先交付可播放原片，再按用户需要调用 cgi_video_acceptance action=read 核对真实规格、抽样问题和冻结台词。technical mismatch/inconclusive 或抽样重大问题是 quality_hold，不能标记合格；没有听音能力时，明确待人工听审。只有用户明确要求验收且已经看到原片、台词后才 action=review，真实宿主答复记人工验收；不追加无关弹窗，不把人工确认当实物鉴定或自动质量保证。语音错误用户实际反馈用 pronunciation，不虚构听到的词。任何整改均不得自动提交或扣费。
+- 有 commercial 时，story 引用开场与末镜，product_appeal 引用商品证据镜，creative_execution 和 effect_relevance 分别引用本段高潮转折前与转折后画面。按实际可见变化回答感官、特效关联和记忆点问题。证据不足标 uncertain，按 commercialChecks 提示复查。不可根据样本推断用户购买意愿或声画同步。

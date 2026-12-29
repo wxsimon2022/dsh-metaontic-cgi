@@ -33,7 +33,7 @@ export function summarizeProduction(result){
     subjects:s.visualBible?.subjects?.map(({id,name,kind,basis,referenceIds,knowledge})=>defined({id,name,kind,basis,referenceIds,...(knowledge?{knowledge}: {})})),
     ...(v?{visualDesign:defined({climaxShotId:v.climaxShotId,heroShotId:v.heroShotId,productIdea:v.productIdea,productionDesign:v.productionDesign,selectedRoute:v.creativeSelection?.selectedRoute,referenceTransfer:v.motionDesign?.referenceTransfer,signatureEvent:v.motionDesign?.events.find(e=>e.shotId===v.climaxShotId),artLock:v.creativeSelection?.artLock})}:{})
   }),...(q?{quality:defined({readyForReview:q.readyForReview,issues:q.issues,creativeProof:q.creativeSelection?.creativeProof,voiceDesign:q.voiceDesign,productKnowledge:q.productKnowledge,productVisualContract:q.productVisualContract&&{products:q.productVisualContract.products.map(({identityFields,...p})=>p),notice:q.productVisualContract.notice},
-    identityReadability:q.cgiDirector3?.identityReadability,referenceStyle:q.referenceStyle,productFidelity:q.productFidelity})}:{}),
+    commercial:q.cgiDirector3?.commercial,identityReadability:q.cgiDirector3?.identityReadability,referenceStyle:q.referenceStyle,productFidelity:q.productFidelity})}:{}),
     detailsAvailable:true};
 }
 

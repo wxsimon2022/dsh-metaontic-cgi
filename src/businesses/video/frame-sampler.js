@@ -23,7 +23,7 @@ export async function videoFingerprint(file,expectedBytes,signal){
 
 // Target the first/last visible moments and planned shot midpoints, then
 // fill the largest remaining temporal gaps. Targets are not claimed as PTS.
-export function sampleTargets(durationMs,shots,limit=MAX_REVIEW_FRAMES,{climaxShotId,threePhase=false,climaxTurnMs}={}){
+export function sampleTargets(durationMs,shots,limit=MAX_REVIEW_FRAMES,{proofShotId,climaxShotId,threePhase=false,climaxTurnMs}={}){
   if(!Number.isSafeInteger(durationMs)||durationMs<200||durationMs>60000||!Number.isSafeInteger(limit)||limit<2||limit>MAX_REVIEW_FRAMES)throw Error('当前仅审查0.2–60秒的独立生成段');
   const last=Math.max(0,durationMs-Math.min(200,Math.floor(durationMs/4)));
   const points=new Set([0,last]);
@@ -41,6 +41,11 @@ export function sampleTargets(durationMs,shots,limit=MAX_REVIEW_FRAMES,{climaxSh
     if(to-from>=300)for(const t of phases.map(Math.round)){
       if(t>0&&t<last&&points.size<limit)points.add(t);
     }
+  }
+  const proof=shots.find(s=>proofShotId&&s.id===proofShotId);
+  if(proof&&points.size<limit){
+    const mid=Math.round((proof.startMs+proof.endMs)/2);
+    if(mid>0&&mid<last)points.add(mid);
   }
   const capacity=limit-points.size;
   if(mids.length<=capacity)for(const t of mids)points.add(t);

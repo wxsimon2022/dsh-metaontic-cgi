@@ -47,7 +47,7 @@ export function compilerComparisonSignature(spec,route){
 export function compilerPair(a,b){
   return Boolean(a&&b&&!a.spec.keyframeBinding&&!b.spec.keyframeBinding&&
     new Set([a.spec.compilerVersion,b.spec.compilerVersion]).size===2&&
-    [a.spec.compilerVersion,b.spec.compilerVersion].every(v=>['seedance-storyboard-v16','seedance-storyboard-v17','seedance-storyboard-v18','seedance-storyboard-v19'].includes(v))&&
+    [a.spec.compilerVersion,b.spec.compilerVersion].every(v=>['seedance-storyboard-v16','seedance-storyboard-v17','seedance-storyboard-v18','seedance-storyboard-v19','seedance-storyboard-v20'].includes(v))&&
     a.binding===b.binding&&compilerComparisonSignature(a.spec,a.route)===compilerComparisonSignature(b.spec,b.route)&&
     a.spec.plan.segments[0]?.prompt!==b.spec.plan.segments[0]?.prompt);
 }
