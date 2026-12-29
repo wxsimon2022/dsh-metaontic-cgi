@@ -112,7 +112,7 @@ test('DSH真实入口形状的可选 web 注入：服务缺失不阻止核心工
     return cb({systemPrompt:{section(){return ()=>{};}}});
   }};
   const dispose=mount(ctx,{}, {configSource:cfg});
-  assert.ok(registered.has('cgi_director_compile'));assert.ok(registered.has('cgi_product_research'));
+  assert.ok(registered.has('cgi_director_compile_draft'));assert.ok(!registered.has('cgi_director_compile'));assert.ok(registered.has('cgi_product_research'));
   const research=registered.get('cgi_product_research');assert.equal((await research.execute({subject:'测试品牌X1',scene:'product'},exec)).status,'unavailable');
   const detach=bindWeb({web:web(calls)});
   const found=await research.execute({subject:'测试品牌X1',scene:'product'},exec);assert.equal(found.status,'found');assert.equal(calls.length,1);
