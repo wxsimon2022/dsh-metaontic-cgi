@@ -106,7 +106,7 @@ test('模拟渠道：10秒请求返回15秒标不符；同任务ID重复绑定�
  await service.review(p.projectId,owner);await service.submit(p.projectId,'seg1',owner);await service.status(p.projectId,'seg1',owner);
  const delivered=await service.downloadResult(p.projectId,'seg1',owner);
  assert.equal(delivered.delivery.technicalStatus,'mismatch');assert.equal(delivered.delivery.durationMs,10000);assert.equal(delivered.delivery.actualDurationMs,15100);
- assert.match(delivered.deliveryAssessment,/规格不符/);
+ assert.match(delivered.deliveryAssessment,/规格不符.*时长.*15\.1.*预期10/);
  const another=await make(cgiStory({scene:'product',subject:'保温杯',origin:null,goal:'10秒保温杯品牌广告大片'}));
  await service.review(another.projectId,owner);const repeat=await service.submit(another.projectId,'seg1',owner);
  assert.equal(repeat.segments[0].state,'submission_unknown');assert.equal(repeat.segments[0].taskId,null);assert.equal(repeat.segments[0].error.code,'TASK_ID_ALREADY_BOUND');

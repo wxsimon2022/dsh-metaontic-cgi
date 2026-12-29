@@ -1,4 +1,5 @@
 import {deriveDraftLinks} from './draft-links.js';
+import {handoffIssue} from '../businesses/director/motion-design.js';
 import {createDraftGuide} from './draft-guide.js';
 import {isDeepStrictEqual} from 'node:util';
 import {digest} from '../providers/seedance/config.js';
@@ -260,8 +261,26 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
   function persist(d,id=d.id){
     if(d.modern&&checkpoints){const {source,fragments,creationId,compact}=d;checkpoints.save('draft',d.owner,{id,source,fragments:[...fragments],creationId,compact,modern:true});}
   }
+  // Packets may arrive out of order. Only infer position from known timeline values.
+  function handoffWarnings(source,compact){
+    const s=source.storyboard;
+    const events=s.visualDesign?.motionDesign?.events;
+    if(!events?.length)return {};
+    const shots=compact?s.shots.map(shot=>({...shot})):s.shots;
+    if(compact)deriveDraftLinks({creative:source.creative,storyboard:{shots,visualBible:s.visualBible}});
+    const starts=new Map(shots.map(shot=>[shot.id,shot.startMs]));
+    const warnings=[];
+    for(const event of events){
+      const start=starts.get(event.shotId);
+      if(!Number.isInteger(start))continue;
+      const issue=handoffIssue(event,start===0);
+      if(issue)warnings.push(issue);
+      if(warnings.length===5)break;
+    }
+    return warnings.length?{handoffWarnings:warnings}:{};
+  }
   function openSummary(d){
-    const summary=summarize(d.id,d.source);
+    const summary={...summarize(d.id,d.source),...handoffWarnings(d.source,d.compact)};
     if(!d.compact)return summary;
     const source=structuredClone(d.source);
     deriveExactFields(source);
@@ -317,7 +336,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     commit(d,source,fragments);
     const pending=unfinished(fragments);
     const scoped=batch?pending:pending.filter(p=>p.section===written[0].section&&p.entryId===written[0].entryId);
-    return {draftId:input.draftId,status:'written',committed:true,...guidance,...(batch?{written}:written[0]),
+    return {draftId:input.draftId,status:'written',committed:true,...guidance,...handoffWarnings(source,d.compact),...(batch?{written}:written[0]),
       unfinished:scoped.slice(0,10),unfinishedCount:pending.length};
   }
   const patch=(input,owner)=>write(input,owner,false);
@@ -348,11 +367,17 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
           checkKeys(op,['path','text']);
           continue;
         }
-        if(input.section==='motionEvent'&&op?.path==='turnMs'&&op.empty===true){
+        if(input.section==='motionEvent'&&['turnMs','handoff'].includes(op?.path)&&op.empty===true){
           checkKeys(op,['path','empty']);
-          delete root[key].turnMs;
+          delete root[key][op.path];
+          if(op.path==='handoff'){
+            for(const child of ['via','connection'])
+              fragments.delete(JSON.stringify([input.section,input.entryId,'handoff.'+child]));
+          }
           continue;
         }
+        if(input.section==='effect'&&(path==='handoff'||path.startsWith('handoff.')))
+          throw Error('衔接属于 motionEvent，请用相同 entryId 修改 motionEvent。首镜禁止 handoff，后续镜头填写上一镜如何进入本镜。');
         target=leafTarget(root,key,patchSections[input.section],op?.path,identity);
         writeField(target,op,fragments,JSON.stringify([input.section,input.entryId??'',op.path]));
       }catch(error){

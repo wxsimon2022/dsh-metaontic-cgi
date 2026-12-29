@@ -258,6 +258,14 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
   async function inspectResult(id,segmentId,owner){
     return store.lock(id,async()=>inspectLocal(await get(id,owner),segmentId));
   }
+  function mismatchSummary(review){
+    const labels={RESOLUTION:'编码短边',DURATION:'时长（秒）',ASPECT_RATIO:'画幅比',AUDIO_TRACK:'音轨'};
+    const details=review.checks.filter(c=>c.status==='mismatch').map(c=>{
+      const format=value=>typeof value==='boolean'?(value?'有':'无'):String(value);
+      return labels[c.code]+'实测'+format(c.actual)+'，预期'+format(c.expected);
+    });
+    return '取件成功但规格不符，'+details.join('；')+'。原文件供检查，未通过技术验收';
+  }
   function downloadedView(p,segmentId){
     const view=viewProject(p),index=p.spec.plan.segments.findIndex(s=>s.id===segmentId),segment=p.spec.plan.segments[index],job=p.jobs[segmentId];
     const delivery=deliveryMetadata({version:1,owner:p.owner,projectId:p.id,segmentId,localPath:job.localPath,bytes:job.bytes,
@@ -267,7 +275,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       technicalStatus:job.technicalReview?.status??'inconclusive',
       segmentCount:p.spec.plan.segments.length,segmentIndex:index+1,
       ratio:p.spec.ratio,resolution:p.spec.resolution});
-    return delivery?{...view,delivery,deliveryAssessment:job.technicalReview?.status==='match'?'规格元数据匹配，原视频供观看；商品、创意和语音需实际验收（cgi_video_acceptance），不能仅凭音轨或静帧宣称合格':job.technicalReview?.status==='mismatch'?'取件成功但规格不符；原文件供检查，不是已验收成片':'取件成功，实际规格尚未核实；原文件供检查'}:view;
+    return delivery?{...view,delivery,deliveryAssessment:job.technicalReview?.status==='match'?'规格元数据匹配，原视频供观看；商品、创意和语音需实际验收（cgi_video_acceptance），不能仅凭音轨或静帧宣称合格':job.technicalReview?.status==='mismatch'?mismatchSummary(job.technicalReview):'取件成功，实际规格尚未核实；原文件供检查'}:view;
   }
   async function downloadResult(id,segmentId,owner,exec){
     return store.lock(id,async()=>{

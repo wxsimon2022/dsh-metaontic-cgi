@@ -150,3 +150,39 @@ test('宿主生产工具先交付核心字段，批量查询不重发，提交�
   assert.deepEqual(Object.keys(written.fieldGuide),['subject','location']);
   assert.ok(run('draft_fields',{sections:['subject'],refresh:true}).sections.subject);
 });
+
+test('创意暂存提示只在首次具备核心信息、开场与结尾时出现',()=>{
+  const {run,open}=setup(),{draftId}=open();
+  const patch=paths=>run('patch',{draftId,section:'treatment',fields:paths.map(path=>({path,text:'樱桃摆动'}))});
+  assert.equal(patch(['hook']).progressHint,undefined);
+  assert.match(patch(['coreMessage','ending']).progressHint,/已暂存/);
+  assert.equal(patch(['ending']).progressHint,undefined);
+});
+
+test('批量刷新只返回四个模块，保留待查列表',()=>{
+  const delivery=createGuideDelivery(draftGuide);
+  delivery.begin('owner','draft');
+  const sections=['shot','motionEvent','effect','style','campaign'];
+  const result=delivery.query('owner',{sections,refresh:true});
+  assert.deepEqual(Object.keys(result.sections),sections.slice(0,4));
+  assert.deepEqual(result.deferred,['campaign']);
+});
+
+test('同一错误第三次停止重试，成功后恢复，写入与编译分开计数',async()=>{
+  const {createDraftRecovery}=await import('../src/platform/draft-recovery.js');
+  let time=0;
+  const r=createDraftRecovery(()=>time);
+  const fail=(owner='a',id='1',phase='compile',message='同一错误')=>r.track(owner,id,phase,{status:'needs_revision',issues:[{message}]}).recovery;
+  assert.equal(fail().attempts,1);
+  assert.equal(fail().attempts,2);
+  assert.equal(fail('b').attempts,1);
+  assert.equal(fail('a','2').attempts,1);
+  assert.equal(fail('a','1','write').attempts,1);
+  assert.equal(fail().stopRetry,true);
+  assert.equal(fail('a','1','compile','不同错误').attempts,1);
+  fail();
+  r.track('a','1','compile',{status:'ready'});
+  assert.equal(fail().attempts,1);
+  time+=300001;
+  assert.equal(fail().attempts,1);
+});

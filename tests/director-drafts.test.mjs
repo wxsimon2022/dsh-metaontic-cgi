@@ -1,3 +1,4 @@
+import {normalizeMotionDesign} from '../src/businesses/director/motion-design.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -171,6 +172,17 @@ test('新短字段路径：简报复用、完整商业分镜和冻结提示词�
  const packets=microStage(a=>use('cgi_director_draft_patch',a),draftId,source);
  assert.ok(packets.length>15);
  assert.ok(packets.every(p=>p.length<1465));
+ const motion=(entryId,fields)=>use('cgi_director_draft_patch',{draftId,section:'motionEvent',entryId,fields});
+ motion('s1',[{path:'handoff.via',text:'cause'}]);
+ motion('s2',[{path:'handoff',empty:true}]);
+ for(let attempt=1;attempt<=3;attempt++){
+   const result=await use('cgi_director_compile_draft',{draftId});
+   assert.equal(result.canPrepare,false);
+   assert.equal(result.recovery.stopRetry,attempt===3);
+   assert.deepEqual(result.quality.issues.map(i=>i.entryId),['s1','s2']);
+   if(attempt===3)motion('s1',result.quality.issues[0].fields);
+ }
+ motion('s2',Object.entries(source.storyboard.visualDesign.motionDesign.events[1].handoff).map(([key,text])=>({path:'handoff.'+key,text})));
  const originalAction=source.storyboard.shots[0].action;
  const firstAction={path:'action',text:originalAction.slice(0,8),chunk:0,more:true};
  use('cgi_director_draft_patch',{draftId,section:'shot',entryId:'s1',fields:[firstAction]});
@@ -197,6 +209,11 @@ test('新短字段路径：简报复用、完整商业分镜和冻结提示词�
  use('cgi_director_draft_patch',{draftId,section:'shot',entryId:'s1',fields:[{path:'camera.path',text:'沿镜头中轴缓慢移动，逐步显露真实外形'}]});
  await assert.rejects(use('cgi_video_prepare_draft',{draftId,previewDigest:preview.previewDigest}),/已变化/);
  assert.throws(()=>use('cgi_director_draft_patch',{draftId,section:'shot',entryId:'s1',fields:[{path:'action',text:'其他会话'}]},context('other')),/当前会话找不到/);
+ const fresh={...source.creative.request,briefMode:'new'};
+ assert.equal((await use('cgi_director_brief',fresh,context('other'))).previousDirection,undefined);
+ const next=await use('cgi_director_brief',fresh);
+ assert.equal(next.previousDirection.route,source.storyboard.visualDesign.creativeSelection.selectedRoute);
+ assert.deepEqual(Object.keys(next.previousDirection),['route','technique']);
 });
 
 test('复现超出1465字符的完整镜头：中文、引号、换行、过万字源均无损短字段传输',()=>{
@@ -310,7 +327,16 @@ test('性能批量草稿：缩减调用次数、无损重复字段派生、摘�
  assert.equal(compact.previewDigest,detail.previewDigest);assert.equal(compact.detailsAvailable,true);
  assert.ok(JSON.stringify(compact).length<JSON.stringify(detail).length);
  const saved=await use('cgi_video_prepare_draft',{draftId,previewDigest:compact.previewDigest});
- for(const result of [compact,saved,await use('cgi_video_projects',{action:'read',projectId:saved.projectId})]){
+ // 宿主拒收返回值后，模型可能重试保存，再省略 ID 查询项目。
+ const retry=await use('cgi_video_prepare_draft',{draftId,previewDigest:compact.previewDigest});
+ assert.equal(retry.projectId,saved.projectId);
+ const missing=await use('cgi_video_projects',{action:'read'});
+ assert.equal(missing.status,'project_id_required');
+ assert.deepEqual(missing.projects.map(p=>p.projectId),[saved.projectId]);
+ const production=makeTools({}, {},{productionTools:true,store:createStore(root),configSource:cfg});
+ const recovered=await production.find(t=>t.name==="cgi_video_projects").execute({action:"read",projectId:missing.projects[0].projectId},exec);
+ assert.equal(recovered.detailsAvailable,true);
+ for(const result of [compact,saved,retry,missing,recovered]){
    assert.deepEqual(result,JSON.parse(JSON.stringify(result)));
  }
  assert.equal(saved.status,'draft');assert.ok(saved.detailsAvailable);assert.equal(saved.ratio,'16:9');
@@ -429,4 +455,28 @@ test('生产工具离线回归：拒绝错误写入后重试、编译、按摘�
  const saved=await use('video_prepare_draft',{draftId,previewDigest:preview.previewDigest});
  assert.equal(saved.status,'draft');
  assert.ok(await use('video_projects',{action:'read',projectId:saved.projectId}));
+});
+
+test('首镜多写入镜衔接可定点删除，后续缺项单独定位，保留其他镜头',()=>{
+ const source=applyMotionFixture(cgiStory()),d=createDirectorDrafts(),owner='handoff';
+ const {draftId}=d.open({title:'樱桃',compact:true},source.creative.request,owner);
+ microStage(a=>d.patch(a,owner),draftId,source);
+ const read=()=>d.read(draftId,owner).storyboard;
+ const original=read();
+ const patch=(entryId,fields)=>d.patch({draftId,section:'motionEvent',entryId,fields},owner);
+ assert.throws(()=>d.patch({draftId,section:'effect',entryId:'s2',fields:[{path:'handoff.via',text:'cause'}]},owner),/属于 motionEvent/);
+ const clear=[{path:'handoff',empty:true}];
+ const first=patch('s1',[{path:'handoff.via',text:'cause'},{path:'handoff.connection',text:'水珠从第一镜落向第二镜'}]);
+ assert.match(first.handoffWarnings[0],/s1 是首镜.*empty/);
+ const validate=()=>normalizeMotionDesign(read().visualDesign.motionDesign,read().shots);
+ assert.throws(validate,/s1 是首镜.*empty/);
+ patch('s1',[{path:'handoff.connection',text:'未完成',chunk:0,more:true}]);
+ const result=d.batch({draftId,packets:[{section:'motionEvent',entryId:'s1',fields:clear}]},owner);
+ assert.equal(result.unfinishedCount,0);
+ assert.equal(result.handoffWarnings,undefined);
+ patch('s1',clear);
+ assert.deepEqual(read(),original);
+ validate();
+ assert.match(patch('s2',clear).handoffWarnings[0],/s2 缺少.*上一镜/);
+ assert.throws(validate,/s2 缺少.*上一镜/);
 });

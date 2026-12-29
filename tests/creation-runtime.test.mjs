@@ -42,10 +42,15 @@ test('重启后恢复当前创作规格、原始事实、草稿，跨会话及�
   assert.ok(first.creationId);assert.equal(first.canPrepare,true);
   const d=r.run('cgi_director_draft_open',{title:'测试',compact:false});assert.equal(r.drafts.compactMode(d.draftId,sessionOwner(e)),true);
   r.run('cgi_director_draft_patch',{draftId:d.draftId,section:'treatment',fields:[{path:'coreMessage',text:'测试卖点'}]});
-  const next=runtime(),continued=await next.run('cgi_director_brief',{scene:request.scene,subject:request.subject,goal:request.goal,briefMode:'continue'},exec('a',2));
+  const resumed=exec('a',2);
+  resumed.agent.session.readEvents=async()=>[
+    {type:'turn/end',data:{reason:{kind:'error',error:{message:'404: {"code":"model_not_found","id":"private-request-id"}'}}}},
+    {type:'turn/start',seq:2}];
+  const next=runtime(),continued=await next.run('cgi_director_brief',{scene:request.scene,subject:request.subject,goal:request.goal,briefMode:'continue'},resumed);
+  assert.match(continued.modelNotice,/分组权限/);assert.doesNotMatch(JSON.stringify(continued),/private-request-id/);
   assert.equal(continued.creationId,first.creationId);assert.equal(continued.request.ratio,'9:16');assert.equal(continued.request.durationSeconds,10);
   assert.equal(continued.durationSelection.reused,true);assert.deepEqual(continued.request.constraints,request.constraints);
-  assert.equal(continued.resumableDraft.draftId,d.draftId);
+  assert.equal(continued.resumableDraft.draftId,d.draftId);assert.match(continued.resumeHint,/切换对话模型/);
   assert.equal(next.drafts.read(d.draftId,sessionOwner(e)).creative.treatment.coreMessage,'测试卖点');
   assert.throws(()=>next.drafts.read(d.draftId,sessionOwner(exec('b',2))),/找不到/);
   const fresh=await next.run('cgi_director_brief',{...request,briefMode:'new'},exec('a',3));

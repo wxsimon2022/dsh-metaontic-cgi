@@ -70,6 +70,7 @@ export function createDraftGuide(sections,lists){
       const identity=lists[key]?.[0];
       result[key]={...(identity?{entryId:identity}:{}),...describe(sections[key],identity)};
     }
+    if(result.motionEvent)result.motionEvent.handoffRule='首镜禁止 handoff，误填用 {"path":"handoff","empty":true} 删除。其余镜头须写 handoff.via 与 handoff.connection，描述上一镜如何进入本镜。';
     const section=requested[0],first=result[section];
     return {
       sections:result,
@@ -91,9 +92,13 @@ export function createDraftGuide(sections,lists){
   const stages=[['treatment','style'],['subject','location'],['editorial','campaign'],['visualDesign','motionArt'],['shot','effect','motionEvent']];
   function guide(source,previous){
     const index=stage(source);
-    if(previous&&index<=stage(previous))return {};
+    const treatmentReady=t=>t?.coreMessage&&t.hook&&t.ending;
+    const progress=previous&&treatmentReady(source.creative.treatment)&&!treatmentReady(previous.creative.treatment)
+      ?{progressHint:'核心信息、开场和结尾已暂存。用一句话向用户说明具体创意，继续分镜，不等确认。'}:{};
+    if(previous&&index<=stage(previous))return progress;
     const next=stages[index];
     return {
+      ...progress,
       ...(previous&&next?.includes('visualDesign')?featureSources(source.storyboard):{}),
       ...(next?{fieldGuide:lookup({sections:next}).sections}:{}),
       fieldHelp:'先写当前模块，后续自动提示。缺项用 cgi_director_draft_fields 定向查询，数组用数字索引，entryId 代替条目 ID；shot/effect/motionEvent 可改用同一 shotNo。'
@@ -146,7 +151,7 @@ export function createGuideDelivery(guide,now=Date.now){
     // Broad speculative reads should not preload the entire storyboard.
     // A targeted query or explicit recovery always takes precedence.
     const covered=requested.length>4&&entry.current.some(k=>requested.includes(k));
-    const selected=refresh?pending:covered?pending.filter(k=>entry.current.includes(k)):pending.slice(0,4);
+    const selected=refresh?pending.slice(0,4):covered?pending.filter(k=>entry.current.includes(k)):pending.slice(0,4);
     const deferred=pending.filter(k=>!selected.includes(k));
     const result=selected.length?guide.lookup({sections:selected}):{sections:{}};
     for(const k of selected)entry.seen.add(k);

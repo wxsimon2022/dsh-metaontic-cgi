@@ -109,3 +109,22 @@ test('V16–V20 首段提示词与 master 4dc4633 基线一致',()=>{
     assert.equal(createHash('sha256').update(spec.plan.segments[0].prompt).digest('hex'),expected,compilerMode);
   }
 });
+
+test('按镜号乱序写入时根据推导时间识别首镜，删除衔接不影响第二镜',async()=>{
+  const {run,drafts,owner}=host();
+  await run('brief',{scene:'food',subject:'樱桃',goal:'商品广告',durationSeconds:15,ratio:'16:9'});
+  const {draftId}=run('draft_open',{title:'红润瞬间'});
+  const fields=[{path:'handoff.via',text:'cause'},{path:'handoff.connection',text:'承接上一镜滚落的水滴'}];
+  const batch=shotNo=>run('draft_batch',{draftId,packets:[
+    {section:'motionEvent',shotNo,fields},
+    {section:'shot',shotNo,fields:[{path:'endMs',number:shotNo*7500}]}
+  ]});
+  assert.equal(batch(2).handoffWarnings,undefined);
+  assert.match(batch(1).handoffWarnings[0],/shot_1 是首镜/);
+  const repaired=run('draft_patch',{draftId,section:'motionEvent',shotNo:1,fields:[{path:'handoff',empty:true}]});
+  assert.equal(repaired.committed,true);
+  assert.equal(repaired.handoffWarnings,undefined);
+  const {events}=drafts.read(draftId,owner).storyboard.visualDesign.motionDesign;
+  assert.equal(events[0].handoff,undefined);
+  assert.equal(events[1].handoff.connection,fields[1].text);
+});

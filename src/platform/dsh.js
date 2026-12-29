@@ -1,3 +1,4 @@
+import {checkHandoffs,createDraftRecovery} from './draft-recovery.js';
 import {createReferenceVideoAnalysis,referenceVideoTools} from './reference-video.js';
 import {registerModelCheck} from './check-model.js';
 import {VISUAL_APPROACHES} from '../businesses/director/visual-direction.js';
@@ -27,7 +28,7 @@ import {createDirectorDrafts,draftGuide,DraftFieldError,directorDraftSchema,draf
 import {writeInstructions} from './draft-contract.js';
 import {createGuideDelivery,featureSources} from './draft-guide.js';
 import {createPerformanceTracker} from './performance.js';
-import {createDirectorIntent,currentTurn} from './director-intent.js';
+import {createDirectorIntent,currentTurn,turnContext} from './director-intent.js';
 import {createCreationCheckpoints} from './creation-checkpoints.js';
 import {createCompilerCache} from './compiler-cache.js';
 
@@ -69,13 +70,21 @@ export function makeTools(ctx,config={},dependencies={}) {
   function guideResult(owner,result){
     return dependencies.productionTools?guides.automatic(owner,result):result;
   }
+  // Remember only validated route identifiers, never artwork, source text or approvals.
+  const directions=new Map();
+  dependencies.addCleanup?.(()=>directions.clear());
+  const recovery=createDraftRecovery();
+  dependencies.addCleanup?.(()=>recovery.clear());
   function writeDraft(method,args,exec){
     guard(exec,ctx);
     const owner=sessionOwner(exec);
     drafts.assertCreation?.(args.draftId,owner,intent.creationId?.(exec));
-    try{return guideResult(owner,drafts[method](args,owner));}
+    try{
+      const result=guideResult(owner,drafts[method](args,owner));
+      return recovery.track(owner,args.draftId,'write',result);
+    }
     catch(error){
-      if(error instanceof DraftFieldError)return error.result;
+      if(error instanceof DraftFieldError)return recovery.track(owner,args.draftId,'write',error.result);
       throw error;
     }
   }
@@ -138,7 +147,7 @@ export function makeTools(ctx,config={},dependencies={}) {
         const {briefMode='auto',...request}=args;
         // Resolve against the current creative request, not the identity of a
         // transient host session wrapper or an exact wording of the brief.
-        const turn=await currentTurn(exec);
+        const {turn,unavailable}=await turnContext(exec);
         let brief=recommendBrief(intent.inheritReferenceStyle(exec,request,briefMode),route??null);
         const {ratio:ratioSelection,durationSeconds:durationSelection}=await selections.resolve({owner:sessionOwner(exec),request:brief.request,
           ratioOptions:brief.ratioOptions,durationOptions:brief.durationOptions,durationSupported:n=>durationSupported(n,route??null),turn,mode:briefMode,exec,restored:intent.restoreSpecs?.(exec,brief.request,briefMode)});
@@ -159,7 +168,18 @@ export function makeTools(ctx,config={},dependencies={}) {
         const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,inlineImages:route.inlineImages===true,allowAudio:route.allowAudio}:null;
         if(creationId&&dependencies.productionTools)guides.begin(sessionOwner(exec));
         const summary=dependencies.productionTools?compactBrief(brief):brief;
-        return {...summary,creationId,...(creationId&&briefMode!=='new'&&intent.activeProject?.(exec)?{resumableProject:intent.activeProject(exec)}:{}),...(creationId&&briefMode!=='new'&&intent.activeDraft?.(exec)?{resumableDraft:intent.activeDraft(exec)}:{}),...(referenceStyleProfile?{referenceStyleProfile}:{}),ratioSelection,durationSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
+        const continuing=creationId&&briefMode!=='new';
+        const resumableProject=continuing&&intent.activeProject?.(exec);
+        const resumableDraft=continuing&&intent.activeDraft?.(exec);
+        const prior=creationId&&directions.get(sessionOwner(exec));
+        const previousDirection=prior&&prior.creationId!==creationId&&prior.subject===brief.request.subject&&prior.origin===brief.request.origin
+          ?{route:prior.route,technique:prior.technique}:null;
+        return {...summary,creationId,
+          ...(continuing&&unavailable?{modelNotice:'上一轮对话模型不可用。请简述中断原因，按当前简报恢复。若再次发生，请在宿主检查对话模型名称和分组权限。勿重提视频。'}:{}),
+          ...(previousDirection?{previousDirection}:{}),
+          ...(resumableProject?{resumableProject}:{}),...(resumableDraft?{resumableDraft,
+            resumeHint:'已找到同一创作的草稿。中断或切换对话模型后先查 status，沿用已确认规格和已写条目，不重开或重新提交。'}:{}),
+          ...(referenceStyleProfile?{referenceStyleProfile}:{}),ratioSelection,durationSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
       },
     },
     {
@@ -181,7 +201,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_draft_patch',
-      description:'字段不明先查 cgi_director_draft_fields。微包回退与定点修复方式，必须使用真实 draftId。section 选模块，重复条目用 entryId。shot/effect/motionEvent 也可用 shotNo 从1连续编号，自动关联 shot_1 等，按镜头 endMs 推导相邻起点。'+writeInstructions+'path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。committed=false 按 retry 处理：resend_patch 修正后重发本次全部字段，split_request 拆小请求。传输结果未知先查 status 和 nextChunk。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
+      description:'字段不明先查 cgi_director_draft_fields。微包回退与定点修复方式，必须使用真实 draftId。section 选模块，重复条目用 entryId。shot/effect/motionEvent 也可用 shotNo 从1连续编号，自动关联 shot_1 等，按镜头 endMs 推导相邻起点。'+writeInstructions+'path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 和首镜误填的 handoff 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。committed=false 按 retry 处理：resend_patch 修正后重发本次全部字段，split_request 拆小请求。传输结果未知先查 status 和 nextChunk。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
       parameters:directorDraftPatchSchema,
       execute(args,exec){return writeDraft('patch',args,exec);},
     },
@@ -201,7 +221,35 @@ export function makeTools(ctx,config={},dependencies={}) {
       name:'cgi_director_compile_draft',
       description:'推荐的正式制作编译入口，只传实际草稿 draftId，不重发分镜。与 cgi_director_compile 执行完全相同的校验、素材绑定、质量规则及 Seedance 编译；错误按字段修复暂存模块后重试。禁止用系统工具查找插件源码、日志或草稿文件。正常制作省略 includePrompts，用户明确索取才 true。返回 previewDigest；质量通过后先展示方案，用户确认方案或明确要求保存后才以 draftId、previewDigest 调用 cgi_video_prepare_draft。',
       parameters:promptVisibilitySchema({...draftCompileSchema,properties:{...draftCompileSchema.properties,includeDetails:{type:'boolean'}}}),
-      execute(args,exec){guard(exec,ctx);const {source,includePrompts}=splitPromptVisibility(args);try{const owner=sessionOwner(exec);drafts.assertCreation?.(source.draftId,owner,intent.creationId?.(exec));return previewSource(drafts.read(source.draftId,owner,{production:true}),includePrompts,exec,true,drafts.compactMode?.(source.draftId,owner)===true&&source.includeDetails!==true);}catch(error){return storyboardLayoutFailure(error);}},
+      execute(args,exec){
+        guard(exec,ctx);
+        const {source:{draftId,includeDetails},includePrompts}=splitPromptVisibility(args);
+        const owner=sessionOwner(exec);
+        const finish=result=>recovery.track(owner,draftId,'compile',result);
+        try{
+          drafts.assertCreation?.(draftId,owner,intent.creationId?.(exec));
+          const draft=drafts.read(draftId,owner,{production:true});
+          const blocked=checkHandoffs(draft);
+          if(blocked)return finish(blocked);
+          const compact=drafts.compactMode?.(draftId,owner)===true&&includeDetails!==true;
+          const creationId=intent.creationId?.(exec);
+          const complete=result=>{
+            const selection=draft.storyboard.visualDesign?.creativeSelection;
+            if(result.quality?.readyForReview&&creationId&&selection&&creationId===intent.creationId?.(exec)){
+              const chosen=selection.candidates.find(c=>c.route===selection.selectedRoute);
+              const {subject,origin}=draft.creative.request;
+              if(chosen){
+                directions.delete(owner);
+                if(directions.size>=64)directions.delete(directions.keys().next().value);
+                directions.set(owner,{creationId,subject,origin,route:chosen.route,technique:chosen.technique});
+              }
+            }
+            return finish(result);
+          };
+          const result=previewSource(draft,includePrompts,exec,true,compact);
+          return result?.then?result.then(complete):complete(result);
+        }catch(error){return finish(storyboardLayoutFailure(error));}
+      },
     },
     {
       name:'cgi_director_compile',

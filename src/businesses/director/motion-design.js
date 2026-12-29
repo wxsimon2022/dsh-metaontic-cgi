@@ -20,6 +20,14 @@ export const motionDesignSchema=schema({
   typographyPlan:{type:'array',maxItems:6,items:schema({shotId:str,copy:{...str,maxLength:80},hierarchy:en(['brand','product','support']),placement:str,motion:str})},
   referenceTransfer:schema({profileId:str,adaptations:{type:'array',minItems:1,maxItems:8,items:schema({techniqueId:{...str,maxLength:40},shotIds:{type:'array',minItems:1,maxItems:120,items:str},originalDesign:str})}})
 },['art','events']);
+export function handoffIssue(event,opening){
+  const id=event.shotId;
+  if(opening){
+    if(event.handoff!==undefined)return 'motionEvent '+id+' 是首镜，禁止 handoff。请对该 entryId 写入 {"path":"handoff","empty":true} 删除，并核对后续镜头是否承接上一镜。';
+  }else if(!event.handoff?.via||!event.handoff?.connection){
+    return 'motionEvent '+id+' 缺少完整入镜衔接。请填写 handoff.via 和 handoff.connection，描述上一镜如何进入本镜。';
+  }
+}
 export function normalizeMotionDesign(v,shots){
   if(v===undefined)return;
   obj(v,['art','events','typographyPlan','referenceTransfer']);obj(v.art,['motif','graphicSpace','depth','typographyZone']);
@@ -28,9 +36,10 @@ export function normalizeMotionDesign(v,shots){
   const events=v.events.map((e,i)=>{
     obj(e,['shotId','kind','carrier','element','trajectory','tempo','midState','handoff','turnMs','causality']);
     if(e.shotId!==shots[i].id)throw Error('motionDesign.events 镜头 ID 必须按顺序与 shots 一致');
+    const issue=handoffIssue(e,i===0);
+    if(issue)throw Error(issue);
     let handoff;
     if(e.handoff!==undefined){obj(e.handoff,['via','connection']);handoff={via:choice(e.handoff.via,MOTION_LINKS),connection:text(e.handoff.connection)};}
-    if(Boolean(handoff)!==Boolean(i))throw Error('motionDesign 除开场外每镜必须有 handoff');
     let timing;
     if(e.turnMs!==undefined){
       if(!Number.isSafeInteger(e.turnMs)||e.turnMs<=shots[i].startMs||e.turnMs>=shots[i].endMs||e.kind==='hold')throw Error('motionDesign.turnMs 必须是非留停镜头内的全片毫秒');

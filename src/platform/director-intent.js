@@ -5,12 +5,17 @@ import {digest} from '../providers/seedance/config.js';
 import {recommendBrief} from '../businesses/director/brief.js';
 import {sessionOwner} from '../businesses/video/store.js';
 
-export async function currentTurn(exec){
+export async function turnContext(exec){
   try{
     const events=await exec?.agent?.session?.readEvents?.();
     const turn=events?.findLast(e=>e.type==='turn/start')?.seq;
-    return Number.isSafeInteger(turn)?turn:null;
-  }catch{return null;}
+    const reason=events?.findLast(e=>e.type==='turn/end')?.data?.reason;
+    const unavailable=reason?.kind==='error'&&typeof reason.error?.message==='string'&&/\bmodel_not_found\b/.test(reason.error.message);
+    return {turn:Number.isSafeInteger(turn)?turn:null,unavailable};
+  }catch{return {turn:null,unavailable:false};}
+}
+export async function currentTurn(exec){
+  return (await turnContext(exec)).turn;
 }
 const text=v=>String(v??'').normalize('NFKC').trim();
 export function createDirectorIntent({checkpoints=null}={}){
