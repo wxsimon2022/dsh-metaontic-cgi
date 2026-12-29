@@ -26,7 +26,17 @@ export function summarizeProduction(result){
     references:s.references??[],
     subjects:s.visualBible?.subjects?.map(({id,name,kind,basis,referenceIds,knowledge})=>({id,name,kind,basis,referenceIds,...(knowledge?{knowledge}: {})})),
     ...(v?{visualDesign:{climaxShotId:v.climaxShotId,heroShotId:v.heroShotId,productIdea:v.productIdea,productionDesign:v.productionDesign,selectedRoute:v.creativeSelection?.selectedRoute,referenceTransfer:v.motionDesign?.referenceTransfer,signatureEvent:v.motionDesign?.events.find(e=>e.shotId===v.climaxShotId),artLock:v.creativeSelection?.artLock}}:{})
-  },...(q?{quality:{readyForReview:q.readyForReview,issues:q.issues,creativeProof:q.creativeSelection?.creativeProof,voiceDesign:q.voiceDesign,productKnowledge:q.productKnowledge,
+  },...(q?{quality:{readyForReview:q.readyForReview,issues:q.issues,creativeProof:q.creativeSelection?.creativeProof,voiceDesign:q.voiceDesign,productKnowledge:q.productKnowledge,productVisualContract:q.productVisualContract&&{products:q.productVisualContract.products.map(({identityFields,...p})=>p),notice:q.productVisualContract.notice},
     identityReadability:q.cgiDirector3?.identityReadability,referenceStyle:q.referenceStyle,productFidelity:q.productFidelity}}:{}),
     detailsAvailable:true};
+}
+
+// The real review receipt has already been granted by the host. Do not send
+// the same full storyboard and actual prompt a third time to the model.
+export function summarizeReview(result){
+  if(!result?.projectId||!result.storyboard)return result;
+  const {storyboard,shots,references,creative,quality,keyframeBinding,...rest}=result;
+  return {...rest,segments:result.segments?.map(({prompt,referenceIds,...s})=>s),
+    ...(keyframeBinding?{keyframeCount:keyframeBinding.frames?.length??0}:{}),
+    planDetailAvailable:true};
 }
