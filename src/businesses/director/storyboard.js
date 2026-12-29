@@ -16,7 +16,8 @@ import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,normalizeReferenceLocator,publicReferenceLocator} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v17';
+export const COMPILER_VERSION='seedance-storyboard-v18';
+const PREVIOUS_COMPILER_VERSION='seedance-storyboard-v17';
 const LEGACY_COMPILER_VERSION='seedance-storyboard-v16';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
@@ -315,6 +316,22 @@ function normalizeStoryboard(input,brief,route,attachmentLookup){
   object(input,['visualBible','shots','references','groups','editorial','campaign','visualDesign'],'专业分镜');
   const references=arr(input.references===undefined?[]:input.references,9,'参考素材').map(r=>normalizedReference(r,route,attachmentLookup));uniq(references.map(r=>r.id),'参考素材');
   const refs=mapBy(references),bible=normalizeBible(input.visualBible,refs);
+  // The local product library includes user-selected name/origin metadata.
+  // A different product pack cannot be made into this product merely by
+  // changing its reference ordinal or calling it a user-provided photo.
+  const normalized=v=>String(v??'').normalize('NFKC').replace(/\s+/gu,'').trim();
+  const withoutOrigin=(name,origin)=>{const n=normalized(name),o=normalized(origin);return o&&n.startsWith(o)?n.slice(o.length):n;};
+  for(const subject of bible.subjects.filter(s=>s.kind==='product')){
+    for(const rid of subject.referenceIds){
+      const ref=refs.get(rid),material=ref?.attachmentId?attachmentLookup(ref.attachmentId):null;
+      if(material?.materialSource!=='product_asset_pack')continue;
+      const origin=brief.request.origin??material.productOrigin;
+      if(brief.request.origin&&material.productOrigin&&normalized(brief.request.origin)!==normalized(material.productOrigin))
+        throw Error('商品素材包产地与当前简报不一致，请重新选择实际商品资料');
+      if(!material.productName||withoutOrigin(subject.name,origin)!==withoutOrigin(material.productName,origin))
+        throw Error('商品素材包名称与当前商品主体不一致，请重新选择实际商品资料');
+    }
+  }
   const shots=normalizeShots(input.shots,bible,brief.decision.durationSeconds*1000,brief.decision.generateAudio);
   const groups=normalizeGroups(input.groups,shots,refs,route);
   verifyDialogue(brief.request,shots,bible);verifyIdentity(bible,shots,groups);
@@ -458,14 +475,14 @@ function compileSegment(group,storyboard,brief,treatment,baselineLengths,compile
   // not as claims in prompt text. All timestamps above are segment-relative.
   const legacyPrompt=(modernCgi?prioritizedCgiLines(lines.slice(0,globalFrontEnd),lines.slice(globalFrontEnd,identityStart),lines.slice(identityStart,shotStart),lines.slice(shotStart)):lines).join('\n');
   if(compactCgi)baselineLengths.set(group.id,legacyPrompt.length);
-  const prompt=compactCgi?compileSeedanceExecution({story:storyboard,brief,treatment,group,identityLines:lines.slice(identityStart,shotStart),referenceLockLines:lines.slice(globalFrontEnd,identityStart).filter(l=>l.startsWith('商品整品身份优先锁定：')||l.startsWith('商品切面/内部优先锁定：')||l.startsWith('整品外观仅基于'))}):legacyPrompt;
+  const prompt=compactCgi?compileSeedanceExecution({story:storyboard,brief,treatment,group,identityLines:lines.slice(identityStart,shotStart),version:compilerMode==='previous'?'v17':'v18',referenceLockLines:lines.slice(globalFrontEnd,identityStart).filter(l=>l.startsWith('商品整品身份优先锁定：')||l.startsWith('商品切面/内部优先锁定：')||l.startsWith('整品外观仅基于'))}):legacyPrompt;
   if(prompt.length>16000)throw Error('编译后提示词过长，请精简重复描述或合理分段：'+group.id);
   return {id:group.id,startMs:base,endMs:shots.at(-1).endMs,prompt,referenceIds:group.referenceIds};
 }
 
 // Used identically by preview and by prepare. No network, no task mutation.
 export function compileDirectorSource(input,route,{researchLookup=()=>null,attachmentLookup=()=>null,referenceLookup=()=>null,compilerMode='compact'}={}){
-  if(!['compact','legacy'].includes(compilerMode))throw Error('编译实验模式无效');
+  if(!['compact','previous','legacy'].includes(compilerMode))throw Error('编译实验模式无效');
   object(input,['title','creative','storyboard'],'导演制作方案');
   if(!route||!['seedance-2.0','seedance-2.5'].includes(route.family))throw Error('当前渠道模型配置未知，只能设计草案');
   object(input.creative,['request','treatment'],'导演简报');
@@ -483,7 +500,7 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   };
   const spec=normalizeSpec({title:input.title,ratio:brief.decision.ratio,resolution:brief.decision.resolution,
     generateAudio:brief.decision.generateAudio,creative:{request:brief.request,treatment},plan},route,{attachmentLookup});
-  spec.storyboard=story;spec.compilerVersion=baselineLengths.size?COMPILER_VERSION:LEGACY_COMPILER_VERSION;
+  spec.storyboard=story;spec.compilerVersion=baselineLengths.size?(compilerMode==='previous'?PREVIOUS_COMPILER_VERSION:COMPILER_VERSION):LEGACY_COMPILER_VERSION;
   const researchEvidence=[];
   for(const s of story.visualBible.subjects){
     if(!s.knowledge?.researchId)continue;
@@ -496,7 +513,7 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   const referenceProfile=referenceId?referenceLookup(referenceId):null;
   if(referenceProfile?.profileId===referenceId&&referenceProfile)spec.referenceProfile=referenceProfile;
   spec.quality=assessDirectorQuality(story,brief,researchEvidence,spec.referenceProfile);
-  if(spec.quality.cgiDirector3)spec.quality.cgiDirector3.promptDiagnostics=executionDiagnostics(plan.segments,baselineLengths);
+  if(spec.quality.cgiDirector3)spec.quality.cgiDirector3.promptDiagnostics=executionDiagnostics(plan.segments,baselineLengths,compilerMode==='previous'?'v17':'v18');
   const warnings=[...brief.warnings];
   if(story.groups.length>1&&!warnings.some(x=>x.includes('独立片段')))warnings.push('当前方案明确选择 '+story.groups.length+' 个独立生成段，尚不支持自动合成或连续续拍。');
   if(story.references.some(r=>r.url))warnings.push('HTTPS参考仅冻结地址，远端图片内容可能变化；严格实物还原优先上传原图以锁定字节。');
