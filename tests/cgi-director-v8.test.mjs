@@ -40,14 +40,14 @@ test('商品特征影响创意排序与感官拍法，禁止液体时不优先�
 });
 test('V20 生成正文含商品材质、首尾呼应、高潮声画同步，旧编译对照保留',()=>{
   const s=source();s.creative.request.generateAudio=true;s.creative.treatment.soundDesign='环境声与动作同步';
-  const spec=compile(s),p=buildBody(spec,'seg1',cfg.route).content[0].text;
+  const spec=compile(s,'previous'),p=buildBody(spec,'seg1',cfg.route).content[0].text;
   assert.equal(spec.compilerVersion,'seedance-storyboard-v20');
   assert(spec.quality.readyForReview);
   assert.match(p,/母题初现.*\n.*材质：.*蜡塑感/s);
   assert.match(p,/母题回收/);
   const turn=spec.quality.cgiDirector3.commercial.audioTurnMs;
   assert(p.includes(turn/1000+'秒同步转折'));
-  for(const [mode,v] of [['previous',19],['v18',18],['v17',17],['legacy',16]]){
+  for(const [mode,v] of [['v19',19],['v18',18],['v17',17],['legacy',16]]){
     const prior=compile(s,mode);assert.equal(prior.compilerVersion,'seedance-storyboard-v'+v);
     assert.doesNotMatch(prior.plan.segments[0].prompt,/秒同步转折/);
   }
@@ -70,7 +70,7 @@ test('引用全部镜头仍需核对正确维度与转折两侧的真实帧',()=
   const frames=[['s1',0],['s2',3000],['s3',5100],['s3',7700],['s4',9700]].map(([plannedShotId,timeMs],i)=>({plannedShotId,timeMs,frameId:'f'+i}));
   const checks=Object.keys(requiredVisualDimensions(true)).map(dimension=>({dimension,status:dimension==='identity'?'uncertain':'no_issue_seen',frameIds:frames.map(f=>f.frameId),observation:'测试观察'}));
   const run=()=>interpretVisualChecks({frames,references:[]},checks,{commercial,productIdea:true});
-  assert.equal(run().commercialChecks.length,5);assert.deepEqual(run().missingShotIds,[]);
+  assert.equal(run().commercialChecks.length,6);assert(run().commercialChecks.some(x=>x.dimension==='artifacts'&&x.role==='hero'));assert.deepEqual(run().missingShotIds,[]);
   checks.find(c=>c.dimension==='product_appeal').frameIds=['f0'];
   checks.find(c=>c.dimension==='creative_execution').frameIds=['f0','f2'];
   const result=run();assert.equal(result.status,'inconclusive');assert.deepEqual(result.missingShotIds,['s2','s3']);

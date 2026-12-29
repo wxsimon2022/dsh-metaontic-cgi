@@ -1,3 +1,4 @@
+import {probeCommercialLayout} from './frame-sampler.js';
 import {findCompiler} from '../director/compiler-versions.js';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {hash,assertConfig,publicConfig,digest} from '../../providers/seedance/config.js';
@@ -247,13 +248,15 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     }
     return v;
   }
-  async function inspectLocal(p,segmentId){
+  async function inspectLocal(p,segmentId,signal){
     if(productionDigest(p.spec,p.route)!==p.digest)throw Error('方案内容已发生变化，不能对照成片规格');
     const j=requireSegment(p,segmentId),segment=p.spec.plan.segments.find(s=>s.id===segmentId);
     const file=store.outputPath(p.id,segmentId);
     if(j.state!=='succeeded'||!j.videoUrl||j.localPath!==file||!Number.isSafeInteger(j.bytes)||!await store.hasOutput(file,j.bytes))throw Error('当前生成段尚无已取件的 MP4 文件，请先下载原任务结果');
     const expected={durationSeconds:(segment.endMs-segment.startMs)/1000,ratio:p.spec.ratio,resolution:p.spec.resolution,generateAudio:p.spec.generateAudio};
-    return {...await inspectTechnicalResult(file,expected,{expectedBytes:j.bytes}),checkedAt:now(),projectId:p.id,segmentId};
+    const technical=await inspectTechnicalResult(file,expected,{expectedBytes:j.bytes});
+    const layout=await probeCommercialLayout(file,p.spec.quality?.cgiDirector3?.commercial,{signal});
+    return {...technical,...(layout?{layout}:{}),checkedAt:now(),projectId:p.id,segmentId};
   }
   async function inspectResult(id,segmentId,owner){
     return store.lock(id,async()=>inspectLocal(await get(id,owner),segmentId));
@@ -275,7 +278,9 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       technicalStatus:job.technicalReview?.status??'inconclusive',
       segmentCount:p.spec.plan.segments.length,segmentIndex:index+1,
       ratio:p.spec.ratio,resolution:p.spec.resolution});
-    return delivery?{...view,delivery,deliveryAssessment:job.technicalReview?.status==='match'?'规格元数据匹配，原视频供观看；商品、创意和语音需实际验收（cgi_video_acceptance），不能仅凭音轨或静帧宣称合格':job.technicalReview?.status==='mismatch'?mismatchSummary(job.technicalReview):'取件成功，实际规格尚未核实；原文件供检查'}:view;
+    return delivery?{...view,delivery,deliveryAssessment:job.technicalReview?.layout?.status==='check_panel'?
+      '取件成功，尾镜疑似异常分屏，需复核原片。'+job.technicalReview.layout.suggestion:
+      job.technicalReview?.status==='match'?'规格元数据匹配，原视频供观看；商品、创意和语音需实际验收（cgi_video_acceptance），不能仅凭音轨或静帧宣称合格':job.technicalReview?.status==='mismatch'?mismatchSummary(job.technicalReview):'取件成功，实际规格尚未核实；原文件供检查'}:view;
   }
   async function downloadResult(id,segmentId,owner,exec){
     return store.lock(id,async()=>{
@@ -284,12 +289,12 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       if(j.state!=='succeeded'||!j.videoUrl||!j.taskId)throw Error('原任务还没有可验证的视频结果，请先查询任务');
       await assertUniqueTask(p,segmentId,j.taskId);
       const file=store.outputPath(id,segmentId);
-      if(j.localPath===file&&j.bytes>0&&await store.hasOutput(file,j.bytes)){j.technicalReview=await inspectLocal(p,segmentId);await save(p);return downloadedView(p,segmentId);}
+      if(j.localPath===file&&j.bytes>0&&await store.hasOutput(file,j.bytes)){j.technicalReview=await inspectLocal(p,segmentId,exec?.signal);await save(p);return downloadedView(p,segmentId);}
       j.localPath=null;j.bytes=null;delete j.technicalReview;delete j.visualEvidence;delete j.visualReview;delete j.acceptance;
       try{const result=await download(j.videoUrl,file,{signal:exec?.signal});if(result.localPath!==file||!Number.isSafeInteger(result.bytes)||result.bytes<12||!await store.hasOutput(file,result.bytes))throw Error('本地文件取件校验失败');j.localPath=file;j.bytes=result.bytes;j.deliveryError=null;}
       catch(error){j.deliveryError={...safeError(error),message:error?.code==='MEDIA_NON_PUBLIC'?'取件域名解析到非公网地址，检查 DNS 或代理设置后再取原片，不重新生成。':'下载失败；请刷新原任务链接后再次下载，不重新生成'};await save(p);return {...viewProject(p),deliveryError:j.deliveryError};}
       // Technical findings never discard the original file or trigger a new task.
-      j.technicalReview=await inspectLocal(p,segmentId);
+      j.technicalReview=await inspectLocal(p,segmentId,exec?.signal);
       await save(p);return downloadedView(p,segmentId);
     });
   }

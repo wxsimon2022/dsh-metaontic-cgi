@@ -1,3 +1,4 @@
+import {layoutRequested} from './commercial-gates.js';
 import {executionProfile,currentCompiler} from './compiler-versions.js';
 import {sensoryDirection,soundAllowed} from './commercial-direction.js';
 // Execution compiler for modern commercial CGI. The normalized director
@@ -56,8 +57,9 @@ export function compileSeedanceExecution({profile,story,brief,treatment,group,id
   const commonGuard=shots.length>1&&shots[0].beat?.physicalGuard&&shots.every(s=>s.beat?.physicalGuard===shots[0].beat.physicalGuard)?shots[0].beat.physicalGuard:null;
   // Remove only a complete, exact guidance value already embedded in a
   // more specific authored art lock. No fuzzy similarity or content loss.
-  const {commercial,timed,layered}=executionProfile(version);
+  const {commercial,timed,layered,fullFrame}=executionProfile(version);
   const sensory=commercial?sensoryDirection(brief.qualityProfile?.industry):null;
+  if(fullFrame&&sensory)sensory.material+='。'+sensory.camera;
   const artValues=new Set(Object.values(a));
   const additionalArt=values=>values.filter(v=>v&&(timed?![...artValues].some(lock=>lock===v||lock.startsWith(v+'，')):layered?!artValues.has(v):!Object.values(a).some(locked=>locked.includes(v))));
   const audio=[];
@@ -74,8 +76,9 @@ export function compileSeedanceExecution({profile,story,brief,treatment,group,id
     ...referenceArtLines(story),
     ...(timed?referenceTiming(profile,story,group):[]),
     ...(commonGuard?['全段真实状态约束：'+commonGuard+'。']:[]),
-    '动态品牌美术：'+join([m.art.motif,m.art.graphicSpace,m.art.depth,m.art.typographyZone])+'。不生成精确文字；非发光实物不自发光。'
+    '动态品牌美术：'+join([m.art.motif,m.art.graphicSpace,m.art.depth,fullFrame?null:m.art.typographyZone])+'。不生成精确文字；非发光实物不自发光。'
   ];
+  if(fullFrame&&!layoutRequested(brief.request))lines.push('全程满幅单一场景，背景延伸至四边，尾镜保持商品清晰完整，禁止分屏、模糊边栏或占位色块。');
   const commonComposition=timed&&shots.length>1&&shots.every(s=>s.camera.composition===shots[0].camera.composition)?shots[0].camera.composition:null;
   if(commonComposition)lines.push('统一构图：'+commonComposition+'。');
   if(layered)lines.push('【时间轴 TIMELINE / 摄影 CAMERA】');

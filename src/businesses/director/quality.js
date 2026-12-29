@@ -19,7 +19,7 @@ const genericLink=/^(?:自然(?:切换|衔接|过渡|转场)|流畅(?:衔接|过
 const role=(shot,name)=>shot.beat?.roles.includes(name)===true;
 const hasText=v=>typeof v==='string'&&Boolean(v.trim());
 
-export function assessDirectorQuality(story,brief,researchEvidence=[],referenceProfile=null){
+export function assessDirectorQuality(story,brief,researchEvidence=[],referenceProfile=null,v9=true){
   const issues=[];
   const add=(code,severity,message,recommendation,shotIds=[])=>issues.push({code,severity,shotIds,message,recommendation});
   assessExecutionGuards(story,brief,add);
@@ -98,7 +98,7 @@ export function assessDirectorQuality(story,brief,researchEvidence=[],referenceP
   const motionDesign=assessMotionDesign(story,brief,add,referenceProfile);
   const referenceStyle=assessReferenceStyle(story,brief,referenceProfile,add);
   const creativeSelection=assessCreativeSelection(story,brief,add);
-  const cgiDirector3=assessCgiQualityEngine(story,brief,add);
+  const cgiDirector3=assessCgiQualityEngine(story,brief,add,v9);
   const voiceDesign=assessVoiceDesign(story,brief,add);
   return {version:QUALITY_VERSION,voiceDesign,...(productVisualContract?{productVisualContract}:{}),...(referenceStyle?{referenceStyle}:{}),...(cgiDirector3?{cgiDirector3}:{}),...(creativeSelection?{creativeSelection}:{}),...(motionDesign?{motionDesign}:{}),...(cgiProduction?{cgiProduction}:{}),...(productIdea?{productIdea}:{}),...(visualDirection?{visualDirection}:{}),...(productKnowledge?{productKnowledge}:{}),...(campaign?{campaign}:{}),...(productFidelity?{productFidelity}:{}),readyForReview:!issues.some(x=>x.severity==='error'),issues,
     notice:'仅检查创意设计字段与可解释编辑规则；不判断真实视频、自然语言创意优劣、模型执行效果或广告真实性。'};

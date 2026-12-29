@@ -1,3 +1,4 @@
+import {assessCommercialGates} from './commercial-gates.js';
 // Suggestions describe photography, never unverified product properties.
 const profiles={
   produce:['食欲与鲜果辨识','沿真实表面起伏收窄高光，保留细微色差，避免蜡塑感','从果实外缘换焦到已确认的表皮特征','能否看出果皮自然起伏，哪一帧让人想尝一口？'],
@@ -21,7 +22,7 @@ export function soundAllowed(brief){
   const r=brief.request;
   return brief.decision.generateAudio&&!/静音|无声|(?:不要|禁用|不加|无|禁止)音效|(?:仅|只要|纯)(?:旁白|音乐|人声|配音)/.test([r.goal,r.style,...r.constraints].join(' '));
 }
-export function commercialPlan(story,brief,industry,add){
+export function commercialPlan(story,brief,industry,add,v9=true){
   const d=story.visualDesign,shots=story.shots,events=new Map(d.motionDesign.events.map(e=>[e.shotId,e]));
   const first=shots[0],duration=shots.at(-1).endMs,peak=events.get(d.climaxShotId);
   const request=brief.request,limits=[request.goal,request.style,...request.constraints].join(' ');
@@ -59,7 +60,7 @@ export function commercialPlan(story,brief,industry,add){
   const sound=soundAllowed(brief);
   if(sound&&peak?.turnMs&&!shots.find(s=>s.id===d.climaxShotId)?.sound)
     warn('CGI8_SOUND_CUE','高潮缺少镜内声音设计。','在 shot.sound 写入动作对应的声音及衰减，避免与旁白争抢。',[d.climaxShotId]);
-  return {version:8,roles,beats,sensory:sensoryDirection(industry),motif:d.creativeSelection.artLock.formMotif,
+  return {version:v9?9:8,...(v9?{direction:assessCommercialGates(story,brief,industry,add)}:{}),roles,beats,sensory:sensoryDirection(industry),motif:d.creativeSelection.artLock.formMotif,
     audioTurnMs:sound?peak?.turnMs??null:null};
 }
 
@@ -70,7 +71,8 @@ export function assessCommercialSamples(plan,shotIds,reviews){
     ['proof','product_appeal',plan.sensory.question],
     ['climax','creative_execution','动作前后是否形成可辨认的视觉反差？'],
     ['climax','effect_relevance','效果是否揭示商品特征，退场后还有可见结果？'],
-    ['hero','story','收尾能否辨认商品并呼应开场母题？']
+    ['hero','story','收尾能否辨认商品并呼应开场母题？'],
+    ...(plan.version===9?[['hero','artifacts','尾镜是否出现非预期竖缝、模糊占位、严重变形或异常文字？']]:[])
   ];
   return tests.flatMap(([role,dimension,question])=>{
     const shotId=plan.roles[role];

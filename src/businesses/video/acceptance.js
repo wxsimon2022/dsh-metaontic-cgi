@@ -1,7 +1,7 @@
 import {inspectAudioSignal,listeningChecklist} from './audio-review.js';
 import {productionDigest} from './spec.js';
 import {digest} from '../../providers/seedance/config.js';
-import {videoFingerprint} from './frame-sampler.js';
+import {videoFingerprint,probeCommercialLayout} from './frame-sampler.js';
 import {inspectTechnicalResult} from './technical-review.js';
 import {shotVoicePlan} from '../director/voice-design.js';
 
@@ -42,12 +42,19 @@ export function createAcceptanceService({store,ask,fingerprint=videoFingerprint,
       const identityReferenceUnverified=products.some(x=>visibleIds.has(x.subjectId)&&x.identityKind==='specific')&&
         !visual?.checks?.some(x=>x.dimension==='identity'&&x.status==='no_issue_seen');
       const issues=visual?.issues??[];
-      const basis={projectDigest:p.digest,segmentId:s.id,videoHash,technicalStatus:technical.status,visualEvidenceId:visual?.evidenceId??null,
+      const commercial=p.spec.quality?.cgiDirector3?.commercial;
+      const layout=await probeCommercialLayout(file,commercial,{signal:exec?.signal});
+      const editorial=visual?.commercialReview;
+      const panel=layout?.status==='check_panel';
+      const basis={...(layout?{layout}:{}),...(editorial?{editorial}:{}),projectDigest:p.digest,segmentId:s.id,videoHash,technicalStatus:technical.status,visualEvidenceId:visual?.evidenceId??null,
         visualIssues:issues.map(x=>({dimension:x.dimension,severity:x.severity})),illustration,identityReferenceUnverified,script};
       const basisDigest=digest(basis);
-      const blocked=technical.status!=='match'||issues.some(x=>x.severity==='major');
-      const commercial=p.spec.quality?.cgiDirector3?.commercial;
+      const blocked=technical.status!=='match'||issues.some(x=>x.severity==='major')||editorial?.status==='rework';
       const reviewPrompts=[];
+      if(panel)reviewPrompts.push(layout.suggestion);
+      if(layout?.status==='unavailable')reviewPrompts.push('未能检测尾镜占位，请人工核对完整构图。');
+      if(editorial)reviewPrompts.push(editorial.score===null?'抽样证据不足，不能给出商业总分。':'抽样编辑分 '+editorial.score+'/100，目标 85。');
+      if(editorial?.status==='rework')reviewPrompts.push('按缺陷镜号及修订建议重新设计，未自动发起生成。');
       if(commercial){
         const inSegment=id=>commercial.beats.some(b=>b.shotId===id&&b.timeMs>=s.startMs&&b.timeMs<s.endMs);
         if(inSegment(commercial.roles.proof))reviewPrompts.push(commercial.sensory.question);
@@ -57,7 +64,7 @@ export function createAcceptanceService({store,ask,fingerprint=videoFingerprint,
         if(visual?.missingShotIds?.length)reviewPrompts.push('抽样证据不足，请人工复查镜头 '+visual.missingShotIds.join('、')+'。');
       }
       const existing=j.acceptance?.basisDigest===basisDigest&&j.acceptance?.source==='host_user_review'?j.acceptance:null;
-      const result={projectId:p.id,segmentId:s.id,status:blocked?'quality_hold':existing?'user_reviewed':'review_pending',
+      const result={...(layout?{layout}:{}),...(editorial?{commercialReview:editorial}:{}),projectId:p.id,segmentId:s.id,status:blocked?'quality_hold':existing?'user_reviewed':'review_pending',
         ...(reviewPrompts.length?{reviewPrompts}:{}),technicalStatus:technical.status,visualStatus:visual?.status??'not_reviewed',visualIssues:basis.visualIssues,
         identityStatus:illustration?'illustration_only':identityReferenceUnverified?'unverified':'no_known_identity_block',
         audioStatus:!p.spec.generateAudio?'no_audio_requested':existing?(script.length?'user_listened':'user_reviewed'):(script.length?'listening_required':'sound_review_pending'),

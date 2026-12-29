@@ -28,7 +28,7 @@ const heavyEvents=new Set(['structure','assembly','flow','scale','gravity']);
 const dynamicEffects=new Set(['controlled_disassembly','ordered_assembly','fluid','scale_transition','gravity_motion','suspension','surface_travel','geometric_motion','graphic_motion','particles']);
 const activeCamera=new Set(['orbit','crane','handheld','follow','aerial','track']);
 const normalize=s=>String(s??'').trim().replace(/\s+/gu,' ');
-export function assessCgiQualityEngine(story,brief,add){
+export function assessCgiQualityEngine(story,brief,add,v9=true){
   const profile=recommendCgiQualityProfile(brief.request,brief.visualDirection);
   const d=story.visualDesign;
   if(!profile||!d?.productIdea||!d.productionDesign||!d.creativeSelection||!d.motionDesign)return null;
@@ -78,7 +78,7 @@ export function assessCgiQualityEngine(story,brief,add){
     add('CGI2_PRODUCT_EVENT_READABILITY','warning','商品证据或高潮的复杂变化不足约1.4秒，可能难以辨认。','让一项可见商品变化成为每镜唯一主要事件；时长保持用户要求。',primary.filter(x=>x.mainDynamic&&x.durationMs<1400).map(x=>x.shotId));
   const lock=d.creativeSelection.artLock,art=d.productionDesign.art;
   const pairs=[['光线',lock.lightHierarchy,art.lighting],['空间',lock.depthPlan,art.space],['材质',lock.materialContrast,art.surface]];
-  return {version:profile.version,commercial:commercialPlan(story,brief,profile.industry,add),artProfile:profile.artProfile,selectedRoute:d.creativeSelection.selectedRoute,
+  return {version:profile.version,commercial:commercialPlan(story,brief,profile.industry,add,v9),artProfile:profile.artProfile,selectedRoute:d.creativeSelection.selectedRoute,
     frozenArt:{palette:lock.paletteRule,motif:lock.formMotif,light:lock.lightHierarchy,space:lock.depthPlan,material:lock.materialContrast},
     artChecks:pairs.map(([facet,a,b])=>({facet,global:normalize(a),production:normalize(b),requiresSemanticReview:normalize(a)!==normalize(b)})),
     identityReadability:{firstReadableShotId:firstReadable?.id??null,firstReadablePlannedMs:firstReadable?.startMs??null,heroReadableFraming:hero?readableSizes.has(hero.camera.size):null,suspendedPlannedMs:suspendedMs,notice:'由计划景别和主体判断，不是视频像素覆盖率或商品识别结果。'},

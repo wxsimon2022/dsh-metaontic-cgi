@@ -1,0 +1,106 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {cgiStory,applyCreativeLabFixture} from './fixtures/cgi-story.mjs';
+import {compileDirectorSource} from '../src/businesses/director/storyboard.js';
+import {assessCommercialGates,layoutRequested} from '../src/businesses/director/commercial-gates.js';
+import {interpretVisualChecks,requiredVisualDimensions} from '../src/businesses/director/visual-review.js';
+import {resolveConfig,digest} from '../src/providers/seedance/config.js';
+import {assessLayoutSamples,width,height} from '../src/businesses/video/layout-probe.js';
+import {probeCommercialLayout} from '../src/businesses/video/frame-sampler.js';
+import {createAcceptanceService} from '../src/businesses/video/acceptance.js';
+const source=()=>applyCreativeLabFixture(cgiStory());
+const {route}=resolveConfig({apiKey:'fixture'},{});
+const compile=(s,compilerMode='compact')=>compileDirectorSource(s,route,{compilerMode});
+
+test('民勤人参果 15 秒：滚沙丘、装饰飘带和五秒模糊占位不构成卖点',()=>{
+  const s=source().storyboard,d=s.visualDesign,times=[0,2000,6000,10000,15000];
+  const request={subject:'民勤人参果',constraints:[],goal:'15秒广告'};
+  s.shots.forEach((shot,i)=>Object.assign(shot,{startMs:times[i],endMs:times[i+1],
+    action:['沙丘静置','人参果沿沙丘滚动','紫色丝带环绕滚动果实','果实静止'][i]}));
+  s.shots[3].camera.composition='右侧大面积留白';
+  Object.assign(d.productIdea,{feature:{statement:'黄底紫色纵纹'},mechanism:'沿着沙丘滚动',climaxResult:'滚动后停止'});
+  const chosen=d.creativeSelection.candidates.find(c=>c.route===d.creativeSelection.selectedRoute);
+  Object.assign(chosen,{concept:'商品滚动经过沙丘',feature:d.productIdea.feature});
+  Object.assign(d.effects[2],{element:'丝带',motion:'丝带环绕',endState:'丝带飘走'});
+  d.motionDesign.events[2].causality.response='光带散去';
+  const errors=[];
+  const result=assessCommercialGates(s,{request},'produce',(code,severity)=>{assert.equal(severity,'error');errors.push(code);});
+  assert.equal(result.metrics.travelMs,8000);
+  assert.equal(result.metrics.proofMs,0);
+  for(const code of ['SWAPPABLE','PLACEHOLDER','TRAVEL_ONLY','EFFECT_ORPHAN','NO_PROOF','LONG_END','EMPTY_PEAK','FOOD_DETAIL'])
+    assert(errors.includes('CGI9_'+code),code);
+});
+
+test('V21 排版与生成分离，V20 保持旧输出。真实质量门禁阻止占位及纯位移',()=>{
+  const s=source(),d=s.storyboard.visualDesign;
+  d.motionDesign.art.typographyZone='右侧预留模糊色块供后期排版';
+  const {spec}=compile(s),text=spec.plan.segments[0].prompt;
+  assert.equal(spec.compilerVersion,'seedance-storyboard-v21');
+  assert.equal(spec.quality.readyForReview,true);
+  assert.match(text,/全程满幅/);assert.match(text,/从果实外缘换焦/);
+  assert(!text.includes(d.motionDesign.art.typographyZone));
+  assert(compile(s,'previous').spec.plan.segments[0].prompt.includes(d.motionDesign.art.typographyZone));
+  assert.equal(spec.quality.cgiDirector3.commercial.direction.candidates.find(c=>c.selected).swapTest,'linked');
+  s.storyboard.shots[3].camera.composition='左侧果实，右侧模糊占位';
+  s.storyboard.shots[1].action='商品沿斜面滚动';
+  const q=compile(s).spec.quality;
+  assert.equal(q.readyForReview,false);
+  assert(q.issues.some(x=>x.code==='CGI9_PLACEHOLDER'&&x.shotIds.includes('s4')));
+  assert(q.issues.some(x=>x.code==='CGI9_NO_PROOF'));
+});
+test('指定分屏与禁用分屏区分，极简只放宽速度，不能绕过商品证据',async()=>{
+  const s=source();
+  assert(!layoutRequested({goal:'不要分屏'}));
+  s.creative.request.constraints=['左右分屏','极简'];
+  const {spec}=compile(s);
+  assert.doesNotMatch(spec.plan.segments[0].prompt,/全程满幅/);
+  assert.equal(await probeCommercialLayout('unused',spec.quality.cgiDirector3.commercial),undefined);
+  s.storyboard.shots[1].action='商品旋转';
+  assert(compile(s).spec.quality.issues.some(x=>x.code==='CGI9_NO_PROOF'));
+});
+test('尾镜检测需要连续直边和低细节侧栏，单帧、纯色、正常渐变、无解码器不误报',async()=>{
+  const raw=Buffer.alloc(width*height*6);
+  const scan=()=>assessLayoutSamples(raw).status;
+  assert.equal(scan(),'no_signal');
+  for(let i=0;i<raw.length;i++)raw[i]=i%width;
+  assert.equal(scan(),'no_signal');
+  const panel=i=>{
+    for(let y=0;y<height;y++)raw.fill(230,(i*height+y)*width+119,(i*height+y+1)*width);
+  };
+  panel(5);assert.equal(scan(),'no_signal');
+  panel(4);panel(3);
+  assert.equal(scan(),'check_panel');assert.equal(assessLayoutSamples(raw).side,'right');
+  assert.equal((await probeCommercialLayout('unavailable',{version:9},{env:{METAONTIC_CGI_FFMPEG_PATH:'relative'}})).status,'unavailable');
+});
+function reviewed(changes={}){
+  const {spec,digest:projectDigest}=compile(source());
+  const commercial=spec.quality.cgiDirector3.commercial;
+  const frames=[['s1',10],['s2',3000],['s3',5100],['s3',7700],['s4',9700]].map(([plannedShotId,timeMs],i)=>({plannedShotId,timeMs,frameId:'f'+i}));
+  const receipt={frames,references:[{referenceId:'ref',identityComparable:true}],projectId:'p',segmentId:'seg1',projectDigest,videoHash:'hash'};
+  receipt.evidenceId=digest(receipt);
+  const checks=Object.keys(requiredVisualDimensions(true)).map(dimension=>({dimension,
+    status:'no_issue_seen',observation:'抽样测试观察',frameIds:frames.map(f=>f.frameId),
+    ...(dimension==='identity'?{referenceIds:['ref']}:{}),...changes[dimension]}));
+  const review=interpretVisualChecks(receipt,checks,{commercial,productIdea:true});
+  return {review,receipt,spec,projectDigest};
+}
+test('八项抽样编辑分：缺证不打分，85 分仍需人工复核，重大问题一票拦截',()=>{
+  const minor={status:'issue',severity:'minor'};
+  const at=reviewed({product_appeal:minor,action:minor}).review.commercialReview;
+  assert.equal(at.items.length,8);assert.equal(at.score,85);assert.equal(at.status,'manual_review');
+  assert.equal(reviewed({identity:{status:'uncertain'}}).review.commercialReview.score,null);
+  assert.equal(reviewed({artifacts:{frameIds:['f0']}}).review.commercialReview.score,null);
+  const major=reviewed({artifacts:{status:'issue',severity:'major'}}).review.commercialReview;
+  assert.equal(major.score,95);assert.equal(major.status,'rework');
+});
+test('验收对多项轻微缺陷累积低于 85 分的原片返回 quality_hold，不发起确认或重拍',async()=>{
+  const minor={status:'issue',severity:'minor'};
+  const {review,receipt,spec,projectDigest}=reviewed({product_appeal:minor,story:minor});
+  const job={state:'succeeded',videoUrl:'fixture',localPath:'fixture',bytes:100,visualEvidence:receipt,
+    visualReview:{...review,evidenceId:receipt.evidenceId}};
+  const store={lock:(_,fn)=>fn(),read:()=>({id:'p',jobs:{seg1:job},spec,digest:projectDigest,route}),
+    outputPath:()=>job.localPath,hasOutput:()=>true};
+  const accept=createAcceptanceService({store,ask:()=>assert.fail(),fingerprint:async()=>'hash',inspect:async()=>({status:'match'})});
+  const result=await accept({action:'review',projectId:'p',segmentId:'seg1'},'owner');
+  assert.equal(result.commercialReview.score,82.5);assert.equal(result.status,'quality_hold');
+});

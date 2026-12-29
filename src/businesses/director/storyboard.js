@@ -523,7 +523,7 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   }
   if(researchEvidence.length)spec.researchEvidence=researchEvidence;
   if(referenceProfile?.profileId===referenceId&&referenceProfile)spec.referenceProfile=referenceProfile;
-  spec.quality=assessDirectorQuality(story,brief,researchEvidence,spec.referenceProfile);
+  spec.quality=assessDirectorQuality(story,brief,researchEvidence,spec.referenceProfile,compiler.fullFrame);
   if(spec.quality.cgiDirector3)spec.quality.cgiDirector3.promptDiagnostics=executionDiagnostics(plan.segments,baselineLengths,compiler.version);
   const warnings=[...brief.warnings];
   if(story.groups.length>1&&!warnings.some(x=>x.includes('独立片段')))warnings.push('当前方案明确选择 '+story.groups.length+' 个独立生成段，尚不支持自动合成或连续续拍。');

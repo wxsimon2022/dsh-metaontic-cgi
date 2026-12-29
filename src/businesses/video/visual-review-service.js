@@ -19,7 +19,7 @@ function localCommercial(project,segment){
   const beats=plan.beats.filter(b=>b.timeMs>=segment.startMs&&b.timeMs<segment.endMs)
     .map(b=>({...b,timeMs:b.timeMs-segment.startMs}));
   const roles=Object.fromEntries(Object.entries(plan.roles).filter(([,id])=>beats.some(b=>b.shotId===id)));
-  return {beats,roles,sensory:plan.sensory,motif:plan.motif};
+  return {version:plan.version,beats,roles,sensory:plan.sensory,motif:plan.motif};
 }
 function planContext(project,segment,shots){
   const bible=project.spec.storyboard?.visualBible;
@@ -33,7 +33,7 @@ function planContext(project,segment,shots){
     locations:bible?.locations?.filter(l=>shots.some(shot=>shot.locationId===l.id))??[],
     coreMessage:project.spec.creative?.treatment?.coreMessage??null,
     commercial:localCommercial(project,segment),
-    reviewPriority:'先核对用户商品类别与档案外观、果皮/材质自然度和实际画面产品识别，再判断开场是否吸引、主体是否有信息增量、高潮是否与商品直接因果相关、重复停留及结尾构图。无身份参考只能判断大类及可见外观，不鉴定品种或品牌。',
+    reviewPriority:'异常分屏、非预期模糊占位或商品严重变形按 major 记录。换成其他商品若仍成立且没有独有表现，记录 creative_execution 问题。先核对用户商品类别与档案外观、果皮/材质自然度和实际画面产品识别，再判断开场是否吸引、主体是否有信息增量、高潮是否与商品直接因果相关、重复停留及结尾构图。无身份参考只能判断大类及可见外观，不鉴定品种或品牌。',
     visualStyle:bible?.style??null,
     requiredReviewDimensions:requiredVisualDimensions(Boolean(idea),referenceStyle),
     ...(referenceStyle?{referenceStyle}:{}),
