@@ -69,5 +69,5 @@ test('V19 清除与原始旁白冲突的静音模板，保留逐字台词',()=>{
   s.storyboard.shots[0].narration='天水花牛。';
   const prompt=compile(s).plan.segments[0].prompt;
   assert.doesNotMatch(prompt,/无原生音频/);assert.match(prompt,/“天水花牛。”/);
-  assert(prompt.length<compile(s,{compilerMode:'previous'}).plan.segments[0].prompt.length);
+  assert(prompt.length<compile(s,{compilerMode:'v19'}).plan.segments[0].prompt.length);
 });

@@ -55,3 +55,9 @@ test('前台等待结束后保留后台取件，后续等待复用同一个下�
  assert.equal(monitor.state('a','p','s'),'idle');
  monitor.close();
 });
+
+test('宿主提示词与按需模块统一使用 LF，Windows 检出不增加提示词预算',()=>{
+ const rules=loadRules({scene:'agriculture',task:'storyboard',modelFamily:'seedance-2.0',visualApproach:'cgi_tvc'});
+ assert.doesNotMatch(corePrompt(),/\r/);
+ assert.doesNotMatch(rules.instructions,/\r/);
+});

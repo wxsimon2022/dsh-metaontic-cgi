@@ -22,6 +22,17 @@ export const toolTitles=Object.freeze({
 });
 
 const errorLabels=new Map([
+  ['CGI9_PLACEHOLDER','请移除未要求的分屏或占位'],
+  ['CGI9_SWAPPABLE','创意缺少商品独有特征'],
+  ['CGI9_NO_PROOF','请补充可见的商品卖点'],
+  ['CGI9_BRIEF_PROOF','请延长卖点展示时间'],
+  ['CGI9_TRAVEL_ONLY','商品位移过长，缺少新信息'],
+  ['CGI9_FOOD_DETAIL','请补充食物质感近景'],
+  ['CGI9_EFFECT_ORPHAN','特效缺少商品反馈'],
+  ['CGI9_EFFECT_NO_CHANGE','特效缺少可见变化'],
+  ['CGI9_EMPTY_PEAK','高潮没有揭示商品特征'],
+  ['CGI9_LATE_HOOK','请提前展示商品悬念'],
+  ['CGI9_LONG_END','请压缩尾镜停留时间'],
   ['DSH_WEB_UNAVAILABLE','当前环境不支持联网检索'],
   ['DSH_WEB_NOT_READY','检索服务尚未就绪'],
   ['DSH_WEB_SEARCH_FAILED','商品资料检索失败'],
@@ -54,6 +65,9 @@ export function summarizeTool(name,value){
   const error=errorLabels.get(value.deliveryError?.code??value.code);
   if(error)return error;
   if(value.deliveryError)return '原片下载未完成，原任务已保留';
+  if(value.commercialReview?.status==='rework')return '成片需修订，原片已保留';
+  if(value.delivery&&Array.isArray(value.segments)&&value.segments.some(s=>s?.technicalReview?.layout?.status==='check_panel'))
+    return '原片已取回，请复核尾镜分屏';
   if(value.delivery)return value.delivery.technicalStatus==='mismatch'?'原片已取回，规格存在偏差':'已取回原片';
   if(value.pendingConfirmation)return '尚未确认';
   if(value.recovery?.stopRetry)return '已暂停重复尝试，草稿已保留';

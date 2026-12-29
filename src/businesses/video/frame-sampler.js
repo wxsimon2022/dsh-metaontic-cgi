@@ -1,3 +1,4 @@
+import {assessLayoutSamples,width,height} from './layout-probe.js';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
@@ -181,4 +182,18 @@ export function sampledTemporalFingerprint(frames,durationMs){
     relativePositions:times.map(t=>Math.round(t/durationMs*1000)/1000),
     nearbySamplePairs:gaps.filter(g=>g<=500).length,
     notice:'真实解码样本时间覆盖与近邻帧数；不是剪切点、运动速度、准确节拍或完整观察。'};
+}
+
+// Bounded local probe independent of the host vision route. No image bytes
+// leave the process or enter the project. Decoder failure is not a pass.
+export async function probeCommercialLayout(file,plan,{signal,env=process.env}={}){
+  if(plan?.version!==9||plan.direction?.userLayout)return undefined;
+  try{
+    const {stdout}=await run(configuredBinary(env),['-nostdin','-hide_banner','-loglevel','error','-xerror',
+      '-protocol_whitelist','file,pipe','-f','mov','-enable_drefs','0','-use_absolute_path','0','-threads','2','-t','60','-i',file,
+      '-map','0:V:0','-an','-sn','-dn','-filter_threads','1','-vf','fps=2,scale='+width+':'+height+':flags=area,format=gray',
+      '-frames:v','120','-threads','1','-f','rawvideo','pipe:1'],
+      {signal,timeout:12000,maxBuffer:width*height*120+4096,windowsHide:true,encoding:'buffer'});
+    return assessLayoutSamples(stdout);
+  }catch{return {status:'unavailable'};}
 }

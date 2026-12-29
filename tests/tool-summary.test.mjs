@@ -25,3 +25,9 @@ test('工具行不展示原始参数或未知错误，保留宿主详情入口�
   assert.doesNotMatch(toolSummary('x','result',{isError:true,error:{code:'secret'}}),/secret/);
   cleanup();assert.equal(rows.size,0);
 });
+test('商业广告明确提示商品证据不足、尾镜分屏与修订状态',()=>{
+  const summary=(name,v)=>toolSummary(name,'result',result(v));
+  assert.match(summary('cgi_director_compile_draft',{status:'needs_revision',quality:{issues:[{code:'CGI9_NO_PROOF'}]}}),/商品卖点/);
+  assert.match(summary('cgi_video_download',{delivery:{},segments:[{technicalReview:{layout:{status:'check_panel'}}}]}),/尾镜分屏/);
+  assert.match(summary('cgi_video_acceptance',{commercialReview:{status:'rework'}}),/需修订/);
+});

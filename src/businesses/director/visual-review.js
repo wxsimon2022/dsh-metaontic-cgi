@@ -1,3 +1,4 @@
+import {commercialReview} from './commercial-review.js';
 import {assessCommercialSamples} from './commercial-direction.js';
 // Observations are model interpretations of real sampled frames, not an
 // objective image classifier or proof of compliance between samples.
@@ -112,7 +113,8 @@ export function interpretVisualChecks(receipt,checks,{productIdea=false,referenc
     status:styleChecks.some(r=>r.status==='issue')?'style_deviation_observed':styleChecks.some(r=>r.status==='uncertain')||referenceStyle.uncertainTechniques.length?'inconclusive':'no_style_issue_seen_in_samples',
     uncertainTechniques:referenceStyle.uncertainTechniques,
     notice:'仅对照冻结的抽样风格原则与当前成片样本，非原片逐帧相似度、完整运动或音频验收。'}:null;
-  return {...(styleAudit?{referenceStyleAudit:styleAudit}:{}),...(productIdea?{cgiAudit:cgiAudit(reviews),coverage,missingShotIds,...(commercial?{commercialChecks}:{})}:{}),status:issues.length?'issues_observed':missingShotIds.length||uncertain.length===reviews.length?'inconclusive':'no_issue_seen_in_samples',checks:reviews,issues,uncertainDimensions:uncertain.map(r=>r.dimension),
+  const editorial=productIdea&&commercial?.version===9?commercialReview(reviews,missingShotIds):null;
+  return {...(editorial?{commercialReview:editorial}:{}),...(styleAudit?{referenceStyleAudit:styleAudit}:{}),...(productIdea?{cgiAudit:cgiAudit(reviews),coverage,missingShotIds,...(commercial?{commercialChecks}:{})}:{}),status:issues.length?'issues_observed':editorial?.status==='insufficient'||missingShotIds.length||uncertain.length===reviews.length?'inconclusive':'no_issue_seen_in_samples',checks:reviews,issues,uncertainDimensions:uncertain.map(r=>r.dimension),
     affectedShotIds:[...new Set(issues.flatMap(r=>r.plannedShotIds))],
     nextStep:issues.length?(fullReplan?'review_identity_or_story_then_replan':'review_targeted_shots'):missingShotIds.length?'review_missing_shots':'manual_review_before_delivery',
     notice:'由当前同一 Agent 对实际抽样帧进行视觉判断；不是逐帧视频理解、实物鉴定、声音审核或质量保证。采样时点是真实画面时间，关联镜头为计划区间，未证明模型实际剪辑切点。仅记录建议，不自动修改、重拍、提交或支付。'};
