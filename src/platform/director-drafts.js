@@ -1,3 +1,4 @@
+import {createDraftGuide} from './draft-guide.js';
 import {isDeepStrictEqual} from 'node:util';
 import {digest} from '../providers/seedance/config.js';
 import {recommendCreativeDirection} from '../businesses/director/creative-engine.js';
@@ -71,6 +72,14 @@ function summarize(id,source){
     notice:'仅暂存导演源字段，不是已编译方案或制作授权。全部短字段及模块写完后用 cgi_director_compile_draft；新版 patch 按路径局部更新，旧版 write 按 ID 完整替换。'};
 }
 const listSections={subject:['id',12],location:['id',12],shot:['id',120],reference:['id',9],group:['id',75],effect:['shotId',120],motionEvent:['shotId',120]};
+export const draftGuide=createDraftGuide(patchSections,listSections);
+export class DraftFieldError extends Error{
+  constructor(issues,batch){
+    const notice=(batch?'整批未写入，修正后重发整批':'本次未写入，修正后重发')+'。不确定时调用 cgi_director_draft_fields 查询对应模块。';
+    super(issues.map(i=>i.message).join('；')+'。'+notice);
+    this.result={status:'needs_revision',committed:false,issues,notice};
+  }
+}
 function fitsPacket(input){
   const serialized=JSON.stringify(input);
   return serialized.length<=draftPacketLimits.characters&&Buffer.byteLength(serialized)<=draftPacketLimits.bytes;
@@ -290,7 +299,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     if(!d.compact)return summary;
     const source=structuredClone(d.source);
     deriveExactFields(source);
-    return {...summary,preflight:preflight(source)};
+    return {...summary,preflight:preflight(source),...draftGuide.guide(source)};
   }
   function open(input,request,owner,creationId){
     checkKeys(input,['title','compact']);
@@ -316,40 +325,49 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
   function patch(input,owner){
     validatePacket(input);
     const d=get(input.draftId,owner),source=structuredClone(d.source),fragments=structuredClone(d.fragments);
-    const fields=applyPacket(source,fragments,input);
+    const issues=[];
+    const fields=applyPacket(source,fragments,input,issues);
+    if(issues.length)throw new DraftFieldError(issues,false);
+    const guidance=d.compact?draftGuide.guide(source,d.source):{};
     commit(d,source,fragments);
     const pending=unfinished(fragments);
-    return {draftId:input.draftId,status:'written',section:input.section,...(input.entryId?{entryId:input.entryId}:{}),written:fields.map(f=>f.path),unfinished:pending.filter(p=>p.section===input.section&&p.entryId===input.entryId).slice(0,10),unfinishedCount:pending.length};
+    return {draftId:input.draftId,status:'written',...guidance,section:input.section,...(input.entryId?{entryId:input.entryId}:{}),written:fields.map(f=>f?.path),unfinished:pending.filter(p=>p.section===input.section&&p.entryId===input.entryId).slice(0,10),unfinishedCount:pending.length};
   }
   function batch(input,owner){
     checkKeys(input,['draftId','packets']);
     const l=draftBatchLimits,serialized=JSON.stringify(input);
     if(!Array.isArray(input.packets)||!input.packets.length||input.packets.length>l.packets||serialized.length>l.characters||Buffer.byteLength(serialized)>l.bytes)throw Error('批量草稿参数超限；改用较少 packets 或微包');
     const d=get(input.draftId,owner),source=structuredClone(d.source),fragments=structuredClone(d.fragments);
+    const issues=[];
     const written=input.packets.map((p,i)=>{
       try{
         checkKeys(p,['section','entryId','fields']);
         const packet={...p,draftId:input.draftId};
         validatePacket(packet,true);
-        const fields=applyPacket(source,fragments,packet);
-        return {section:p.section,...(p.entryId?{entryId:p.entryId}:{}),written:fields.map(f=>f.path)};
+        const fields=applyPacket(source,fragments,packet,issues,i);
+        return {section:p.section,...(p.entryId?{entryId:p.entryId}:{}),written:fields.map(f=>f?.path)};
       }
-      catch(error){throw Error('packets['+i+'] '+error.message+'。整批未写入，修正后重发整批');}
+      catch(error){
+        issues.push({packet:i,message:'packets['+i+'] '+error.message});
+        return null;
+      }
     });
+    if(issues.length)throw new DraftFieldError(issues,true);
+    const guidance=d.compact?draftGuide.guide(source,d.source):{};
     commit(d,source,fragments);
     const pending=unfinished(fragments);
-    return {draftId:input.draftId,status:'written',written,unfinished:pending.slice(0,10),unfinishedCount:pending.length};
+    return {draftId:input.draftId,status:'written',...guidance,written,unfinished:pending.slice(0,10),unfinishedCount:pending.length};
   }
-  function applyPacket(source,fragments,input){
-    const fields=splitPacket(input).flatMap(part=>applyFields(source,fragments,part));
+  function applyPacket(source,fragments,input,issues,packet){
+    const fields=splitPacket(input).flatMap(part=>applyFields(source,fragments,part,issues,packet));
     // A hold clears old timing once per original packet, not per split.
-    if(input.section==='motionEvent'&&fields.some(f=>f.path==='kind')&&!fields.some(f=>f.path==='turnMs'&&own(f,'number'))){
+    if(input.section==='motionEvent'&&fields.some(f=>f?.path==='kind')&&!fields.some(f=>f?.path==='turnMs'&&own(f,'number'))){
       const [root,key]=sectionTarget(source,input.section,input.entryId);
       if(root[key].kind==='hold')delete root[key].turnMs;
     }
     return fields;
   }
-  function applyFields(source,fragments,input){
+  function applyFields(source,fragments,input,issues,packet){
     const [root,key]=sectionTarget(source,input.section,input.entryId);
     const identity=listSections[input.section]?.[0];
     const fields=input.fields.map(op=>{
@@ -359,24 +377,24 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
       return op;
     });
     for(const op of fields){
-      if(identity&&op?.path===identity&&op.text===input.entryId){
-        checkKeys(op,['path','text']);
-        continue;
-      }
-      if(input.section==='motionEvent'&&op?.path==='turnMs'&&op.empty===true){
-        checkKeys(op,['path','empty']);
-        delete root[key].turnMs;
-        continue;
-      }
       const path=typeof op?.path==='string'&&op.path.length<=120?op.path:'';
-      const label=input.section+(path?'.'+path:'');
+      const label=(packet===undefined?'':'packets['+packet+'] ')+input.section+(path?'.'+path:'');
       let target;
       try{
+        if(identity&&op?.path===identity&&op.text===input.entryId){
+          checkKeys(op,['path','text']);
+          continue;
+        }
+        if(input.section==='motionEvent'&&op?.path==='turnMs'&&op.empty===true){
+          checkKeys(op,['path','empty']);
+          delete root[key].turnMs;
+          continue;
+        }
         target=leafTarget(root,key,patchSections[input.section],op?.path,identity);
         writeField(target,op,fragments,JSON.stringify([input.section,input.entryId??'',op.path]));
       }catch(error){
         const hint=target?'。'+fieldHint(target.schema,path?null:identity):'';
-        throw Error(label+' '+error.message+hint);
+        issues.push({...(packet===undefined?{}:{packet}),section:input.section,path,message:label+' '+error.message+hint});
       }
     }
     return fields;

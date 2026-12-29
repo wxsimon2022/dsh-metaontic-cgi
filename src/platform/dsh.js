@@ -23,7 +23,7 @@ import {resolveConfig} from '../providers/seedance/config.js';
 import {askVideoSpecs} from './brief-question.js';
 import {createBriefSelection} from './brief-selection.js';
 import {presentPlan,splitPromptVisibility,promptVisibilitySchema,summarizeProduction} from './plan-presentation.js';
-import {createDirectorDrafts,directorDraftSchema,draftCompileSchema,directorDraftOpenSchema,directorDraftPatchSchema,directorDraftBatchSchema} from './director-drafts.js';
+import {createDirectorDrafts,draftGuide,DraftFieldError,directorDraftSchema,draftCompileSchema,directorDraftOpenSchema,directorDraftPatchSchema,directorDraftBatchSchema} from './director-drafts.js';
 import {createPerformanceTracker} from './performance.js';
 import {createDirectorIntent,currentTurn} from './director-intent.js';
 import {createCreationCheckpoints} from './creation-checkpoints.js';
@@ -53,6 +53,16 @@ export function makeTools(ctx,config={},dependencies={}) {
   const referenceAnalysis=dependencies.referenceAnalysis??createReferenceVideoAnalysis({getAttachments:exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),host:visualHost});
   const drafts=dependencies.drafts??createDirectorDrafts();
   const intent=dependencies.intent??createDirectorIntent();
+  function writeDraft(method,args,exec){
+    guard(exec,ctx);
+    const owner=sessionOwner(exec);
+    drafts.assertCreation?.(args.draftId,owner,intent.creationId?.(exec));
+    try{return drafts[method](args,owner);}
+    catch(error){
+      if(error instanceof DraftFieldError)return error.result;
+      throw error;
+    }
+  }
   const performance=dependencies.performance??createPerformanceTracker({creationIdFor:e=>intent.creationId?.(e)});
   const compiler=dependencies.compiler??createCompilerCache();
   dependencies.addCleanup?.(()=>compiler.clear());
@@ -134,22 +144,28 @@ export function makeTools(ctx,config={},dependencies={}) {
       },
     },
     {
+      name:'cgi_director_draft_fields',
+      description:'只读查询草稿字段。传 sections 数组一次获取多个模块全部嵌套路径、必填项、类型、枚举和示例。无需 draftId，不写草稿。不确定时先查，禁止用虚假字段试写。',
+      parameters:draftGuide.parameters,
+      execute(args,exec){guard(exec,ctx);return draftGuide.lookup(args);},
+    },
+    {
       name:'cgi_director_draft_open',
-      description:'新版正式制作入口：先完成 cgi_director_brief、选择比例与时长并解决阻塞，再仅传短标题 title（不重传 creative 或 request）。自动复用当前会话简报原文和规格，返回 draftId、fieldHints 和紧凑草稿的 preflight 缺项，无需立即查 status。新流程 compact=true，然后优先短字段批量写入。无生成、无计费。',
+      description:'新版正式制作入口：先完成 cgi_director_brief、选择比例与时长并解决阻塞，再仅传短标题 title（不重传 creative 或 request）。自动复用当前会话简报原文和规格，返回 draftId、fieldGuide、fieldHints 和紧凑草稿的 preflight 缺项，无需立即查 status。新流程 compact=true，然后优先短字段批量写入。无生成、无计费。',
       parameters:directorDraftOpenSchema,
       execute(args,exec){guard(exec,ctx);return drafts.open(dependencies.productionTools?{...args,compact:true}:args,intent.draftRequest(exec),sessionOwner(exec),intent.creationId?.(exec));},
     },
     {
       name:'cgi_director_draft_patch',
-      description:'微包回退与定点修复方式，必须使用真实 draftId。section 选模块，subject/location/shot/reference/group/effect/motionEvent 必须给 entryId（effect/motionEvent 为对应 shotId，其他为条目 id）。fields 每次最多12个短字段，单次 JSON 不超过900字符/1800 UTF-8字节；在限额内合并同一条目的短字段，优先一次写完，每次 text 最多240字符，长段独立发。path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。失败先 status 核对 unfinished/nextChunk，仅重试失败字段。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
+      description:'字段不明先查 cgi_director_draft_fields。微包回退与定点修复方式，必须使用真实 draftId。section 选模块，subject/location/shot/reference/group/effect/motionEvent 必须给 entryId（effect/motionEvent 为对应 shotId，其他为条目 id）。fields 每次最多12个短字段，单次 JSON 不超过900字符/1800 UTF-8字节；在限额内合并同一条目的短字段，优先一次写完，每次 text 最多240字符，长段独立发。path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。失败先 status 核对 unfinished/nextChunk，仅重试失败字段。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
       parameters:directorDraftPatchSchema,
-      execute(args,exec){guard(exec,ctx);drafts.assertCreation?.(args.draftId,sessionOwner(exec),intent.creationId?.(exec));return drafts.patch(args,sessionOwner(exec));},
+      execute(args,exec){return writeDraft('patch',args,exec);},
     },
     {
       name:'cgi_director_draft_batch',
-      description:'批量短字段草稿：同一 draftId 的1–4个 packets，优先1400字符内，合计硬上限2400字符/4800 UTF-8字节。每 packet 最多12字段，内部按字段自动拆包，单项 text 最长240字符，长文按 patch 分段，不重复 draftId。原子写入，任一字段错误全部不写；JSON传输失败查 status 再用微包。无生成或计费。',
+      description:'未知路径或枚举先查 cgi_director_draft_fields。批量短字段草稿：同一 draftId 的1–4个 packets，优先1400字符内，合计硬上限2400字符/4800 UTF-8字节。每 packet 最多12字段，内部按字段自动拆包，单项 text 最长240字符，长文按 patch 分段，不重复 draftId。原子写入，任一字段错误全部不写；JSON传输失败查 status 再用微包。无生成或计费。',
       parameters:directorDraftBatchSchema,
-      execute(args,exec){guard(exec,ctx);drafts.assertCreation?.(args.draftId,sessionOwner(exec),intent.creationId?.(exec));return drafts.batch(args,sessionOwner(exec));},
+      execute(args,exec){return writeDraft('batch',args,exec);},
     },
     {
       name:'cgi_director_draft',
