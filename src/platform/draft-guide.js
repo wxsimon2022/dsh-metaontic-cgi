@@ -1,3 +1,4 @@
+import {writeInstructions} from './draft-contract.js';
 import {IDEA_FEATURE_ASPECTS} from '../businesses/director/product-idea.js';
 
 // Return only a few exact references from the current draft. Never rewrite
@@ -8,7 +9,7 @@ export function featureSources(story){
   const choices=[];
   for(const product of products){
     for(const fact of product.knowledge?.facts??[]){
-      if(!IDEA_FEATURE_ASPECTS.includes(fact?.aspect)||!fact.statement||fact.statement.length>240)continue;
+      if(!IDEA_FEATURE_ASPECTS.includes(fact?.aspect)||!fact.statement||fact.statement.length>250)continue;
       choices.push({subjectId:product.id,aspect:fact.aspect,statement:fact.statement});
       if(choices.length===3)break;
     }
@@ -72,7 +73,7 @@ export function createDraftGuide(sections,lists){
     const section=requested[0],first=result[section];
     return {
       sections:result,
-      usage:'required 是该对象存在时的必填子字段。entryId 在包顶层传，代替 id 或 shotId。path 相对模块，用点连接，不写 fields。indexed 数组按 0、1 顺序写子路径；texts 每次最多12项。text 每段最多240字符。示例只示范格式，不作为商品事实。',
+      usage:'required 是该对象存在时的必填子字段。entryId 在包顶层传，代替 id 或 shotId。path 相对模块，用点连接，不写 fields。indexed 数组按 0、1 顺序写子路径；texts 按字段上限整体替换。'+writeInstructions+'示例只示范格式，不作为商品事实。',
       example:{section,...(first.entryId?{entryId:'example1'}:{}),fields:[sampleField(first)]}
     };
   }
@@ -95,7 +96,7 @@ export function createDraftGuide(sections,lists){
     return {
       ...(previous&&next?.includes('visualDesign')?featureSources(source.storyboard):{}),
       ...(next?{fieldGuide:lookup({sections:next}).sections}:{}),
-      fieldHelp:'先写当前模块，后续自动提示。缺项用 cgi_director_draft_fields 定向查询，数组用数字索引，entryId 代替条目 ID。'
+      fieldHelp:'先写当前模块，后续自动提示。缺项用 cgi_director_draft_fields 定向查询，数组用数字索引，entryId 代替条目 ID；shot/effect/motionEvent 可改用同一 shotNo。'
     };
   }
   return {parameters,validate,lookup,guide};

@@ -1,0 +1,43 @@
+import {creativeSchema,treatmentSchema} from '../businesses/director/schema.js';
+import {directorShotSchema,storyboardSchema,visualBibleSchema,visualDesignSchema} from '../businesses/director/storyboard-schema.js';
+export const draftBatchLimits=Object.freeze({packets:4,bytes:4800});
+export const draftPacketLimits=Object.freeze({text:1000,fields:12,items:120,path:120,entryId:80});
+const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
+const str={type:'string'},sb=storyboardSchema.properties,vb=visualBibleSchema.properties,vd=visualDesignSchema.properties,md=vd.motionDesign.properties;
+const visualHeader=object(Object.fromEntries(Object.entries(vd).filter(([k])=>!['effects','motionDesign'].includes(k))),visualDesignSchema.required.filter(k=>k!=='effects'));
+export const parts={
+  style:vb.style,subject:vb.subjects.items,location:vb.locations.items,
+  shot:directorShotSchema,reference:sb.references.items,group:sb.groups.items,
+  editorial:sb.editorial,campaign:sb.campaign,visualDesign:visualHeader,
+  effect:vd.effects.items,motionArt:md.art,motionEvent:md.events.items,
+  typographyPlan:md.typographyPlan,referenceTransfer:md.referenceTransfer
+};
+export const directorDraftSchema=object({
+  action:{type:'string',enum:['start','write','status']},draftId:str,title:str,creative:creativeSchema,
+  part:object(parts,[])
+},['action']);
+// Small tool contracts: no model-generated nested storyboard JSON in the
+// production path. Paths are resolved against the existing canonical schemas.
+export const patchSections={treatment:treatmentSchema,...parts};
+export const fieldSchema=object({
+  path:{type:'string',maxLength:draftPacketLimits.path,description:'字段相对路径，如 action、camera.path、knowledge.facts.0.statement；数组从 0 开始，根数组用空路径。条目 ID 由 entryId 提供，无需重复写入。campaign 转折使用 shift.visualChange。'},
+  text:{type:'string',maxLength:draftPacketLimits.text},number:{type:'integer'},flag:{type:'boolean'},
+  texts:{type:'array',items:{type:'string',maxLength:draftPacketLimits.text},maxItems:draftPacketLimits.items},empty:{type:'boolean'},
+  chunk:{type:'integer',minimum:0,description:'仅长文本分段使用，从 0 开始依次递增。'},
+  more:{type:'boolean',description:'分段文本还有后续时填 true；最后一段省略或 false。'}
+},['path']);
+export const directorDraftOpenSchema=object({title:{type:'string',maxLength:80},compact:{type:'boolean'}},['title']);
+const shotNo={type:'integer',minimum:1,maximum:sb.shots.maxItems,description:'shot、motionEvent、effect 可用连续镜号代替 entryId，自动对应 shot_1、shot_2…'};
+export const directorDraftPatchSchema=object({
+  draftId:str,shotNo,section:{type:'string',enum:Object.keys(patchSections)},entryId:{type:'string',maxLength:draftPacketLimits.entryId},
+  fields:{type:'array',minItems:1,maxItems:draftPacketLimits.fields,items:fieldSchema}
+},['draftId','section','fields']);
+const batchPacketSchema=object({shotNo,section:directorDraftPatchSchema.properties.section,entryId:directorDraftPatchSchema.properties.entryId,fields:directorDraftPatchSchema.properties.fields},['section','fields']);
+export const directorDraftBatchSchema=object({draftId:str,packets:{type:'array',minItems:1,maxItems:draftBatchLimits.packets,items:batchPacketSchema}},['draftId','packets']);
+export const draftCompileSchema=object({draftId:str},['draftId']);
+export const draftPrepareSchema=object({draftId:str,previewDigest:str},['draftId','previewDigest']);
+export const listSections=Object.fromEntries(Object.entries({
+  subject:vb.subjects,location:vb.locations,shot:sb.shots,reference:sb.references,
+  group:sb.groups,effect:vd.effects,motionEvent:md.events
+}).map(([name,node])=>[name,[node.items.properties.id?'id':'shotId',node.maxItems]]));
+export const writeInstructions='每包最多'+draftPacketLimits.fields+'字段，单次最多'+draftBatchLimits.bytes+' UTF-8字节，批量最多'+draftBatchLimits.packets+'包。text 最多'+draftPacketLimits.text+'字符，具体字段以字段定义为准。长文可用 chunk 连续分段。';

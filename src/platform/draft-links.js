@@ -1,0 +1,31 @@
+// Resolve links on a cloned view. Never write inferred values to checkpoints:
+// an earlier shot, a second location or a different role can arrive later.
+export function deriveDraftLinks(source){
+  const {shots,visualBible,visualDesign:design,campaign}=source.storyboard;
+  const total=source.creative.request.durationSeconds*1000;
+  const fill=(obj,key,value)=>{
+    if(obj&&!Object.hasOwn(obj,key)&&value!==undefined)obj[key]=value;
+  };
+  const unique=role=>{
+    const matches=shots.filter(s=>s.beat?.roles?.includes(role));
+    return matches.length===1?matches[0].id:undefined;
+  };
+  fill(design,'climaxShotId',unique('climax'));
+  if(!campaign?.heroShotId&&!design?.heroShotId)fill(design,'heroShotId',unique('payoff'));
+  if(visualBible.locations.length===1)for(const s of shots)fill(s,'locationId',visualBible.locations[0].id);
+  if(!shots.length)return;
+  // Numbered shots can arrive out of order. Skip partial and mixed sequences.
+  const ordered=[...shots].sort((a,b)=>Number(a.id.slice(5))-Number(b.id.slice(5)));
+  if(!ordered.every((s,i)=>s.id==='shot_'+(i+1)))return;
+  for(const [i,s] of ordered.entries()){
+    if(!i){
+      fill(s,'startMs',0);
+      fill(s,'transitionIn','start');
+    }else{
+      const prev=ordered[i-1];
+      fill(s,'startMs',prev.endMs);
+      fill(prev,'endMs',s.startMs);
+    }
+  }
+  if(Number.isSafeInteger(total)&&total>0)fill(ordered.at(-1),'endMs',total);
+}

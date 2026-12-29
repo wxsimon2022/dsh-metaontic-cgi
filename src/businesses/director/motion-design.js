@@ -10,15 +10,15 @@ const generic=/^(?:高级感|大片感|自然转场|流畅衔接|动态特效|�
 const concrete=v=>compact(v).length>=6&&!generic.test(compact(v));
 const text=(v,max=300)=>{if(typeof v!=='string'||!v.trim()||v.length>max||/(?:@\s*)?(?:图片|视频|音频)\s*\d+|https?:\/\/|Bearer\s+/iu.test(v))throw Error('motionDesign 文本无效');return v;};
 const choice=(v,values)=>{if(!values.includes(v))throw Error('motionDesign 枚举无效');return v;};
-const str={type:'string'},en=values=>({type:'string',enum:values}),schema=(properties,required=Object.keys(properties))=>({type:'object',additionalProperties:false,properties,required});
+const str={type:'string',maxLength:300},en=values=>({type:'string',enum:values}),schema=(properties,required=Object.keys(properties))=>({type:'object',additionalProperties:false,properties,required});
 export const motionDesignSchema=schema({
   art:schema({motif:str,graphicSpace:str,depth:str,typographyZone:str}),
   events:{type:'array',minItems:1,maxItems:120,items:schema({
-    shotId:str,kind:en(MOTION_KINDS),carrier:en(MOTION_CARRIERS),element:str,trajectory:str,tempo:en(MOTION_TEMPOS),midState:str,turnMs:{type:'integer',description:'全片毫秒，非留停事件的明确关键转折时点，必须严格位于本镜内。'},causality:schema({driver:str,response:str}),
+    shotId:str,kind:en(MOTION_KINDS),carrier:en(MOTION_CARRIERS),element:str,trajectory:str,tempo:en(MOTION_TEMPOS),midState:str,turnMs:{type:'integer',description:'全片毫秒，非留停事件的明确关键转折时点，必须严格位于本镜内。'},causality:schema({driver:{...str,maxLength:180},response:{...str,maxLength:180}}),
     handoff:schema({via:en(MOTION_LINKS),connection:str})
   },['shotId','kind','carrier','element','trajectory','tempo','midState'])},
-  typographyPlan:{type:'array',maxItems:6,items:schema({shotId:str,copy:str,hierarchy:en(['brand','product','support']),placement:str,motion:str})},
-  referenceTransfer:schema({profileId:str,adaptations:{type:'array',minItems:1,maxItems:8,items:schema({techniqueId:str,shotIds:{type:'array',minItems:1,maxItems:120,items:str},originalDesign:str})}})
+  typographyPlan:{type:'array',maxItems:6,items:schema({shotId:str,copy:{...str,maxLength:80},hierarchy:en(['brand','product','support']),placement:str,motion:str})},
+  referenceTransfer:schema({profileId:str,adaptations:{type:'array',minItems:1,maxItems:8,items:schema({techniqueId:{...str,maxLength:40},shotIds:{type:'array',minItems:1,maxItems:120,items:str},originalDesign:str})}})
 },['art','events']);
 export function normalizeMotionDesign(v,shots){
   if(v===undefined)return;

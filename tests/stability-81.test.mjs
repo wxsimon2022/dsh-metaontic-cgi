@@ -1,0 +1,111 @@
+import {createHash} from 'node:crypto';
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {makeTools} from '../src/platform/dsh.js';
+import {createDirectorDrafts} from '../src/platform/director-drafts.js';
+import {sessionOwner} from '../src/businesses/video/store.js';
+import {resolveConfig} from '../src/providers/seedance/config.js';
+import {compileDirectorSource} from '../src/businesses/director/storyboard.js';
+import {cgiStory,applyCreativeLabFixture} from './fixtures/cgi-story.mjs';
+
+function host(){
+  const exec={agent:{session:{id:'stability',header:{agentPreset:'metaontic-cgi-director'}}}};
+  const drafts=createDirectorDrafts(),owner=sessionOwner(exec);
+  const tools=new Map(makeTools({}, {},{productionTools:true,drafts}).map(t=>[t.name,t]));
+  const run=(name,args)=>tools.get('cgi_director_'+name).execute(args,exec);
+  return {run,tools,drafts,owner};
+}
+test('DSH 草稿：有效中文数组、长文本、整批回滚、纠正与重复提交',async()=>{
+  const {run,drafts,owner}=host();
+  await run('brief',{scene:'food',subject:'车厘子',goal:'商品广告',durationSeconds:15,ratio:'16:9'});
+  const {draftId}=run('draft_open',{title:'车厘子'});
+  const texts=Array.from({length:7},(_,i)=>i+'甲'.repeat(90));
+  const input={draftId,section:'subject',entryId:'prod',fields:[{path:'knowledge.unknowns',texts}]};
+  assert.equal(Buffer.byteLength(JSON.stringify(input)),2056);
+  assert.equal(run('draft_patch',input).status,'written');
+  const read=()=>drafts.read(draftId,owner).storyboard;
+  assert.deepEqual(read().visualBible.subjects[0].knowledge.unknowns,texts);
+  const long='细节'.repeat(170);
+  const batch={draftId,packets:[{section:'style',fields:[{path:'mood',text:'暖调'}]},
+    {section:'shot',entryId:'s1',fields:[{path:'action',text:long},{path:'camera.size',text:'bad'}]}]};
+  const failed=run('draft_batch',batch);
+  assert.equal(failed.committed,false);assert.equal(failed.retry,'resend_batch');
+  assert.equal(read().visualBible.style,undefined);assert.equal(read().shots.length,0);
+  batch.packets[1].fields[1].text='macro';
+  for(let i=0;i<2;i++)assert.equal(run('draft_batch',batch).status,'written');
+  assert.equal(read().shots.length,1);assert.equal(read().shots[0].action,long);
+  assert.equal(read().visualBible.style.mood,'暖调');
+  const overflow=run('draft_patch',{...input,fields:Array(7).fill({path:'appearance',text:'果'.repeat(240)})});
+  assert.equal(overflow.retry,'split_request');assert.equal(overflow.committed,false);
+  assert.equal(read().visualBible.subjects[0].appearance,undefined);
+});
+test('指令否定作用域：无缝不否定水滴，露珠同义，禁止水花不误伤水滴',()=>{
+  for(const [ban,action,blocked] of [
+    ['禁止水滴','无缝转场中水滴滑落',true],['禁止水滴','露珠滑落',true],
+    ['禁止水滴','没有水滴，轮廓显露',false],['禁止水滴','不出现水滴',false],
+    ['禁止水滴','不改变果形但露珠滑落',true],['禁止水花','水滴沿果皮滑落',false],
+    ['禁止水滴','水滴不出现',false],['禁止水滴','无水滴但露珠滑落',true]
+  ]){
+    const s=applyCreativeLabFixture(cgiStory());
+    s.creative.request.constraints=[ban];const shot=s.storyboard.shots[0];shot.action=shot.beat.visibleChange=action;
+    const result=compileDirectorSource(s,resolveConfig({apiKey:'fixture'},{}).route).spec;
+    assert.equal(result.quality.issues.some(x=>x.code==='CGI_FORBIDDEN_ACTION'),blocked,action);
+    assert.equal(result.quality.readyForReview,!blocked,action);
+  }
+});
+
+test('镜号自动关联、乱序写入、相邻边界推导、重新编辑与显式冲突',async()=>{
+  const {run,drafts,owner,tools}=host();
+  await run('brief',{scene:'food',subject:'车厘子',goal:'商品广告',durationSeconds:15,ratio:'16:9'});
+  const {draftId}=run('draft_open',{title:'车厘子'});
+  const update=(shotNo,path,number)=>run('draft_patch',{draftId,section:'shot',shotNo,fields:[{path,number}]});
+  const view=()=>drafts.read(draftId,owner).storyboard;
+  const patch={draftId,packets:[
+    {section:'location',entryId:'studio',fields:[{path:'name',text:'影棚'}]},
+    {section:'shot',shotNo:2,fields:[{path:'beat.roles',texts:['climax']}]},
+    {section:'motionEvent',shotNo:2,fields:[{path:'kind',text:'scale'}]},
+    {section:'effect',shotNo:2,fields:[{path:'technique',text:'scale_transition'}]}
+  ]};
+  assert.equal(run('draft_batch',patch).written[2].entryId,'shot_2');
+  update(1,'endMs',5100);
+  assert.deepEqual(view().shots.map(s=>[s.startMs,s.endMs,s.locationId]),[[0,5100,'studio'],[5100,15000,'studio']]);
+  assert.equal(view().visualDesign.climaxShotId,'shot_2');
+  assert.equal(view().visualDesign.effects[0].shotId,'shot_2');
+  update(1,'endMs',6200);assert.equal(view().shots[1].startMs,6200);
+  update(2,'startMs',6400);assert.equal(view().shots[1].startMs,6400);
+  const status=run('draft',{action:'status',draftId});
+  assert(status.preflight.conflicts.some(x=>x.code==='TIMELINE_CONFLICT'));
+  const fail=run('draft_patch',{draftId,section:'shot',shotNo:2,entryId:'other',fields:[{path:'action',text:'私密文本'}]});
+  assert.equal(fail.retry,'resend_patch');
+  const metrics=tools.get('cgi_performance_report').execute({},{agent:{session:{id:'stability',header:{agentPreset:'metaontic-cgi-director'}}}});
+  assert.equal(metrics.phases.draft.reasons.DRAFT_PACKET,1);
+  assert.equal(metrics.phases.draft.commits,4);
+  assert(!JSON.stringify(metrics).includes('私密文本'));
+});
+test('动作 500 字上限覆盖字段查询、整段与分段写入，失败不损坏原值',()=>{
+  const {drafts:d,owner}=host();
+  const {draftId}=d.open({title:'草稿',compact:true},{subject:'车厘子'},owner);
+  const patch=op=>d.patch({draftId,section:'shot',entryId:'s1',fields:[{path:'action',...op}]},owner);
+  patch({text:'红'.repeat(500)});
+  assert.throws(()=>patch({text:'红'.repeat(501)}),/500/);
+  assert.equal(d.read(draftId,owner).storyboard.shots[0].action.length,500);
+  patch({text:'甲'.repeat(300),chunk:0,more:true});
+  assert.throws(()=>patch({text:'乙'.repeat(201),chunk:1}),/500/);
+  patch({text:'乙'.repeat(200),chunk:1});
+  assert.equal(d.read(draftId,owner).storyboard.shots[0].action.length,500);
+});
+
+test('V16–V20 首段提示词与 master 4dc4633 基线一致',()=>{
+  const baseline={
+    legacy: 'b75a558469a01a84153ff81a87e9c9d3235ffbbf433854f8ef1104cfcb1c2290',
+    v17: 'fd884ab3f6fd878859cb115510f64f1754c61a8d3d9af1247fbd75becd33c7ce',
+    v18: 'dce0972a008fbd6a4cd6349bd227544ada35503f26b9fde250d2941e81d5393f',
+    previous: 'a9c5f7dfce73f77727ea6ca0102e0ce1bda7e5b30f257d078e98d112bbdba162',
+    compact: '01c07e40d747dbca0d0f4b304611c469eef6587b56da19dccaeb3a80eae22aed',
+  };
+  const {route}=resolveConfig({apiKey:'fixture'},{});
+  for(const [compilerMode,expected] of Object.entries(baseline)){
+    const {spec}=compileDirectorSource(applyCreativeLabFixture(cgiStory()),route,{compilerMode});
+    assert.equal(createHash('sha256').update(spec.plan.segments[0].prompt).digest('hex'),expected,compilerMode);
+  }
+});

@@ -19,12 +19,12 @@ export const CGI_ROUTES=Object.freeze({
 });
 const routeIds=Object.keys(CGI_ROUTES);
 const str={type:'string'},en=values=>({type:'string',enum:values}),obj=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
-const feature=obj({aspect:en(IDEA_FEATURE_ASPECTS),basis:en(IDEA_BASES),statement:str});
+const feature=obj({aspect:en(IDEA_FEATURE_ASPECTS),basis:en(IDEA_BASES),statement:{...str,maxLength:400}});
 const lockFields=['paletteRule','formMotif','lightHierarchy','depthPlan','materialContrast'];
 export const creativeSelectionSchema=obj({
-  candidates:{type:'array',minItems:3,maxItems:3,items:obj({route:en(routeIds),feature,concept:str,technique:en(VISUAL_EFFECTS)})},
-  selectedRoute:en(routeIds),selectionReason:str,
-  artLock:obj(Object.fromEntries(lockFields.map(k=>[k,str])))
+  candidates:{type:'array',minItems:3,maxItems:3,items:obj({route:en(routeIds),feature,concept:{...str,maxLength:200},technique:en(VISUAL_EFFECTS)})},
+  selectedRoute:en(routeIds),selectionReason:{...str,maxLength:240},
+  artLock:obj(Object.fromEntries(lockFields.map(k=>[k,{...str,maxLength:180}])))
 });
 export function recommendCgiRoutes(request,direction){
   if(direction?.approach!=='cgi_tvc'||!direction.commercialDesignRequired)return undefined;
