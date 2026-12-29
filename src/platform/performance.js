@@ -8,9 +8,9 @@ const phase=name=>name.includes('rules')?'rules':name.includes('draft')&&!name.i
   name.includes('status')||name.includes('download')||name.includes('submit')?'video_io':
   name.includes('brief')||name.includes('research')||name.includes('materials')||name.includes('assets')?'brief':'other';
 function size(value){try{const s=JSON.stringify(value??null);return {characters:s.length,bytes:Buffer.byteLength(s)};}catch{return {characters:0,bytes:0};}}
-export function createPerformanceTracker({clock=()=>performance.now(),capacity=48}={}){
-  const sessions=new Map();
-  function record(owner,name,start,args,result,failed){
+export function createPerformanceTracker({clock=()=>performance.now(),capacity=48,creationIdFor=()=>null}={}){
+  const sessions=new Map(),creations=new Map();
+  function record(owner,name,start,args,result,failed,creationId){
     if(!owner)return;
     try{
       let groups=sessions.get(owner);
@@ -27,13 +27,26 @@ export function createPerformanceTracker({clock=()=>performance.now(),capacity=4
         g.ruleReusedModules=(g.ruleReusedModules??0)+(result.reusedCount??0);
         g.ruleSuppressedInstructionCharacters=(g.ruleSuppressedInstructionCharacters??0)+(result.suppressedInstructionCharacters??0);
       }
+      const blocked=['needs_revision','unavailable','blocked','submission_unknown'].includes(result?.status);
+      if(blocked)g.businessBlocks=(g.businessBlocks??0)+1;
       groups.set(key,g);
+      if(typeof creationId==='string'&&/^[a-f0-9-]{36}$/.test(creationId)){
+        let scoped=creations.get(owner);
+        if(!scoped){if(creations.size>=capacity)creations.delete(creations.keys().next().value);scoped=new Map();creations.set(owner,scoped);}
+        const trace=scoped.get(creationId)??{calls:0,wallMs:0,inputBytes:0,outputBytes:0,failures:0,businessBlocks:0,phases:{}};
+        const stage=trace.phases[key]??{calls:0,wallMs:0};
+        stage.calls++;stage.wallMs+=ms;trace.phases[key]=stage;
+        trace.calls++;trace.wallMs+=ms;trace.inputBytes+=a.bytes;trace.outputBytes+=b.bytes;trace.failures+=failed?1:0;trace.businessBlocks+=blocked?1:0;
+        if(scoped.size>=8&&!scoped.has(creationId))scoped.delete(scoped.keys().next().value);
+        scoped.set(creationId,trace);
+      }
     }catch{/* telemetry cannot change tool outcome */}
   }
   function wrap(tool){
     return {...tool,execute(args,exec){
       let owner;try{owner=sessionOwner(exec);}catch{}
-      const start=clock(),done=(result,failed)=>record(owner,tool.name,start,args,result,failed);
+      let creationId;try{creationId=creationIdFor(exec);}catch{}
+      const start=clock(),done=(result,failed)=>record(owner,tool.name,start,args,result,failed,tool.name==='cgi_director_brief'?result?.creationId:creationId);
       try{
         const result=tool.execute.call(this,args,exec);
         if(result&&typeof result.then==='function')return result.then(value=>{done(value,false);return value;},error=>{done(null,true);throw error;});
@@ -42,5 +55,5 @@ export function createPerformanceTracker({clock=()=>performance.now(),capacity=4
     }};
   }
   return {wrap,report(owner){const phases=Object.fromEntries(sessions.get(owner)??[]);
-    return {phases:structuredClone(phases),scope:'当前会话、当前插件运行期；各工具耗时相加，含工具内等待；failures 仅统计抛出异常，不代表所有业务阻塞。不含模型思考、模型真实 tokens、后台执行或并行墙钟时间；字符和UTF-8字节是工具JSON体积代理指标。'};},clear:()=>sessions.clear()};
+    return {phases:structuredClone(phases),creations:structuredClone(Object.fromEntries(creations.get(owner)??[])),scope:'当前会话、当前插件运行期；各工具耗时相加，含工具内等待；failures 仅统计抛出异常，不代表所有业务阻塞。不含模型思考、模型真实 tokens、后台执行或并行墙钟时间；字符和UTF-8字节是工具JSON体积代理指标。'};},clear:()=>{sessions.clear();creations.clear();}};
 }
