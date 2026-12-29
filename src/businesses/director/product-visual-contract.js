@@ -1,6 +1,6 @@
 // A derived, frozen visual contract from the normalized storyboard. This is
 // evidence coverage, not vision recognition or a claim of physical similarity.
-const scopes=new Set(['product_exterior','product_interior','product_full']);
+const scopes=new Set(['product_exterior','product_interior','product_full','product_detail','product_packaging']);
 const exterior=r=>r.scope==='product_exterior'||r.scope==='product_full';
 const interior=r=>r.scope==='product_interior'||r.scope==='product_full';
 const local=r=>!!r.attachmentId&&/^[a-f0-9]{64}$/.test(r.contentSha256??'');

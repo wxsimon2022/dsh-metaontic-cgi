@@ -16,8 +16,8 @@ import {recommendBrief,normalizeTreatment} from './brief.js';
 import {normalizeSpec,productionDigest,normalizeReferenceLocator,publicReferenceLocator} from '../video/spec.js';
 import {digest} from '../../providers/seedance/config.js';
 
-export const COMPILER_VERSION='seedance-storyboard-v18';
-const PREVIOUS_COMPILER_VERSION='seedance-storyboard-v17';
+export const COMPILER_VERSION='seedance-storyboard-v19';
+const PREVIOUS_COMPILER_VERSION='seedance-storyboard-v18';
 const LEGACY_COMPILER_VERSION='seedance-storyboard-v16';
 const invalid=(label)=>{throw Error(label+'格式无效');};
 const own=(o,k)=>Object.hasOwn(o,k);
@@ -68,7 +68,7 @@ function normalizedReference(r,route,attachmentLookup){
   if(declared&&r.scope!==undefined&&r.scope!==declared)throw Error('商品素材包图片用途与用户选择不符；请按素材清单 referenceScope 绑定');
   const scope=declared??r.scope;
   return {id:id(r.id,'参考素材'),kind:choice(r.kind,['image'],'参考类型'),
-    role:choice(r.role,['first_frame','last_frame','reference_image'],'参考用途'),...normalizeReferenceLocator(r,route,attachmentLookup),...(r.attachmentId?{source:'user_provided'}:r.source!==undefined?{source:choice(r.source,['user_provided','user_confirmed','unverified'],'素材来源声明')}:{}),...(scope!==undefined?{scope:choice(scope,['product_exterior','product_interior','product_full','scene','style'],'素材可见范围')}:{})};
+    role:choice(r.role,['first_frame','last_frame','reference_image'],'参考用途'),...normalizeReferenceLocator(r,route,attachmentLookup),...(r.attachmentId?{source:'user_provided'}:r.source!==undefined?{source:choice(r.source,['user_provided','user_confirmed','unverified'],'素材来源声明')}:{}),...(scope!==undefined?{scope:choice(scope,['product_exterior','product_interior','product_full','product_detail','product_packaging','scene','style'],'素材可见范围')}:{})};
 }
 function normalizeBible(value,refs){
   object(value,['style','subjects','locations'],'视觉一致性档案');
@@ -342,7 +342,8 @@ function normalizeStoryboard(input,brief,route,attachmentLookup){
 }
 
 const sec=ms=>String(ms/1000);
-function compileSegment(group,storyboard,brief,treatment,baselineLengths,compilerMode){
+const executionVersion=mode=>mode==='v17'?'v17':mode==='previous'?'v18':'v19';
+function compileSegment(group,storyboard,brief,treatment,baselineLengths,compilerMode,profile){
   const byShot=mapBy(storyboard.shots),bySubject=mapBy(storyboard.visualBible.subjects),byLocation=mapBy(storyboard.visualBible.locations),byRef=mapBy(storyboard.references);
   const shots=group.shotIds.map(k=>byShot.get(k)),base=shots[0].startMs;
   const usedSubjects=[...new Set(shots.flatMap(s=>s.subjectIds))].map(k=>bySubject.get(k));
@@ -405,6 +406,10 @@ function compileSegment(group,storyboard,brief,treatment,baselineLengths,compile
     else{
       const names=usedSubjects.filter(s=>s.referenceIds.includes(k)).map(s=>s.name);
       const locations=usedLocations.filter(l=>l.referenceIds?.includes(k)).map(l=>l.name);
+      if(['product_detail','product_packaging'].includes(ref.scope)){
+        lines.push(label+' 仅参考'+names.join('、')+(ref.scope==='product_detail'?'的局部纹理与材质':'的包装形制与配色')+'，不推断整品或内部，不复制文字。');
+        continue;
+      }
       const uses=[...(names.length?[names.join('、')+' 的身份与外观']:[]),...(locations.length?[locations.join('、')+' 的真实空间及场景外观']:[])];
       lines.push(label+(uses.length?' 作为 '+uses.join('；')+'参考。':' 仅作为本段光色与构图倾向参考，不复制其中的商品身份、产地、品牌或标志。'));
       if(names.length&&ref.scope==='product_interior')lines.push(label+' 只保留图中可见切面/内部结构；不得据此推断或重构未展示的整品外观、生长环境。');
@@ -475,14 +480,14 @@ function compileSegment(group,storyboard,brief,treatment,baselineLengths,compile
   // not as claims in prompt text. All timestamps above are segment-relative.
   const legacyPrompt=(modernCgi?prioritizedCgiLines(lines.slice(0,globalFrontEnd),lines.slice(globalFrontEnd,identityStart),lines.slice(identityStart,shotStart),lines.slice(shotStart)):lines).join('\n');
   if(compactCgi)baselineLengths.set(group.id,legacyPrompt.length);
-  const prompt=compactCgi?compileSeedanceExecution({story:storyboard,brief,treatment,group,identityLines:lines.slice(identityStart,shotStart),version:compilerMode==='previous'?'v17':'v18',referenceLockLines:lines.slice(globalFrontEnd,identityStart).filter(l=>l.startsWith('商品整品身份优先锁定：')||l.startsWith('商品切面/内部优先锁定：')||l.startsWith('整品外观仅基于'))}):legacyPrompt;
+  const prompt=compactCgi?compileSeedanceExecution({profile,story:storyboard,brief,treatment,group,identityLines:lines.slice(identityStart,shotStart),version:executionVersion(compilerMode),referenceLockLines:lines.slice(globalFrontEnd,identityStart).filter(l=>l.startsWith('商品整品身份优先锁定：')||l.startsWith('商品切面/内部优先锁定：')||l.startsWith('整品外观仅基于'))}):legacyPrompt;
   if(prompt.length>16000)throw Error('编译后提示词过长，请精简重复描述或合理分段：'+group.id);
   return {id:group.id,startMs:base,endMs:shots.at(-1).endMs,prompt,referenceIds:group.referenceIds};
 }
 
 // Used identically by preview and by prepare. No network, no task mutation.
 export function compileDirectorSource(input,route,{researchLookup=()=>null,attachmentLookup=()=>null,referenceLookup=()=>null,compilerMode='compact'}={}){
-  if(!['compact','previous','legacy'].includes(compilerMode))throw Error('编译实验模式无效');
+  if(!['compact','previous','v17','legacy'].includes(compilerMode))throw Error('编译实验模式无效');
   object(input,['title','creative','storyboard'],'导演制作方案');
   if(!route||!['seedance-2.0','seedance-2.5'].includes(route.family))throw Error('当前渠道模型配置未知，只能设计草案');
   object(input.creative,['request','treatment'],'导演简报');
@@ -492,15 +497,19 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   text(treatment.coreMessage,500,'导演核心表达');
   const {storyboard,repairs}=normalizeStoryboardLayout(input.storyboard);
   const story=normalizeStoryboard(storyboard,brief,route,attachmentLookup);
+  const transfer=story.visualDesign?.motionDesign?.referenceTransfer;
+  const referenceId=brief.request.referenceStyleProfileId??transfer?.profileId;
+  const referenceProfile=referenceId?referenceLookup(referenceId):null;
+  const profile=referenceProfile?.profileId===transfer?.profileId&&transfer?referenceProfile:null;
   const baselineLengths=new Map();
   const plan={
     totalDurationMs:brief.decision.durationSeconds*1000,modelFamily:route.family,
     shots:story.shots.map(({id,startMs,endMs,purpose})=>({id,startMs,endMs,purpose})),
-    segments:story.groups.map(g=>compileSegment(g,story,brief,treatment,baselineLengths,compilerMode)),references:story.references.map(({source,scope,...reference})=>reference)
+    segments:story.groups.map(g=>compileSegment(g,story,brief,treatment,baselineLengths,compilerMode,profile)),references:story.references.map(({source,scope,...reference})=>reference)
   };
   const spec=normalizeSpec({title:input.title,ratio:brief.decision.ratio,resolution:brief.decision.resolution,
     generateAudio:brief.decision.generateAudio,creative:{request:brief.request,treatment},plan},route,{attachmentLookup});
-  spec.storyboard=story;spec.compilerVersion=baselineLengths.size?(compilerMode==='previous'?PREVIOUS_COMPILER_VERSION:COMPILER_VERSION):LEGACY_COMPILER_VERSION;
+  spec.storyboard=story;spec.compilerVersion=baselineLengths.size?(compilerMode==='v17'?'seedance-storyboard-v17':compilerMode==='previous'?PREVIOUS_COMPILER_VERSION:COMPILER_VERSION):LEGACY_COMPILER_VERSION;
   const researchEvidence=[];
   for(const s of story.visualBible.subjects){
     if(!s.knowledge?.researchId)continue;
@@ -508,12 +517,9 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
     if(receipt?.receiptId===s.knowledge.researchId&&receipt.subject===s.name&&!researchEvidence.some(r=>r.receiptId===receipt.receiptId))researchEvidence.push(receipt);
   }
   if(researchEvidence.length)spec.researchEvidence=researchEvidence;
-  const transfer=story.visualDesign?.motionDesign?.referenceTransfer;
-  const referenceId=brief.request.referenceStyleProfileId??transfer?.profileId;
-  const referenceProfile=referenceId?referenceLookup(referenceId):null;
   if(referenceProfile?.profileId===referenceId&&referenceProfile)spec.referenceProfile=referenceProfile;
   spec.quality=assessDirectorQuality(story,brief,researchEvidence,spec.referenceProfile);
-  if(spec.quality.cgiDirector3)spec.quality.cgiDirector3.promptDiagnostics=executionDiagnostics(plan.segments,baselineLengths,compilerMode==='previous'?'v17':'v18');
+  if(spec.quality.cgiDirector3)spec.quality.cgiDirector3.promptDiagnostics=executionDiagnostics(plan.segments,baselineLengths,executionVersion(compilerMode));
   const warnings=[...brief.warnings];
   if(story.groups.length>1&&!warnings.some(x=>x.includes('独立片段')))warnings.push('当前方案明确选择 '+story.groups.length+' 个独立生成段，尚不支持自动合成或连续续拍。');
   if(story.references.some(r=>r.url))warnings.push('HTTPS参考仅冻结地址，远端图片内容可能变化；严格实物还原优先上传原图以锁定字节。');

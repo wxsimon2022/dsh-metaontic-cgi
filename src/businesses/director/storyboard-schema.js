@@ -47,7 +47,7 @@ export const directorShotSchema=object({
   transitionIn:enumOf(Object.keys(TRANSITIONS)),transitionDetail:str,entryState:str,exitState:str,
   light:str,sound:str,narration:{type:'string',maxLength:250,description:'可选的实际画外旁白原文；仅在启用原生声音时使用，不虚构画内人物。'},pronunciationHints:{...pronunciationSchema,description:"仅本镜实际台词/旁白中出现的词语，导演提出的普通话读音建议；用户纠正优先。"},dialogue:arr(dialogue,30),beat:beatSchema,
 },['id','startMs','endMs','purpose','subjectIds','locationId','action','camera','transitionIn','entryState','exitState']);
-const reference=object({id:str,kind:enumOf(['image']),role:enumOf(['first_frame','last_frame','reference_image']),url:str,attachmentId:str,source:enumOf(['user_provided','user_confirmed','unverified']),scope:enumOf(['product_exterior','product_interior','product_full','scene','style'])},['id','kind','role']);
+const reference=object({id:str,kind:enumOf(['image']),role:enumOf(['first_frame','last_frame','reference_image']),url:str,attachmentId:str,source:enumOf(['user_provided','user_confirmed','unverified']),scope:enumOf(['product_exterior','product_interior','product_full','product_detail','product_packaging','scene','style'])},['id','kind','role']);
 const group=object({id:str,shotIds:arr(str,120),referenceIds:arr(str,9),reason:str},['id','shotIds','referenceIds']);
 const campaign=object({type:enumOf(CAMPAIGN_TYPES),concept:str,differentiation:str,shift:object({fromShotId:str,toShotId:str,visualChange:str},['fromShotId','toShotId','visualChange']),evidence:arr(object({shotId:str,kind:enumOf(CAMPAIGN_EVIDENCE),observation:str},['shotId','kind','observation']),12),heroShotId:str},['type','concept','differentiation','shift','evidence','heroShotId']);
 // All effects are scoped to a real shot. Exact text remains post-production only.

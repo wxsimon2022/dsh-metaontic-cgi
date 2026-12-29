@@ -15,7 +15,7 @@ export function assessProductFidelity(story,brief,add){
   const references=new Map(story.references.map(r=>[r.id,r]));
   const confirmed=id=>['user_provided','user_confirmed'].includes(references.get(id)?.source);
   const scope=id=>references.get(id)?.scope;
-  const productScope=id=>['product_exterior','product_interior','product_full'].includes(scope(id));
+  const productScope=id=>['product_exterior','product_interior','product_full','product_detail','product_packaging'].includes(scope(id));
   const summaries=products.map(s=>{
     const shotIds=shots.filter(x=>x.subjectIds.includes(s.id)).map(x=>x.id);
     if(!s.productFidelity)add('PRODUCT_PROFILE_MISSING','error','商品「'+s.name+'」缺少独立的实物外观约束。','补齐形态比例、表面纹理、材质反光、内部/切面（不展示时明确说明）、跨镜状态与应避免的失真。',shotIds);

@@ -45,7 +45,7 @@ function candidates(project,segment,context){
   // Only already-bound durable user pictures; never download external URLs
   // or add arbitrary prior attachments to an audit.
   return (project.spec.storyboard?.references??[]).filter(r=>segment.referenceIds.includes(r.id)&&r.attachmentId&&r.source==='user_provided')
-    .map(r=>({...r,identityComparable:r.role==='reference_image'&&r.scope!=='scene'&&r.scope!=='style'&&context.subjects.some(s=>s.referenceIds?.includes(r.id))}))
+    .map(r=>({...r,identityComparable:r.role==='reference_image'&&!['scene','style','product_detail','product_packaging'].includes(r.scope)&&context.subjects.some(s=>s.referenceIds?.includes(r.id))}))
     .sort((a,b)=>Number(b.identityComparable)-Number(a.identityComparable));
 }
 export function createVisualReviewService({store,host,materials=null,extract=extractVideoFrames,fingerprint=videoFingerprint,metadata=readMp4Metadata}){
@@ -149,13 +149,16 @@ export function createVisualReviewService({store,host,materials=null,extract=ext
       const {p,j,segment,file}=await target(input,owner),receipt=j.visualEvidence;
       if(!receipt||receipt.evidenceId!==input.evidenceId||receiptHash(receipt)!==receipt.evidenceId||receipt.projectId!==p.id||receipt.segmentId!==segment.id||receipt.projectDigest!==p.digest||
         receipt.videoHash!==await fingerprint(file,j.bytes,exec?.signal).catch(()=>null))throw Error('审查证据不存在、已过期或视频发生变化，请先抽样原成片');
-      if(j.visualReview?.evidenceId===receipt.evidenceId)return j.visualReview;
+      const prior=j.visualReview?.evidenceId===receipt.evidenceId?j.visualReview:null;
+      if(prior&&(!prior.missingShotIds?.length||prior.issues?.length))return prior;
       const route=await host?.capabilities(exec);
       if(!route?.available||!sameRoute(receipt,route))throw Error('视觉审查需使用看过栅格证据的同一对话模型');
       // Verify the real result carrying the image blocks was committed by DSH
       // before this subsequent tool call (not a fabricated or parallel report).
       if(!await host.delivered(receipt,exec))throw Error('未找到宿主实际投递的图片结果，不能保存视觉观察');
-      const interpretation=interpretVisualChecks(receipt,input.checks,{productIdea:Boolean(p.spec.storyboard?.visualDesign?.productIdea),referenceStyle:referenceReviewContext(p.spec,localShots(p,segment).map(s=>s.id))});
+      const interpretation=interpretVisualChecks(receipt,input.checks,{shotIds:localShots(p,segment).map(s=>s.id),productIdea:Boolean(p.spec.storyboard?.visualDesign?.productIdea),referenceStyle:referenceReviewContext(p.spec,localShots(p,segment).map(s=>s.id))});
+      if(prior&&!interpretation.issues.length&&prior.coverage.some(old=>old.covered&&!interpretation.coverage.some(next=>next.shotId===old.shotId&&next.covered)))
+        throw Error('补充报告须保留已核对镜头的实际证据');
       const revisionPlan=buildEvidenceRevisionPlan(p,segment,interpretation);
       j.visualReview={...(revisionPlan?{revisionPlan}:{}),version:SAMPLER_VERSION,evidenceId:receipt.evidenceId,projectId:p.id,segmentId:segment.id,
         source:'current_agent_sampled_frames',model:receipt.model,frameCount:receipt.frames.length,actualDurationMs:receipt.actualDurationMs,

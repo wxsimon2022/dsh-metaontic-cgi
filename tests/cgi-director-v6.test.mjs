@@ -64,18 +64,18 @@ test('详细参考事件采样包含前/中/后近邻，覆盖首尾，真实 PT
   assert.equal(fingerprint.sampleCount,12);assert(fingerprint.nearbySamplePairs>=4);assert(fingerprint.maxUnobservedGapMs>0);
   assert(referenceEventTargets(10000,8,[],[]).length<=8);
 });
-test('编译器 v18 分层画面/声音且知情约束、真实转折、逐字话语不丢失，v17 可单变量对照',()=>{
+test('编译器 v19 分层画面/声音且知情约束、真实转折、逐字话语不丢失，v18 可单变量对照',()=>{
   const s=modern();s.creative.request.generateAudio=true;s.creative.request.narration='天水花牛。';
   s.creative.request.pronunciations=[{term:'花牛',reading:'hua1 niu2'}];s.creative.request.constraints=['不得增加包装'];
   s.storyboard.shots[0].narration='天水花牛。';
   const a=compileDirectorSource(s,cfg.route),b=compileDirectorSource(s,cfg.route,{compilerMode:'previous'});
-  assert.equal(a.spec.compilerVersion,'seedance-storyboard-v18');assert.equal(b.spec.compilerVersion,'seedance-storyboard-v17');
+  assert.equal(a.spec.compilerVersion,'seedance-storyboard-v19');assert.equal(b.spec.compilerVersion,'seedance-storyboard-v18');
   assert(compilerPair({spec:a.spec,route:cfg.route,binding:cfg.binding},{spec:b.spec,route:cfg.route,binding:cfg.binding}));
   const p=a.spec.plan.segments[0].prompt;for(const label of ['SUBJECT','ART','TIMELINE','CAMERA','AUDIO','GUARDS'])assert(p.includes(label));
   assert.match(p,/花牛 hua1 niu2/);assert(p.includes('“天水花牛。”'));assert(p.includes('不得增加包装'));
   assert(p.includes(s.storyboard.visualDesign.productionDesign.peak.turn));assert.equal(buildBody(a.spec,'seg1',cfg.route).content[0].text,p);
   assert.equal(a.spec.quality.readyForReview,true,JSON.stringify(a.spec.quality.issues));
-  console.log('CGI6_COMPILER',JSON.stringify({v18:p.length,v17:b.spec.plan.segments[0].prompt.length}));
+  console.log('CGI6_COMPILER',JSON.stringify({v19:p.length,v18:b.spec.plan.segments[0].prompt.length}));
 });
 test('同一创作草稿重复打开及重启恢复不覆盖原字段；预检提示缺项，跨创作隔离',async t=>{
   const root=await temp(t),owner='a'.repeat(64),request=modern().creative.request,title='CGI 6 测试';

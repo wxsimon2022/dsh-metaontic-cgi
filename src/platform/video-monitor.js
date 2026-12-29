@@ -3,6 +3,29 @@
 import {setTimeout as sleep} from 'node:timers/promises';
 import {pendingDelivery,retryableQuery} from '../businesses/video/task-state.js';
 export function createVideoMonitor(service,{maxActive=4,intervalMs=5000,maxWaitMs=10*60*1000,pause=sleep,now=Date.now}={}){
+  const backlog=new Map();
+  let draining=false;
+  async function drain(){
+    if(draining||closed)return 0;
+    draining=true;
+    let count=0;
+    try{
+      while(!closed&&jobs.size<maxActive&&backlog.size){
+        const [k,c]=backlog.entries().next().value;
+        let retry=false;
+        try{
+          const view=service.read?await service.read(c.projectId,c.owner):c.view;
+          if(backlog.get(k)!==c)continue;
+          if(view.segments.find(s=>s.segmentId===c.segmentId)?.taskId!==c.taskId)continue;
+          const r=await start(c.projectId,c.segmentId,c.owner,view,{restored:true});
+          if(r.status==='capacity'){retry=true;break;}
+          if(r.status==='monitoring'&&!r.deduplicated)count++;
+        }catch{/* Invalidated task, never submit. */}
+        finally{if(!retry&&backlog.get(k)===c)backlog.delete(k);}
+      }
+    }finally{draining=false;}
+    return count;
+  }
   const jobs=new Map();let closed=false;
   const key=(owner,id,segment)=>JSON.stringify([owner,id,segment]);
   const state=(owner,id,segment)=>jobs.has(key(owner,id,segment))?'monitoring':'idle';
@@ -43,18 +66,19 @@ export function createVideoMonitor(service,{maxActive=4,intervalMs=5000,maxWaitM
           if(!current||current.taskId!==task.taskId)break;
         }
       }catch{/* The original task remains recoverable. No automatic POST. */}
-      finally{clearTimeout(timeout);if(jobs.get(k)===controller)jobs.delete(k);}
+      finally{clearTimeout(timeout);if(jobs.get(k)===controller)jobs.delete(k);void drain();}
     };
     void run();return {status:'monitoring',deduplicated:false};
   }
   async function restore(){
     if(closed||!service.recoverMonitors)return 0;
-    let count=0;
-    try{for(const c of await service.recoverMonitors(maxActive)){
-      if(closed)break;
-      try{const r=await start(c.projectId,c.segmentId,c.owner,c.view,{restored:true});if(r.status==='monitoring'&&!r.deduplicated)count++;}catch{}
-    }}catch{}
-    return count;
+    try{
+      for(const c of await service.recoverMonitors(32)){
+        const k=key(c.owner,c.projectId,c.segmentId);
+        if(!closed&&!jobs.has(k))backlog.set(k,c);
+      }
+    }catch{return 0;}
+    return drain();
   }
-  return {start,restore,state,stop(owner,id,segment){const k=key(owner,id,segment);jobs.get(k)?.abort();jobs.delete(k);},close(){closed=true;for(const c of jobs.values())c.abort();jobs.clear();}};
+  return {start,restore,state,stop(owner,id,segment){const k=key(owner,id,segment);backlog.delete(k);jobs.get(k)?.abort();jobs.delete(k);void drain();},close(){closed=true;backlog.clear();for(const c of jobs.values())c.abort();jobs.clear();}};
 }

@@ -73,3 +73,18 @@ export function referenceReviewContext(spec,shotIds){
   return Object.keys(dimensions).length?{profileId:p.profileId,dimensions,groups,uncertainTechniques:p.uncertainTechniques??[],
     notice:'对照已冻结的真实抽帧抽象手法与本段原创设计、实际成片抽样。不是原始参考片逐帧/音轨 A/B，不计算相似度；样本不足用 uncertain，不比较商品身份或复制参考内容。'}:null;
 }
+
+// Only transfer relative timing. Raw observations may mention other brands.
+export function referenceTiming(profile,story,group){
+  if(!profile?.durationMs||profile.beats?.length<2||!profile.beats||
+    profile.profileId!==story.visualDesign.motionDesign.referenceTransfer?.profileId||
+    !observed(profile).some(t=>STYLE_GROUPS.reference_motion.includes(t.techniqueId)))return [];
+  const shots=story.shots.filter(s=>group.shotIds.includes(s.id));
+  const start=shots[0].startMs,end=shots.at(-1).endMs;
+  const scale=story.shots.at(-1).endMs/profile.durationMs;
+  const spans=profile.beats.flatMap(b=>{
+    const lo=Math.max(start,Math.round(b.fromMs*scale)),hi=Math.min(end,Math.round(b.toMs*scale));
+    return hi>lo?[(lo-start)/1000+'–'+(hi-start)/1000+'秒']:[];
+  });
+  return spans.length?['参考节奏区间：'+spans.join('、')+'。仅借用疏密，按本镜动作和转折执行，不新增切镜。']:[];
+}
