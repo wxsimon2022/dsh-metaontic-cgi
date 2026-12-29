@@ -55,6 +55,32 @@ export function createStore(root=join(homedir(),'.dsh','metaontic-cgi')){
       return await fn();
     }finally{await rm(lockPath,{recursive:true,force:true});}
   }
+  // Metadata-only index. Re-check directory entries and file identity on
+  // every task collision check so other DSH processes are not ignored.
+  const taskIndex=new Map();
+  async function taskConflict(owner,projectId,segmentId,taskId){
+    let files;try{files=await readdir(projects);}catch(e){if(e.code==='ENOENT')return false;throw e;}
+    const validFiles=new Set(files.filter(x=>/^[a-f0-9]{64}\.json$/.test(x)));
+    for(const key of taskIndex.keys())if(!validFiles.has(key))taskIndex.delete(key);
+    for(const name of validFiles){
+      const file=join(projects,name);let info;
+      try{info=await stat(file);}catch(e){if(e.code==='ENOENT')continue;throw e;}
+      const stamp=[info.ino,info.size,info.mtimeMs,info.ctimeMs].join(':');
+      let cached=taskIndex.get(name);
+      if(cached?.stamp!==stamp){
+        try{
+          const value=JSON.parse(await readFile(file,'utf8'));
+          if(value.schemaVersion!==1||value.id!==name.slice(0,-5)||typeof value.owner!=='string')continue;
+          const bindings=Object.entries(value.jobs??{}).filter(([,j])=>typeof j?.taskId==='string').map(([segment,j])=>[segment,j.taskId]);
+          cached={stamp,owner:value.owner,id:value.id,bindings};
+          if(taskIndex.size>=1024)taskIndex.delete(taskIndex.keys().next().value);
+          taskIndex.set(name,cached);
+        }catch{continue;}
+      }
+      if(cached.owner===owner&&cached.bindings.some(([segment,task])=>task===taskId&&(cached.id!==projectId||segment!==segmentId)))return true;
+    }
+    return false;
+  }
   async function list(owner){
     let files;try{files=await readdir(projects);}catch(e){if(e.code==='ENOENT')return [];throw e;}
     const found=[];
@@ -74,5 +100,5 @@ export function createStore(root=join(homedir(),'.dsh','metaontic-cgi')){
       return bytesRead===12&&header.toString('ascii',4,8)==='ftyp';
     }catch{return false;}finally{if(handle)await handle.close().catch(()=>{});}
   }
-  return {root,read,write,lock,list,outputPath,hasOutput,previewPath:(id,key)=>join(root,'outputs',valid(id),'reference-preview-'+valid(key).slice(0,24)+'.html')};
+  return {root,read,write,lock,list,taskConflict,outputPath,hasOutput,previewPath:(id,key)=>join(root,'outputs',valid(id),'reference-preview-'+valid(key).slice(0,24)+'.html')};
 }
