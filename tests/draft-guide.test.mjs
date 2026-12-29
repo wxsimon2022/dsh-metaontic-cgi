@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {createDirectorDrafts,directorDraftPatchSchema} from '../src/platform/director-drafts.js';
 import {makeTools} from '../src/platform/dsh.js';
 import {sessionOwner} from '../src/businesses/video/store.js';
+import {createGuideDelivery} from '../src/platform/draft-guide.js';
+import {draftGuide} from '../src/platform/director-drafts.js';
 import {MOTION_KINDS} from '../src/businesses/director/motion-design.js';
 
 function setup(){
@@ -49,7 +51,7 @@ test('字段查询覆盖所有可写模块，不需已有草稿，包含原会�
 test('每个模块的查询示例均可通过真实草稿写入校验',()=>{
   const {run,open}=setup();
   for(const section of directorDraftPatchSchema.properties.section.enum){
-    const {example}=run('fields',{sections:[section]});
+    const {example}=run('fields',{sections:[section],refresh:true});
     assert.equal(example.section,section);
     assert.deepEqual(JSON.parse(JSON.stringify(example)),example);
     assert.equal(run('patch',{draftId:open().draftId,...example}).status,'written',section);
@@ -59,12 +61,17 @@ test('每个模块的查询示例均可通过真实草稿写入校验',()=>{
 test('按阶段提供下一组字段，重复写入不再发送；字段查询不含用户草稿正文',()=>{
   const {run,open,read}=setup();
   const {draftId,fieldGuide}=open();
-  assert.ok(fieldGuide.subject.fields.kind.enum.includes('product'));
+  assert.deepEqual(Object.keys(fieldGuide),['treatment','style']);
   const patch=(section,path,text,entryId)=>run('patch',{draftId,section,fields:[{path,text}],...(entryId?{entryId}:{})});
+  const initial=patch('treatment','hook','红色果皮');
+  assert.ok(initial.fieldGuide.subject.fields.kind.enum.includes('product'));
   const a=patch('subject','kind','product','cherry');
   assert.ok(a.fieldGuide.campaign.fields.shift);
   assert.equal(patch('subject','name','樱桃','cherry').fieldGuide,undefined);
+  patch('subject','knowledge.facts.0.aspect','exterior','cherry');
+  patch('subject','knowledge.facts.0.statement','深红果皮带光泽','cherry');
   const b=patch('campaign','concept','果梗的弧线');
+  assert.deepEqual(b.featureSources,[{subjectId:'cherry',aspect:'exterior',statement:'深红果皮带光泽'}]);
   assert.ok(b.fieldGuide.visualDesign.fields.creativeSelection);
   const c=patch('visualDesign','approach','cgi_tvc');
   assert.ok(c.fieldGuide.shot.fields.camera);
@@ -99,4 +106,47 @@ test('一次返回同包与跨包字段错误，纠正前不创建条目，不�
   ]}]});
   assert.equal(fixed.status,'written');
   assert.equal(read(draftId).storyboard.visualBible.subjects[0].kind,'product');
+});
+
+test('同一阶段字段增量返回，支持重取及跨会话、草稿、简报、超时隔离',()=>{
+  let time=0;
+  const delivery=createGuideDelivery(draftGuide,()=>time);
+  const sections=['treatment','style','subject','location','editorial','campaign','visualDesign','effect','motionArt','motionEvent','shot','typographyPlan'];
+  const info={draftId:'one',fieldGuide:draftGuide.lookup({sections:sections.slice(0,2)}).sections};
+  delivery.automatic('a',info);
+  const broad=delivery.query('a',{sections});
+  assert.deepEqual(broad.alreadyProvided,['treatment','style']);
+  assert.deepEqual(broad.deferred,sections.slice(2));
+  assert.deepEqual(broad.sections,{});
+  assert.ok(JSON.stringify(broad).length<400);
+  const ask={sections:['style','subject']};
+  assert.deepEqual(Object.keys(delivery.query('a',ask).sections),['subject']);
+  assert.deepEqual(Object.keys(delivery.query('a',{...ask,refresh:true}).sections),ask.sections);
+  assert.deepEqual(Object.keys(delivery.query('b',ask).sections),ask.sections);
+  const next=delivery.automatic('a',{draftId:'one',fieldGuide:draftGuide.lookup({sections:['subject','location']}).sections});
+  assert.deepEqual(Object.keys(next.fieldGuide),['location']);
+  assert.deepEqual(next.alreadyProvided,['subject']);
+  assert.ok(delivery.automatic('a',{...info,draftId:'two'}).fieldGuide);
+  delivery.begin('a');
+  assert.ok(delivery.query('a',ask).sections.style);
+  assert.deepEqual(delivery.query('a',ask).sections,{});
+  time=300001;
+  assert.ok(delivery.query('a',ask).sections.style);
+  assert.throws(()=>delivery.query('a',{...ask,refresh:'yes'}),/布尔/);
+});
+
+test('宿主生产工具先交付核心字段，批量查询不重发，提交后补充下一阶段',async()=>{
+  const exec={agent:{session:{id:'delta',header:{agentPreset:'metaontic-cgi-director'}}}};
+  const tools=makeTools({}, {},{productionTools:true});
+  const run=(name,args)=>tools.find(t=>t.name==='cgi_director_'+name).execute(args,exec);
+  const brief=await run('brief',{scene:'food',subject:'樱桃',goal:'商品广告',durationSeconds:15,ratio:'16:9'});
+  assert.ok(brief.cgiCreativeRoutes.routes.every(r=>r.techniques.length));
+  assert.ok(brief.cgiCreativeRoutes.routes.filter(r=>r.focus).length===3);
+  const open=run('draft_open',{title:'樱桃'});
+  const result=run('draft_fields',{sections:['treatment','style','subject','location','editorial','campaign']});
+  assert.deepEqual(result.sections,{});
+  assert.ok(!run('draft',{draftId:open.draftId,action:'status'}).fieldGuide);
+  const written=run('draft_patch',{draftId:open.draftId,section:'treatment',fields:[{path:'hook',text:'红珠'}]});
+  assert.deepEqual(Object.keys(written.fieldGuide),['subject','location']);
+  assert.ok(run('draft_fields',{sections:['subject'],refresh:true}).sections.subject);
 });

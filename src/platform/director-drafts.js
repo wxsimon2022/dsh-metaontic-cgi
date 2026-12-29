@@ -40,7 +40,7 @@ export const directorDraftPatchSchema=object({
 },['draftId','section','fields']);
 const batchPacketSchema=object({section:directorDraftPatchSchema.properties.section,entryId:directorDraftPatchSchema.properties.entryId,fields:directorDraftPatchSchema.properties.fields},['section','fields']);
 export const directorDraftBatchSchema=object({draftId:str,packets:{type:'array',minItems:1,maxItems:4,items:batchPacketSchema}},['draftId','packets']);
-export const draftBatchLimits=Object.freeze({packets:4,characters:2400,bytes:4800});
+export const draftBatchLimits=Object.freeze({packets:4,bytes:4800});
 export const draftPacketLimits=Object.freeze({characters:900,bytes:1800,text:240,fields:12});
 export const draftCompileSchema=object({draftId:str},['draftId']);
 export const draftPrepareSchema=object({draftId:str,previewDigest:str},['draftId','previewDigest']);
@@ -102,8 +102,8 @@ function splitPacket(input){
 function validatePacket(input,batch=false){
   checkKeys(input,['draftId','section','entryId','fields']);
   const l=draftPacketLimits;
-  if(!batch&&!fitsPacket(input))
-    throw Error('短字段草稿单次参数超限；减少字段数或拆分长文本，不删减内容');
+  if(!batch&&Buffer.byteLength(JSON.stringify(input))>draftBatchLimits.bytes)
+    throw Error('短字段草稿单次参数超限，最多4800 UTF-8字节，请按模块分批写入');
   if(!own(patchSections,input.section)||!Array.isArray(input.fields)||!input.fields.length||input.fields.length>l.fields)throw Error('短字段草稿模块或字段数无效');
   if(own(listSections,input.section)){
     if(typeof input.entryId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(input.entryId))throw Error('重复模块需要有效 entryId；保持同一条目 ID');
@@ -336,7 +336,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
   function batch(input,owner){
     checkKeys(input,['draftId','packets']);
     const l=draftBatchLimits,serialized=JSON.stringify(input);
-    if(!Array.isArray(input.packets)||!input.packets.length||input.packets.length>l.packets||serialized.length>l.characters||Buffer.byteLength(serialized)>l.bytes)throw Error('批量草稿参数超限；改用较少 packets 或微包');
+    if(!Array.isArray(input.packets)||!input.packets.length||input.packets.length>l.packets||Buffer.byteLength(serialized)>l.bytes)throw Error('批量草稿参数超限，最多4包、4800 UTF-8字节，请按模块分批写入');
     const d=get(input.draftId,owner),source=structuredClone(d.source),fragments=structuredClone(d.fragments);
     const issues=[];
     const written=input.packets.map((p,i)=>{

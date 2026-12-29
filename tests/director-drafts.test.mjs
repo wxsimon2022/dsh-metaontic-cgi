@@ -241,7 +241,7 @@ test('短字段写入原子性、过长拦截、幂等续段、未完禁止读�
  write([{path:'camera.path',text:'横移跟拍'},{path:'startMs',number:0}]);
  for(const op of [{path:'__proto__.oops',text:'bad'},{path:'camera.constructor',text:'bad'},{path:'id',text:'新版ID'},{path:'camera.size',text:'unknown'},{path:'dialogue.3.line',text:'bad'},{path:'startMs',text:'0'},{path:'action',text:'x'.repeat(241)}])
    assert.throws(()=>write([op]));
- assert.throws(()=>write([{path:'action',text:'字'.repeat(240)},{path:'purpose',text:'字'.repeat(240)},{path:'entryState',text:'字'.repeat(240)}]),/参数超限/);
+ assert.throws(()=>write(Array.from({length:7},()=>({path:'action',text:'字'.repeat(240)}))),/参数超限/);
  assert.equal({}.oops,undefined);
  const shot=d.read(draftId,owner).storyboard.shots[0];
  assert.equal(shot.startMs,0);assert.equal(shot.camera.path,'横移跟拍');
@@ -310,6 +310,9 @@ test('性能批量草稿：缩减调用次数、无损重复字段派生、摘�
  assert.equal(compact.previewDigest,detail.previewDigest);assert.equal(compact.detailsAvailable,true);
  assert.ok(JSON.stringify(compact).length<JSON.stringify(detail).length);
  const saved=await use('cgi_video_prepare_draft',{draftId,previewDigest:compact.previewDigest});
+ for(const result of [compact,saved,await use('cgi_video_projects',{action:'read',projectId:saved.projectId})]){
+   assert.deepEqual(result,JSON.parse(JSON.stringify(result)));
+ }
  assert.equal(saved.status,'draft');assert.ok(saved.detailsAvailable);assert.equal(saved.ratio,'16:9');
  console.log('PERF_FIXTURE',JSON.stringify({single,batches,compactChars:JSON.stringify(compact).length,detailChars:JSON.stringify(detail).length}));
  // Explicit conflicts must not be repaired or hidden by derivation.
@@ -373,12 +376,14 @@ test('紧凑草稿打开即含缺项，26 字段可一批写入，重开返回�
  assert.ok(!resumed.preflight.missing.includes('treatment.hook'));
 });
 
-test('批量长包按字符和 UTF-8 字节拆分，错误整批回滚，独立 patch 仍有上限',()=>{
+test('长包按字符和 UTF-8 字节拆分，批量错误回滚，独立 patch 同样无损',()=>{
  for(const [value,count] of [['字'.repeat(220),3],['a'.repeat(230),4]]){
    const d=createDirectorDrafts(),owner='a',{draftId}=d.open({title:'批量',compact:true},{subject:'测试'},owner);
    const fields=['mood','palette','lighting','texture'].slice(0,count).map(path=>({path,text:value}));
    const packet={section:'style',fields};
-   assert.throws(()=>d.patch({...packet,draftId},owner),/参数超限/);
+   const other=d.open({title:'独立修订'},{subject:'测试'},owner);
+   assert.deepEqual(d.patch({...packet,draftId:other.draftId},owner).written,fields.map(f=>f.path));
+   assert.equal(d.read(other.draftId,owner).storyboard.visualBible.style.texture??d.read(other.draftId,owner).storyboard.visualBible.style.lighting,value);
    const batch=()=>d.batch({draftId,packets:[{section:'treatment',fields:[{path:'hook',text:'开场'}]},packet]},owner);
    fields.push({path:'bad',text:'不合法'});
    assert.throws(batch,/packets\[1\].*整批未写入/);
@@ -389,4 +394,20 @@ test('批量长包按字符和 UTF-8 字节拆分，错误整批回滚，独立 
    assert.deepEqual(batch().written[1].written,fields.map(f=>f.path));
    assert.deepEqual(d.read(draftId,owner).storyboard.visualBible.style,Object.fromEntries(fields.map(f=>[f.path,f.text])));
  }
+});
+
+test('批量草稿超过2400字符仍可按字节安全写入，超4800字节整批拒绝',()=>{
+ const d=createDirectorDrafts(),owner='a',{draftId}=d.open({title:'樱桃',compact:true},{subject:'樱桃'},owner);
+ const packets=[12,8,5,6].map((count,i)=>({section:'treatment',fields:Array.from({length:count},(_,j)=>({
+   path:['hook','development','ending','visualStyle'][i],text:'果'.repeat(24)+'a'.repeat(14),chunk:j,more:j<count-1
+ }))}));
+ const args={draftId,packets};
+ assert.ok(JSON.stringify(args).length>2400);
+ assert.ok(Buffer.byteLength(JSON.stringify(args))<4800);
+ assert.deepEqual(d.batch(args,owner).written.map(p=>p.written.length),[12,8,5,6]);
+ const before=d.read(draftId,owner);
+ assert.equal(before.creative.treatment.hook,packets[0].fields.map(f=>f.text).join(''));
+ for(const p of packets)for(const field of p.fields)field.text='果'.repeat(70);
+ assert.throws(()=>d.batch(args,owner),/4800/);
+ assert.deepEqual(d.read(draftId,owner),before);
 });

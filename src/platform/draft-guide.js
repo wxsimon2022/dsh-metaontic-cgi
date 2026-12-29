@@ -1,3 +1,22 @@
+import {IDEA_FEATURE_ASPECTS} from '../businesses/director/product-idea.js';
+
+// Return only a few exact references from the current draft. Never rewrite
+// evidence or infer that the facts have passed the subsequent quality checks.
+export function featureSources(story){
+  const id=story.visualDesign?.productIdea?.subjectId;
+  const products=story.visualBible?.subjects?.filter(s=>s.kind==='product'&&(!id||s.id===id))??[];
+  const choices=[];
+  for(const product of products){
+    for(const fact of product.knowledge?.facts??[]){
+      if(!IDEA_FEATURE_ASPECTS.includes(fact?.aspect)||!fact.statement||fact.statement.length>240)continue;
+      choices.push({subjectId:product.id,aspect:fact.aspect,statement:fact.statement});
+      if(choices.length===3)break;
+    }
+    if(choices.length===3)break;
+  }
+  return choices.length?{featureSources:choices,featureNote:'草稿中的候选依据，仍须核实。known_feature 只从同一主体同一条记录逐字复制 aspect 和 statement，不能改写。'}:{};
+}
+
 // Project the actual write schemas into a read-only guide. Never include
 // draft values, session state, or references to mutable schema arrays.
 function describe(schema,identity){
@@ -36,13 +55,17 @@ export function createDraftGuide(sections,lists){
   const parameters={type:'object',additionalProperties:false,required:['sections'],properties:{
     sections:{type:'array',minItems:1,maxItems:names.length,items:{type:'string',enum:names}}
   }};
-  function lookup(input){
+  function validate(input){
     const requested=input?.sections;
     if(!Array.isArray(requested)||requested.length<1||requested.length>names.length||
       requested.some(key=>typeof key!=='string'||!Object.hasOwn(sections,key))||Object.keys(input).some(k=>k!=='sections'))
       throw Error('请用 sections 一次指定要查的草稿模块：'+names.join('、'));
+    return [...new Set(requested)];
+  }
+  function lookup(input){
+    const requested=validate(input);
     const result={};
-    for(const key of new Set(requested)){
+    for(const key of requested){
       const identity=lists[key]?.[0];
       result[key]={...(identity?{entryId:identity}:{}),...describe(sections[key],identity)};
     }
@@ -57,21 +80,77 @@ export function createDraftGuide(sections,lists){
   // sessions need no separate progress cache.
   function stage(source){
     const s=source.storyboard;
-    if(s.shots.length||s.visualDesign?.motionDesign?.events?.length)return 4;
-    if(s.visualDesign?.creativeSelection||s.visualDesign?.approach)return 3;
-    if(s.campaign||s.editorial)return 2;
-    if(s.visualBible.subjects.length||s.visualBible.locations.length)return 1;
+    if(s.shots.length||s.visualDesign?.motionDesign?.events?.length)return 5;
+    if(s.visualDesign?.creativeSelection||s.visualDesign?.approach)return 4;
+    if(s.campaign||s.editorial)return 3;
+    if(s.visualBible.subjects.length||s.visualBible.locations.length)return 2;
+    if(s.visualBible.style||Object.keys(source.creative.treatment).length)return 1;
     return 0;
   }
-  const stages=[['treatment','style','subject','location'],['editorial','campaign'],['visualDesign','motionArt'],['shot','effect','motionEvent']];
+  const stages=[['treatment','style'],['subject','location'],['editorial','campaign'],['visualDesign','motionArt'],['shot','effect','motionEvent']];
   function guide(source,previous){
     const index=stage(source);
     if(previous&&index<=stage(previous))return {};
     const next=stages[index];
     return {
+      ...(previous&&next?.includes('visualDesign')?featureSources(source.storyboard):{}),
       ...(next?{fieldGuide:lookup({sections:next}).sections}:{}),
-      fieldHelp:'缺少字段定义时调用 cgi_director_draft_fields，sections 可一次查多个模块。按 fields 下的相对路径写入，数组用数字索引，entryId 代替条目 ID。不得用假字段或枚举试写。'
+      fieldHelp:'先写当前模块，后续自动提示。缺项用 cgi_director_draft_fields 定向查询，数组用数字索引，entryId 代替条目 ID。'
     };
   }
-  return {parameters,lookup,guide};
+  return {parameters,validate,lookup,guide};
+}
+
+// Track only schema names already returned to this session, never draft text.
+// A new brief, a different draft or expiry restores normal full delivery.
+export function createGuideDelivery(guide,now=Date.now){
+  const sessions=new Map();
+  function state(owner,draftId){
+    const entry=sessions.get(owner);
+    if(!entry)return;
+    if(now()-entry.started>=300000||draftId&&entry.draftId&&entry.draftId!==draftId){
+      sessions.delete(owner);
+      return;
+    }
+    return entry;
+  }
+  function begin(owner,draftId){
+    sessions.delete(owner);
+    if(sessions.size>=48)sessions.delete(sessions.keys().next().value);
+    const entry={started:now(),draftId,seen:new Set(),current:[]};
+    sessions.set(owner,entry);
+    return entry;
+  }
+  function automatic(owner,result){
+    const entry=state(owner,result.draftId)??begin(owner,result.draftId);
+    entry.draftId=result.draftId;
+    if(!result.fieldGuide)return result;
+    const current=Object.keys(result.fieldGuide);
+    entry.current=current;
+    const fresh=current.filter(k=>!entry.seen.has(k));
+    for(const k of fresh)entry.seen.add(k);
+    if(fresh.length===current.length)return result;
+    const {fieldGuide,...rest}=result;
+    return {...rest,...(fresh.length?{fieldGuide:Object.fromEntries(fresh.map(k=>[k,fieldGuide[k]]))}:{}),
+      alreadyProvided:current.filter(k=>!fresh.includes(k))};
+  }
+  function query(owner,input){
+    const {refresh=false,...args}=input??{};
+    if(typeof refresh!=='boolean')throw Error('refresh 必须为布尔值');
+    const requested=guide.validate(args);
+    const entry=state(owner);
+    if(!entry)return guide.lookup(args);
+    const reused=requested.filter(k=>!refresh&&entry.seen.has(k));
+    const pending=requested.filter(k=>!reused.includes(k));
+    // Broad speculative reads should not preload the entire storyboard.
+    // A targeted query or explicit recovery always takes precedence.
+    const covered=requested.length>4&&entry.current.some(k=>requested.includes(k));
+    const selected=refresh?pending:covered?pending.filter(k=>entry.current.includes(k)):pending.slice(0,4);
+    const deferred=pending.filter(k=>!selected.includes(k));
+    const result=selected.length?guide.lookup({sections:selected}):{sections:{}};
+    for(const k of selected)entry.seen.add(k);
+    return {...result,...(reused.length?{alreadyProvided:reused}:{}),...(deferred.length?{deferred}:{}),
+      ...(!selected.length||deferred.length?{notice:'请先写当前阶段。后续字段随进度提供，缺项可指定模块查询，正文丢失时用 refresh=true。'}:{})};
+  }
+  return {begin,automatic,query,clear:()=>sessions.clear()};
 }

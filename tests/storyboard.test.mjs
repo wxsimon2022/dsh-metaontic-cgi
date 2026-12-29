@@ -183,6 +183,7 @@ test('正常对话默认省略完整执行提示词；主动查看不改变冻�
     async query(id){return {id,state:'succeeded',videoUrl:'https://cdn.example.test/clip.mp4'};}
   })}).map(tool=>[tool.name,tool]));
   const invoke=(name,input)=>tools.get(name).execute(input,exec);
+  assert.deepEqual(await invoke('cgi_video_projects',{action:'list'}),{projects:[]});
   const s=exampleStory(),preview=invoke('cgi_director_compile',s);
   const hidden=result=>{
     assert.ok(result.segments.every(segment=>!Object.hasOwn(segment,'prompt')));
@@ -196,6 +197,12 @@ test('正常对话默认省略完整执行提示词；主动查看不改变冻�
   const saved=await invoke('cgi_video_prepare',{...s,previewDigest:preview.previewDigest});
   hidden(saved);assert.equal(saved.digest,preview.previewDigest);
   const id=saved.projectId;
+  const list=await invoke('cgi_video_projects',{action:'list'});
+  assert.deepEqual(list.projects.map(p=>p.projectId),[id]);
+  const missing=await invoke('cgi_video_projects',{action:'read'});
+  assert.equal(missing.status,'project_id_required');
+  assert.deepEqual(missing.projects,list.projects);
+  assert.deepEqual(JSON.parse(JSON.stringify(list)),list);
   hidden(await invoke('cgi_video_projects',{action:'read',projectId:id}));
   const read=await invoke('cgi_video_projects',{action:'read',projectId:id,includePrompts:true});
   assert.equal(read.segments[0].prompt,explicit.segments[0].prompt);

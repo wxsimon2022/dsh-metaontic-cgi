@@ -127,7 +127,13 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
     tool('cgi_video_acceptance','针对已下载原成片，action=read 只读核对本地真实文件、技术规格、已验证视觉抽样及实际冻结台词；返回待听审时间段、原文/读音及可用的本地低电平提示或质量阻塞。仅在用户明确要求验收且已展示原片/台词后 action=review 通过真实宿主弹窗记录用户看完及听审结果；技术不匹配或视觉重大问题禁止通过，缺实物证据仍声明示意或身份未核实。不是自动语音识别/商品鉴定，不重拍不收费。',object({...idFields,action:{type:'string',enum:['read','review']}},['projectId','segmentId','action']),(a,e)=>acceptance(a,owner(e),e),300000),
     tool('cgi_video_compiler_variant','仅用户明确要求新旧编译器 A/B 对照时使用。对同一已冻结新版未绑定AI关键帧的单段方案 action=preview，展示当前与上一版编译的实际长度（字符数不等于质量）；用户确认后 action=prepare 传 previewDigest 创建独立免费草案。商品、素材、分镜、模型、时长、画幅及音频不变；两次真实生成均需独立审核和费用确认。不得自动调用。',object({projectId:str,action:{type:'string',enum:['preview','prepare']},previewDigest:str},['projectId','action']),(a,e)=>checked(a,e,()=>service.compilerVariant(a,owner(e),e))),
     tool('cgi_video_quality_compare','只读对照两个当前会话同原分镜、同渠道/规格、独立成功 CGI 项目的真实抽样报告（快速与母版方案、独立同方案重拍或仅改变编译器的严格 A/B）。必须先下载并完成有效真实视觉审查；只并列实际观察，不能保证完整运动、实物身份、画面胜率或声音。不自动生成、费用或选择胜者。',object({projectA:str,projectB:str},['projectA','projectB']),(a,e)=>visual.compare(a,owner(e),e)),
-    tool('cgi_video_projects','读取当前会话真实项目（list 或 read），默认返回紧凑项目内容；明确需要完整结构时 includeDetails=true，需要实际词时 includePrompts=true。仅查看，不调用供应商、不计费。',object({action:{type:'string',enum:['list','read']},projectId:str,includeDetails:bool},['action']),async(a,e)=>{if(a.action==='list')return service.list(owner(e));if(a.action!=='read')throw Error('不支持该动作');const result=await service.read(a.projectId,owner(e));return dependencies.productionTools===true&&a.includeDetails!==true?summarizeProduction(result):result;}),
+    tool('cgi_video_projects','读取当前会话真实项目。list 返回 projects 数组，read 必须传列表中的 projectId。默认紧凑，完整结构传 includeDetails=true，实际词传 includePrompts=true。仅查看，不调用供应商、不计费。',object({action:{type:'string',enum:['list','read']},projectId:str,includeDetails:bool},['action']),async(a,e)=>{
+      if(a.action==='list')return {projects:await service.list(owner(e))};
+      if(a.action!=='read')throw Error('不支持该动作');
+      if(!a.projectId)return {status:'project_id_required',projects:await service.list(owner(e)),notice:'请从当前会话的列表选择对应 projectId 后再 read，未自动选取项目。'};
+      const result=await service.read(a.projectId,owner(e));
+      return dependencies.productionTools===true&&a.includeDetails!==true?summarizeProduction(result):result;
+    }),
     tool('cgi_video_reconcile','仅为提交结果不明且无任务ID的生成段关联用户在渠道后台核实的原任务ID。先查询并真实确认，不重新提交。',object({...idFields,taskId:str},['projectId','segmentId','taskId']),(a,e)=>service.bindExisting(a.projectId,a.segmentId,a.taskId,owner(e),e),360000)
   ];
 }

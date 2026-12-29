@@ -80,17 +80,23 @@ export function assessCreativeSelection(story,brief,add){
   if(new Set(s.candidates.map(c=>c.route)).size!==3||new Set(s.candidates.map(c=>compact(c.concept))).size!==3||new Set(s.candidates.map(c=>c.technique)).size<2)
     add('CREATIVE_CANDIDATES_DUPLICATE','error','三个候选不是不同的商业创意，或都套用同一种主效果。','用同一真实商品的特征构思三条不同路线，至少两种主效果，不以更换色名冒充创意差异。');
   for(const [index,c] of s.candidates.entries()){
-    if(!isKnown(subject,c.feature))add('CREATIVE_CANDIDATE_UNGROUNDED','error','候选「'+CGI_ROUTES[c.route].label+'」引用了当前商品未确认的特征。','逐一引用本商品 knowledge.facts 的原文，或已授权 illustrative 外观；不能借用别的商品事实。');
+    if(!isKnown(subject,c.feature))add('CREATIVE_CANDIDATE_UNGROUNDED','error','候选「'+CGI_ROUTES[c.route].label+'」引用了当前商品未确认的特征。','修改 creativeSelection.candidates.'+index+'.feature，原样复制同一条 knowledge.facts 的 aspect 和 statement，或使用已声明示意的 appearance 原文。');
     if(!CGI_ROUTES[c.route].techniques.includes(c.technique)||!concrete(c.concept))
       add('CREATIVE_CANDIDATE_GENERIC','error','候选「'+CGI_ROUTES[c.route].label+'」缺少可画出的创意，或主效果与路线不匹配。','在 visualDesign 修改 creativeSelection.candidates.'+index+(!CGI_ROUTES[c.route].techniques.includes(c.technique)?'.technique，当前 '+c.technique+' 与路线不匹配，可选 '+CGI_ROUTES[c.route].techniques.join('、'):'.concept，写清商品特征如何变成具体可见事件，至少六个有效字符。'));
     if(c.route==='origin_metaphor'&&!brief.request.origin)add('CREATIVE_ORIGIN_UNKNOWN','error','产地意象缺少用户已明确的产地。','先取得真实来源；否则采用不声称产地的几何或微观创意。');
     if(c.technique==='controlled_disassembly'&&!(c.feature.basis==='known_feature'&&['interior','usage'].includes(c.feature.aspect)))
       add('CREATIVE_CANDIDATE_STRUCTURE_UNKNOWN','error','候选主效果拆解商品，却没有相应已知内部或使用依据。','保留完整商品，以真实外观、表面或尺度变化替代未知结构拆解。');
     if(c.technique==='fluid'&&!(c.feature.basis==='known_feature'&&['interior','material'].includes(c.feature.aspect))&&!/外部|外置|虚拟|创意介质|external/iu.test(c.concept))
-      add('CREATIVE_CANDIDATE_FLUID_UNKNOWN','error','候选液体效果没有已知内容物/材料，也未明确为外部创意介质。','未知果汁、内部液体或功效不可展示；只允许有真实依据或明确为商品外部的原创介质。');
+      add('CREATIVE_CANDIDATE_FLUID_UNKNOWN','error','候选液体效果没有已知内容物/材料，也未明确为外部创意介质。','核对 creativeSelection.candidates.'+index+'.concept。仅实际使用外部创意介质时明确写出外部来源，否则改用有依据的效果。');
   }
-  if(!selected||!sameFeature(selected.feature,idea.feature)||climax?.technique!==selected.technique||story.campaign&&selected.concept!==story.campaign.concept)
-    add('CREATIVE_SELECTED_NOT_EXECUTED','error','选中创意没有落实到同一真实商品特征和实际高潮效果。','selectedRoute 对应唯一候选；其 feature 与 productIdea.feature 完全一致，technique 与高潮镜头 effects 一致；存在 campaign 时 concept 与 campaign.concept 一致。',[d.climaxShotId]);
+  const mismatches=[];
+  if(!selected)mismatches.push('selectedRoute 必须匹配候选路线');
+  else{
+    if(!sameFeature(selected.feature,idea.feature))mismatches.push('productIdea.feature 须与选中 feature 完全一致');
+    if(climax?.technique!==selected.technique)mismatches.push('高潮镜头 '+d.climaxShotId+' 的 effect.technique 须与选中 technique 一致');
+    if(story.campaign&&selected.concept!==story.campaign.concept)mismatches.push('campaign.concept 须与选中 concept 逐字一致');
+  }
+  if(mismatches.length)add('CREATIVE_SELECTED_NOT_EXECUTED','error','选中创意没有完整落实。',mismatches.join('；'),[d.climaxShotId]);
   if(!concrete(s.selectionReason)||!Object.values(s.artLock).every(concrete))
     add('CREATIVE_ART_LOCK_GENERIC','error','路线选择或全片美术规范仍为空泛形容。','说明为什么该路线更服务真实特征及片长；具体固定色彩、商品轮廓母题、主补轮廓光、空间深度和材质反差。');
   // A real state/interaction should drive the change. These are explicit

@@ -24,10 +24,20 @@ import {askVideoSpecs} from './brief-question.js';
 import {createBriefSelection} from './brief-selection.js';
 import {presentPlan,splitPromptVisibility,promptVisibilitySchema,summarizeProduction} from './plan-presentation.js';
 import {createDirectorDrafts,draftGuide,DraftFieldError,directorDraftSchema,draftCompileSchema,directorDraftOpenSchema,directorDraftPatchSchema,directorDraftBatchSchema} from './director-drafts.js';
+import {createGuideDelivery,featureSources} from './draft-guide.js';
 import {createPerformanceTracker} from './performance.js';
 import {createDirectorIntent,currentTurn} from './director-intent.js';
 import {createCreationCheckpoints} from './creation-checkpoints.js';
 import {createCompilerCache} from './compiler-cache.js';
+
+// Keep all route IDs and technique choices. Only expand the three recommended
+// routes in the production conversation; the compiler still uses the full brief.
+function compactBrief(brief){
+  const routes=brief.cgiCreativeRoutes;
+  if(!routes)return brief;
+  return {...brief,cgiCreativeRoutes:{...routes,routes:routes.routes.map(route=>
+    routes.shortlist.includes(route.id)?route:{id:route.id,techniques:route.techniques})}};
+}
 
 export function selectedPreset(context,ctx) {
   const agent=context?.agent, session=agent?.session;
@@ -53,11 +63,16 @@ export function makeTools(ctx,config={},dependencies={}) {
   const referenceAnalysis=dependencies.referenceAnalysis??createReferenceVideoAnalysis({getAttachments:exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),host:visualHost});
   const drafts=dependencies.drafts??createDirectorDrafts();
   const intent=dependencies.intent??createDirectorIntent();
+  const guides=createGuideDelivery(draftGuide);
+  dependencies.addCleanup?.(()=>guides.clear());
+  function guideResult(owner,result){
+    return dependencies.productionTools?guides.automatic(owner,result):result;
+  }
   function writeDraft(method,args,exec){
     guard(exec,ctx);
     const owner=sessionOwner(exec);
     drafts.assertCreation?.(args.draftId,owner,intent.creationId?.(exec));
-    try{return drafts[method](args,owner);}
+    try{return guideResult(owner,drafts[method](args,owner));}
     catch(error){
       if(error instanceof DraftFieldError)return error.result;
       throw error;
@@ -81,6 +96,7 @@ export function makeTools(ctx,config={},dependencies={}) {
         if(draft&&!includePrompts&&!preview.quality.readyForReview){
           return {status:'needs_revision',configured:resolved.configured===true,canPrepare:false,
             quality:{readyForReview:false,issues:preview.quality.issues},
+            ...(preview.quality.issues.some(i=>['CGI_IDEA_UNGROUNDED','CREATIVE_CANDIDATE_UNGROUNDED'].includes(i.code))?featureSources(source.storyboard):{}),
             notice:'未保存。按错误建议用 cgi_director_draft_patch 局部修复同一草稿再编译，无需查文件。'};
         }
         const result=presentPlan({...preview,
@@ -140,30 +156,37 @@ export function makeTools(ctx,config={},dependencies={}) {
         let creationId=null;
         if(![ratioSelection,durationSelection].some(s=>s.status==='superseded')&&!exec.signal?.aborted){creationId=intent.capture(exec,brief,turn,briefMode);rules.brief(exec,turn,brief.request,brief);}
         const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,inlineImages:route.inlineImages===true,allowAudio:route.allowAudio}:null;
-        return {...brief,creationId,...(creationId&&briefMode!=='new'&&intent.activeProject?.(exec)?{resumableProject:intent.activeProject(exec)}:{}),...(creationId&&briefMode!=='new'&&intent.activeDraft?.(exec)?{resumableDraft:intent.activeDraft(exec)}:{}),...(referenceStyleProfile?{referenceStyleProfile}:{}),ratioSelection,durationSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
+        if(creationId&&dependencies.productionTools)guides.begin(sessionOwner(exec));
+        const summary=dependencies.productionTools?compactBrief(brief):brief;
+        return {...summary,creationId,...(creationId&&briefMode!=='new'&&intent.activeProject?.(exec)?{resumableProject:intent.activeProject(exec)}:{}),...(creationId&&briefMode!=='new'&&intent.activeDraft?.(exec)?{resumableDraft:intent.activeDraft(exec)}:{}),...(referenceStyleProfile?{referenceStyleProfile}:{}),ratioSelection,durationSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
       },
     },
     {
       name:'cgi_director_draft_fields',
-      description:'只读查询草稿字段。传 sections 数组一次获取多个模块全部嵌套路径、必填项、类型、枚举和示例。无需 draftId，不写草稿。不确定时先查，禁止用虚假字段试写。',
-      parameters:draftGuide.parameters,
-      execute(args,exec){guard(exec,ctx);return draftGuide.lookup(args);},
+      description:'只查当前缺少的1–4个模块，已返回字段不重复。后续阶段自动提供。上下文丢失可 refresh=true 重取。禁止试写探测。',
+      parameters:object({...draftGuide.parameters.properties,refresh:{type:'boolean'}},['sections']),
+      execute(args,exec){
+        guard(exec,ctx);
+        let owner;
+        try{owner=sessionOwner(exec);}catch{/* No identity: never share cached fields. */}
+        return guides.query(owner,args);
+      },
     },
     {
       name:'cgi_director_draft_open',
       description:'新版正式制作入口：先完成 cgi_director_brief、选择比例与时长并解决阻塞，再仅传短标题 title（不重传 creative 或 request）。自动复用当前会话简报原文和规格，返回 draftId、fieldGuide、fieldHints 和紧凑草稿的 preflight 缺项，无需立即查 status。新流程 compact=true，然后优先短字段批量写入。无生成、无计费。',
       parameters:directorDraftOpenSchema,
-      execute(args,exec){guard(exec,ctx);return drafts.open(dependencies.productionTools?{...args,compact:true}:args,intent.draftRequest(exec),sessionOwner(exec),intent.creationId?.(exec));},
+      execute(args,exec){guard(exec,ctx);const owner=sessionOwner(exec);return guideResult(owner,drafts.open(dependencies.productionTools?{...args,compact:true}:args,intent.draftRequest(exec),owner,intent.creationId?.(exec)));},
     },
     {
       name:'cgi_director_draft_patch',
-      description:'字段不明先查 cgi_director_draft_fields。微包回退与定点修复方式，必须使用真实 draftId。section 选模块，subject/location/shot/reference/group/effect/motionEvent 必须给 entryId（effect/motionEvent 为对应 shotId，其他为条目 id）。fields 每次最多12个短字段，单次 JSON 不超过900字符/1800 UTF-8字节；在限额内合并同一条目的短字段，优先一次写完，每次 text 最多240字符，长段独立发。path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。失败先 status 核对 unfinished/nextChunk，仅重试失败字段。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
+      description:'字段不明先查 cgi_director_draft_fields。微包回退与定点修复方式，必须使用真实 draftId。section 选模块，subject/location/shot/reference/group/effect/motionEvent 必须给 entryId（effect/motionEvent 为对应 shotId，其他为条目 id）。fields 每次最多12个短字段，单次 JSON 不超过4800 UTF-8字节，内部自动拆包；在限额内合并同一条目的短字段，优先一次写完，每次 text 最多240字符，长段独立发。path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。失败先 status 核对 unfinished/nextChunk，仅重试失败字段。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
       parameters:directorDraftPatchSchema,
       execute(args,exec){return writeDraft('patch',args,exec);},
     },
     {
       name:'cgi_director_draft_batch',
-      description:'未知路径或枚举先查 cgi_director_draft_fields。批量短字段草稿：同一 draftId 的1–4个 packets，优先1400字符内，合计硬上限2400字符/4800 UTF-8字节。每 packet 最多12字段，内部按字段自动拆包，单项 text 最长240字符，长文按 patch 分段，不重复 draftId。原子写入，任一字段错误全部不写；JSON传输失败查 status 再用微包。无生成或计费。',
+      description:'未知路径或枚举先查 cgi_director_draft_fields。批量短字段草稿：同一 draftId 的1–4个 packets，优先1400字符内，合计硬上限4800 UTF-8字节。每 packet 最多12字段，内部按字段自动拆包，单项 text 最长240字符，长文按 patch 分段，不重复 draftId。原子写入，任一字段错误全部不写；JSON传输失败查 status 再用微包。无生成或计费。',
       parameters:directorDraftBatchSchema,
       execute(args,exec){return writeDraft('batch',args,exec);},
     },
@@ -171,7 +194,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       name:'cgi_director_draft',
       description:'旧版兼容入口。新创作禁止 action=start/write 传整镜或整模块；用 cgi_director_draft_open / cgi_director_draft_patch。action=status 只传 draftId，核对已经建立的条目和未完成的文本片段（unfinished、nextChunk）。不返回长草稿原文，不生成、不计费。',
       parameters:directorDraftSchema,
-      execute(args,exec){guard(exec,ctx);if(args?.action==='start'){let route;try{route=(dependencies.configSource??(()=>resolveConfig(config)))().route;}catch{} intent.assertSource(exec,args,route);}return drafts.execute(args,sessionOwner(exec));},
+      execute(args,exec){guard(exec,ctx);if(args?.action==='start'){let route;try{route=(dependencies.configSource??(()=>resolveConfig(config)))().route;}catch{} intent.assertSource(exec,args,route);}const owner=sessionOwner(exec);return guideResult(owner,drafts.execute(args,owner));},
     },
     {
       name:'cgi_director_compile_draft',
