@@ -23,7 +23,7 @@ function metadata(ref){
 function packMetadata(ref,key,index,pack,img){
   return {attachmentId:`cgi-pack:${key}:${index}`,mediaType:img.type,bytes:img.bytes,width:img.width,height:img.height,name:img.name,
     materialSource:'product_asset_pack',packName:ref.name,productName:pack.product.name,productOrigin:pack.product.origin,
-    scope:img.scope,referenceScope:img.referenceScope,main:pack.product.mainImageId===img.id,visualAnalysis:false};
+    scope:img.scope,referenceScope:img.referenceScope,contentSha256:img.sha256,main:pack.product.mainImageId===img.id,visualAnalysis:false};
 }
 export function createMaterials(getService){
   async function catalog(exec){
@@ -114,9 +114,16 @@ export function createMaterials(getService){
         ref.mediaType==='image/jpeg'?data[0]===255&&data[1]===216&&data[2]===255:
         data.toString('ascii',0,4)==='RIFF'&&data.toString('ascii',8,12)==='WEBP';
       if(!signature)throw Error('附件实际图片格式不匹配');
-      result.set(id,{...metadata(ref),data});
+      result.set(id,{...metadata(ref),contentSha256:createHash('sha256').update(data).digest('hex'),data});
     }
     return result;
   }
-  return {list,lookup,resolve};
+  // Bind real bytes, not just mutable locators or model-written hashes.
+  // Drop the data immediately after hashing; prepare and submit re-read bytes.
+  async function freeze(exec,ids){
+    const images=await resolve(ids,exec),frozen=new Map();
+    for(const [id,{data,...meta}] of images)frozen.set(id,{...meta,contentSha256:createHash('sha256').update(data).digest('hex')});
+    return id=>frozen.get(id)??null;
+  }
+  return {list,lookup,resolve,freeze};
 }
