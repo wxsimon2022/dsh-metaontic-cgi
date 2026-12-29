@@ -201,7 +201,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     ...createVideoTools(ctx,config,guard,{...dependencies,compiler,drafts,intent,materials,visualHost,referenceLookup:(owner,id)=>referenceAnalysis.lookup(owner,id),researchLookup:(owner,id,subject)=>research.lookup(owner,id,subject)}),
   ];
   const exposed=dependencies.productionTools?toolList.filter(t=>!['cgi_director_compile','cgi_video_prepare'].includes(t.name)).map(t=>t.name==='cgi_director_draft'?{
-    ...t,description:'仅查询当前草稿的条目与未完成文本片段；传 action=status 和 draftId。旧整镜写入入口不开放。',
+    ...t,description:'仅查询当前草稿的条目、必填字段预检及未完成文本片段；传 action=status 和 draftId。旧整镜写入入口不开放。',
     parameters:object({action:{type:'string',enum:['status']},draftId:str},['action','draftId']),
     execute(a,e){if(a?.action!=='status')throw Error('请使用新版短字段草稿入口');return t.execute(a,e);}
   }:t):toolList;
