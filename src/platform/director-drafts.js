@@ -173,12 +173,18 @@ function unfinished(fragments){
     const [section,entryId,path]=JSON.parse(k);return {section,...(entryId?{entryId}:{}),path,nextChunk:state.chunks.length};
   });
 }
-export function createDirectorDrafts({now=Date.now}={}){
+export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
   const drafts=new Map();
   const prune=()=>{for(const [id,d] of drafts)if(now()-d.touched>=ttl)drafts.delete(id);};
   function get(id,owner){
     prune();
-    const d=drafts.get(id);
+    let d=drafts.get(id);
+    if(!d&&checkpoints){
+      const saved=checkpoints.load('draft',owner);
+      if(saved?.id===id&&saved.source&&Array.isArray(saved.fragments)&&saved.modern){
+        d={...saved,owner,fragments:new Map(saved.fragments),touched:now()};drafts.set(id,d);
+      }
+    }
     if(!d||d.owner!==owner)throw Error('当前会话找不到导演草稿或草稿已过期；请重新建立草稿');
     d.touched=now();return d;
   }
@@ -236,7 +242,10 @@ export function createDirectorDrafts({now=Date.now}={}){
       default:throw Error('导演草稿动作无效');
     }
   }
-  function open(input,request,owner){
+  function persist(d,id=d.id){
+    if(d.modern&&checkpoints){const {source,fragments,creationId,compact}=d;checkpoints.save('draft',d.owner,{id,source,fragments:[...fragments],creationId,compact,modern:true});}
+  }
+  function open(input,request,owner,creationId){
     checkKeys(input,['title','compact']);
     if(input.compact!==undefined&&typeof input.compact!=='boolean')throw Error('compact 必须为布尔值');
     if(typeof input.title!=='string'||!input.title.trim()||input.title.length>80||!isObject(request))throw Error('请先完成导演简报，再用短标题建立草稿');
@@ -244,7 +253,7 @@ export function createDirectorDrafts({now=Date.now}={}){
     const source=structuredClone({title:input.title,creative:{request,treatment:{}},storyboard:{visualBible:{subjects:[],locations:[]},shots:[]}});
     if(JSON.stringify(source).length>maxDraft)throw Error('导演草稿容量超限');
     prune();if(drafts.size>=maxDrafts)throw Error('临时导演草稿容量已满，请稍后重试');
-    const id=randomUUID();drafts.set(id,{owner,source,fragments:new Map(),modern:true,compact:input.compact===true,touched:now()});
+    const id=randomUUID(),d={id,owner,source,fragments:new Map(),modern:true,compact:input.compact===true,creationId,touched:now()};persist(d);drafts.set(id,d);
     return summarize(id,source);
   }
   function patch(input,owner){
@@ -296,7 +305,7 @@ export function createDirectorDrafts({now=Date.now}={}){
   }
   function commit(d,source,fragments){
     if(JSON.stringify(source).length>maxDraft||JSON.stringify([...fragments]).length>maxDraft*2)throw Error('导演草稿容量超限，请精简冗余文字但保留创意及约束');
-    d.source=source;d.fragments=fragments;
+    persist({...d,source,fragments});d.source=source;d.fragments=fragments;
   }
   function compactMode(id,owner){return get(id,owner).compact===true;}
   function read(id,owner,{production=false}={}){
@@ -320,7 +329,7 @@ export function createDirectorDrafts({now=Date.now}={}){
     if(m)m.events.sort((a,b)=>s.shots.findIndex(x=>x.id===a.shotId)-s.shots.findIndex(x=>x.id===b.shotId));
     return source;
   }
-  return {execute,open,patch,batch,read,compactMode,clear:()=>drafts.clear()};
+  return {execute,open,patch,batch,read,compactMode,assertCreation(id,owner,creationId){const d=get(id,owner);if(d.creationId&&d.creationId!==creationId)throw Error('草稿属于其他创作，请使用当前创作的草稿ID');},clear:()=>drafts.clear()};
 }
 
 // Only exact duplicate contract fields. No guessed facts, timing, action,
