@@ -39,7 +39,7 @@ export const directorDraftPatchSchema=object({
 },['draftId','section','fields']);
 const batchPacketSchema=object({section:directorDraftPatchSchema.properties.section,entryId:directorDraftPatchSchema.properties.entryId,fields:directorDraftPatchSchema.properties.fields},['section','fields']);
 export const directorDraftBatchSchema=object({draftId:str,packets:{type:'array',minItems:1,maxItems:4,items:batchPacketSchema}},['draftId','packets']);
-export const draftBatchLimits=Object.freeze({packets:4,fields:24,characters:2400,bytes:4800});
+export const draftBatchLimits=Object.freeze({packets:4,characters:2400,bytes:4800});
 export const draftPacketLimits=Object.freeze({characters:900,bytes:1800,text:240,fields:12});
 export const draftCompileSchema=object({draftId:str},['draftId']);
 export const draftPrepareSchema=object({draftId:str,previewDigest:str},['draftId','previewDigest']);
@@ -71,10 +71,29 @@ function summarize(id,source){
     notice:'仅暂存导演源字段，不是已编译方案或制作授权。全部短字段及模块写完后用 cgi_director_compile_draft；新版 patch 按路径局部更新，旧版 write 按 ID 完整替换。'};
 }
 const listSections={subject:['id',12],location:['id',12],shot:['id',120],reference:['id',9],group:['id',75],effect:['shotId',120],motionEvent:['shotId',120]};
-function validatePacket(input){
+function fitsPacket(input){
+  const serialized=JSON.stringify(input);
+  return serialized.length<=draftPacketLimits.characters&&Buffer.byteLength(serialized)<=draftPacketLimits.bytes;
+}
+// Split only at field boundaries. A fragment, array or enum is indivisible.
+function splitPacket(input){
+  if(fitsPacket(input))return [input];
+  const parts=[];
+  let current={...input,fields:[]};
+  for(const field of input.fields){
+    const next={...current,fields:[...current.fields,field]};
+    if(fitsPacket(next)){current=next;continue;}
+    if(current.fields.length)parts.push(current);
+    current={...input,fields:[field]};
+    if(!fitsPacket(current))throw Error('单个字段超过微包容量，请按 chunk 分段文本或按索引写数组');
+  }
+  parts.push(current);
+  return parts;
+}
+function validatePacket(input,batch=false){
   checkKeys(input,['draftId','section','entryId','fields']);
-  const serialized=JSON.stringify(input),l=draftPacketLimits;
-  if(serialized.length>l.characters||Buffer.byteLength(serialized,'utf8')>l.bytes)
+  const l=draftPacketLimits;
+  if(!batch&&!fitsPacket(input))
     throw Error('短字段草稿单次参数超限；减少字段数或拆分长文本，不删减内容');
   if(!own(patchSections,input.section)||!Array.isArray(input.fields)||!input.fields.length||input.fields.length>l.fields)throw Error('短字段草稿模块或字段数无效');
   if(own(listSections,input.section)){
@@ -222,7 +241,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
       }
       case 'status':{
         checkKeys(input,['action','draftId']);
-        const d=get(input.draftId,owner);const source=structuredClone(d.source);if(d.compact)deriveExactFields(source);return {...summarize(input.draftId,d.source),...(d.compact?{preflight:preflight(source)}:{}),unfinished:unfinished(d.fragments).slice(0,20),unfinishedCount:unfinished(d.fragments).length};
+        const d=get(input.draftId,owner);return {...openSummary(d),unfinished:unfinished(d.fragments).slice(0,20),unfinishedCount:unfinished(d.fragments).length};
       }
       case 'write':{
         checkKeys(input,['action','draftId','part']);
@@ -266,6 +285,13 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
   function persist(d,id=d.id){
     if(d.modern&&checkpoints){const {source,fragments,creationId,compact}=d;checkpoints.save('draft',d.owner,{id,source,fragments:[...fragments],creationId,compact,modern:true});}
   }
+  function openSummary(d){
+    const summary=summarize(d.id,d.source);
+    if(!d.compact)return summary;
+    const source=structuredClone(d.source);
+    deriveExactFields(source);
+    return {...summary,preflight:preflight(source)};
+  }
   function open(input,request,owner,creationId){
     checkKeys(input,['title','compact']);
     if(input.compact!==undefined&&typeof input.compact!=='boolean')throw Error('compact 必须为布尔值');
@@ -279,13 +305,13 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
       const saved=checkpoints?.load('draft',owner);
       if(saved?.id&&!candidates.some(d=>d.id===saved.id))candidates.push({...saved,owner});
       const prior=candidates.find(d=>d.creationId===creationId&&d.source?.title===input.title&&digest(d.source?.creative?.request)===digest(request));
-      if(prior){const d=get(prior.id,owner);return {...summarize(prior.id,d.source),resumed:true,unfinishedCount:unfinished(d.fragments).length};}
+      if(prior){const d=get(prior.id,owner);return {...openSummary(d),resumed:true,unfinishedCount:unfinished(d.fragments).length};}
     }
     const source=structuredClone({title:input.title,creative:{request,treatment:{}},storyboard:{visualBible:{subjects:[],locations:[]},shots:[]}});
     if(JSON.stringify(source).length>maxDraft)throw Error('导演草稿容量超限');
     prune();if(drafts.size>=maxDrafts)throw Error('临时导演草稿容量已满，请稍后重试');
     const id=randomUUID(),d={id,owner,source,fragments:new Map(),modern:true,compact:input.compact===true,creationId,touched:now()};persist(d);drafts.set(id,d);
-    return summarize(id,source);
+    return openSummary(d);
   }
   function patch(input,owner){
     validatePacket(input);
@@ -299,11 +325,15 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     checkKeys(input,['draftId','packets']);
     const l=draftBatchLimits,serialized=JSON.stringify(input);
     if(!Array.isArray(input.packets)||!input.packets.length||input.packets.length>l.packets||serialized.length>l.characters||Buffer.byteLength(serialized)>l.bytes)throw Error('批量草稿参数超限；改用较少 packets 或微包');
-    const packets=input.packets.map(p=>{checkKeys(p,['section','entryId','fields']);const packet={...p,draftId:input.draftId};validatePacket(packet);return packet;});
-    if(packets.reduce((n,p)=>n+p.fields.length,0)>l.fields)throw Error('批量字段数量超限');
     const d=get(input.draftId,owner),source=structuredClone(d.source),fragments=structuredClone(d.fragments);
-    const written=packets.map((p,i)=>{
-      try{return {section:p.section,...(p.entryId?{entryId:p.entryId}:{}),written:applyPacket(source,fragments,p).map(f=>f.path)};}
+    const written=input.packets.map((p,i)=>{
+      try{
+        checkKeys(p,['section','entryId','fields']);
+        const packet={...p,draftId:input.draftId};
+        validatePacket(packet,true);
+        const fields=applyPacket(source,fragments,packet);
+        return {section:p.section,...(p.entryId?{entryId:p.entryId}:{}),written:fields.map(f=>f.path)};
+      }
       catch(error){throw Error('packets['+i+'] '+error.message+'。整批未写入，修正后重发整批');}
     });
     commit(d,source,fragments);
@@ -311,6 +341,15 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     return {draftId:input.draftId,status:'written',written,unfinished:pending.slice(0,10),unfinishedCount:pending.length};
   }
   function applyPacket(source,fragments,input){
+    const fields=splitPacket(input).flatMap(part=>applyFields(source,fragments,part));
+    // A hold clears old timing once per original packet, not per split.
+    if(input.section==='motionEvent'&&fields.some(f=>f.path==='kind')&&!fields.some(f=>f.path==='turnMs'&&own(f,'number'))){
+      const [root,key]=sectionTarget(source,input.section,input.entryId);
+      if(root[key].kind==='hold')delete root[key].turnMs;
+    }
+    return fields;
+  }
+  function applyFields(source,fragments,input){
     const [root,key]=sectionTarget(source,input.section,input.entryId);
     const identity=listSections[input.section]?.[0];
     const fields=input.fields.map(op=>{
@@ -340,9 +379,6 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
         throw Error(label+' '+error.message+hint);
       }
     }
-    // Switching to a hold invalidates the previous event's timing.
-    if(input.section==='motionEvent'&&root[key].kind==='hold'&&fields.some(f=>f.path==='kind')&&!fields.some(f=>f.path==='turnMs'&&own(f,'number')))
-      delete root[key].turnMs;
     return fields;
   }
   function commit(d,source,fragments){

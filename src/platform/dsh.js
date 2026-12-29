@@ -128,14 +128,14 @@ export function makeTools(ctx,config={},dependencies={}) {
         if(['superseded','cancelled'].includes(durationSelection.status)&&!brief.blockers.some(b=>b.code==='DURATION_CHOICE_REQUIRED'))
           brief.blockers.push({code:'DURATION_SELECTION_INTERRUPTED',message:'时长确认已取消或当前简报已变化；请继续最新有效简报。'});
         let creationId=null;
-        if(![ratioSelection,durationSelection].some(s=>s.status==='superseded')&&!exec.signal?.aborted){creationId=intent.capture(exec,brief,turn,briefMode);rules.brief(exec,turn,brief.request);}
+        if(![ratioSelection,durationSelection].some(s=>s.status==='superseded')&&!exec.signal?.aborted){creationId=intent.capture(exec,brief,turn,briefMode);rules.brief(exec,turn,brief.request,brief);}
         const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,inlineImages:route.inlineImages===true,allowAudio:route.allowAudio}:null;
         return {...brief,creationId,...(creationId&&briefMode!=='new'&&intent.activeProject?.(exec)?{resumableProject:intent.activeProject(exec)}:{}),...(creationId&&briefMode!=='new'&&intent.activeDraft?.(exec)?{resumableDraft:intent.activeDraft(exec)}:{}),...(referenceStyleProfile?{referenceStyleProfile}:{}),ratioSelection,durationSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
       },
     },
     {
       name:'cgi_director_draft_open',
-      description:'新版正式制作入口：先完成 cgi_director_brief、选择比例与时长并解决阻塞，再仅传短标题 title（不重传 creative 或 request）。自动复用当前会话简报原文和规格，返回 draftId。新流程 compact=true，然后优先短字段批量写入。无生成、无计费。',
+      description:'新版正式制作入口：先完成 cgi_director_brief、选择比例与时长并解决阻塞，再仅传短标题 title（不重传 creative 或 request）。自动复用当前会话简报原文和规格，返回 draftId、fieldHints 和紧凑草稿的 preflight 缺项，无需立即查 status。新流程 compact=true，然后优先短字段批量写入。无生成、无计费。',
       parameters:directorDraftOpenSchema,
       execute(args,exec){guard(exec,ctx);return drafts.open(dependencies.productionTools?{...args,compact:true}:args,intent.draftRequest(exec),sessionOwner(exec),intent.creationId?.(exec));},
     },
@@ -147,7 +147,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_draft_batch',
-      description:'批量短字段草稿：同一 draftId 的1–4个 packets，优先1400字符内，合计硬上限24字段/2400字符/4800 UTF-8字节。每 packet 遵循 cgi_director_draft_patch 的字段、大小、分段约束，不重复 draftId。原子写入，任一字段错误全部不写；JSON传输失败查 status 再用微包。无生成或计费。',
+      description:'批量短字段草稿：同一 draftId 的1–4个 packets，优先1400字符内，合计硬上限2400字符/4800 UTF-8字节。每 packet 最多12字段，内部按字段自动拆包，单项 text 最长240字符，长文按 patch 分段，不重复 draftId。原子写入，任一字段错误全部不写；JSON传输失败查 status 再用微包。无生成或计费。',
       parameters:directorDraftBatchSchema,
       execute(args,exec){guard(exec,ctx);drafts.assertCreation?.(args.draftId,sessionOwner(exec),intent.creationId?.(exec));return drafts.batch(args,sessionOwner(exec));},
     },
@@ -174,7 +174,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       },
     },
     {
-      name:'cgi_director_rules', description:'按本轮需要一次加载 focused 专业规则。重复调用只返回 already_loaded（空正文），变化时仅返回新增模块 delta；两者均直接继续创作，不再调用。确需详细专项传 extras；真实结果缺失或上下文压缩时才按原模块路径定点恢复，最多2个、每模块每轮仅一次。无网络、生成、计费。',
+      name:'cgi_director_rules', description:'同轮同场景继承简报的模型系列、传播目的与视觉方向，一次加载 focused 专业规则。重复调用只返回 already_loaded（空正文），变化时仅返回新增模块 delta；两者均直接继续创作，不再调用。确需详细专项传 extras；真实结果缺失或上下文压缩时才按原模块路径定点恢复，最多2个、每模块每轮仅一次。无网络、生成、计费。',
       parameters:object({
         scene:{type:'string',enum:SCENES},task:{type:'string',enum:TASKS},modelFamily:{type:'string',enum:MODELS},
         visualApproach:{type:'string',enum:VISUAL_APPROACHES,description:'传简报 visualDirection.approach，按实际视觉方式加载商业美术与CGI动效模块。'},
@@ -184,7 +184,7 @@ export function makeTools(ctx,config={},dependencies={}) {
         extras:{type:'array',maxItems:3,items:{type:'string',enum:KNOWLEDGE}},
         recoveryModules:{type:'array',minItems:1,maxItems:2,items:str,description:'真实规则结果丢失或上下文压缩时，指定先前返回且仍属于当前范围的模块路径，如 knowledge/compact-cgi.md；正常省略。'},
         recoveryReason:{type:'string',enum:['result_missing','context_compacted']}
-      },['scene','task','modelFamily']),
+      },['scene','task']),
       execute(args,exec){guard(exec,ctx);return rules.deliver(args,exec);},
     },
     {

@@ -81,3 +81,22 @@ test('定点恢复限次、不支持任意路径；取消或失败不标记已�
  assert.throws(()=>service.deliver({...args,recoveryModules:[modulePath]},ctx),/真实原因/);
  assert.equal((await service.deliver(args,ctx)).status,'already_loaded');
 });
+
+test('简报后首次规则读取继承同轮同场景路由，不先加载 unknown，也不污染其他会话或轮次',async()=>{
+ let turn=8;
+ const service=createRuleDelivery(),ctx=exec('cherry',()=>turn);
+ const request={scene:'food',task:'creative'};
+ const brief={modelFamily:'seedance-2.0',creativeDirection:{type:'product_ad'},visualDirection:{approach:'cgi_tvc'}};
+ service.brief(ctx,turn,{scene:'food',subject:'樱桃'},brief);
+ const first=await service.deliver({...request,modelFamily:'unknown'},ctx);
+ assert.ok(first.modules.includes(modulePath));
+ assert.ok(first.modules.includes('adapters/seedance-2.0.md'));
+ assert.ok(!first.modules.includes('adapters/unknown.md'));
+ assert.equal(first.campaignType,'product_ad');
+ assert.equal((await service.deliver(request,ctx)).status,'already_loaded');
+ assert.equal((await service.deliver({...request,modelFamily:'seedance-2.5'},ctx)).modelFamily,'seedance-2.5');
+ assert.equal((await service.deliver(request,exec('another',()=>turn))).modelFamily,'unknown');
+ assert.equal((await service.deliver({...request,scene:'general'},ctx)).modelFamily,'unknown');
+ turn++;
+ assert.equal((await service.deliver(request,ctx)).modelFamily,'unknown');
+});

@@ -296,7 +296,7 @@ test('性能批量草稿：缩减调用次数、无损重复字段派生、摘�
  const single=microStage(()=>{},draftId,source).length;
  const packets=microStage(()=>{},draftId,reduced).map(x=>{const {draftId,...p}=JSON.parse(x);return p;});
  let batch=[],batches=0;
- const fits=items=>items.length<=4&&items.reduce((n,p)=>n+p.fields.length,0)<=24&&JSON.stringify({draftId,packets:items}).length<=2400&&Buffer.byteLength(JSON.stringify({draftId,packets:items}))<=4800;
+ const fits=items=>items.length<=4&&JSON.stringify({draftId,packets:items}).length<=2400&&Buffer.byteLength(JSON.stringify({draftId,packets:items}))<=4800;
  const flush=()=>{if(batch.length){use('cgi_director_draft_batch',{draftId,packets:batch});batches++;batch=[];}};
  for(const p of packets){if(!fits([...batch,p]))flush();batch.push(p);}flush();
  assert.ok(batches<single*.65,JSON.stringify({single,batches}));
@@ -356,4 +356,37 @@ test('创意依据写错时给出规范路径、枚举和批次位置，修正�
  packets[1].fields[0].text='illustrative';
  assert.equal(batch().status,'written');
  assert.equal(status().sections.style,true);
+});
+
+test('紧凑草稿打开即含缺项，26 字段可一批写入，重开返回最新进度',()=>{
+ const d=createDirectorDrafts(),owner='a';
+ const open=()=>d.open({title:'樱桃',compact:true},{subject:'樱桃'},owner,'creation');
+ const {draftId,preflight}=open();
+ assert.ok(preflight.missing.includes('treatment.hook'));
+ const packets=[12,6,3,5].map((count,i)=>({section:'treatment',fields:Array.from({length:count},(_,j)=>({path:'hook',text:i+'-'+j,chunk:[0,12,18,21][i]+j,more:i!==3||j!==4}))}));
+ const result=d.batch({draftId,packets},owner);
+ assert.deepEqual(result.written.map(p=>p.written.length),[12,6,3,5]);
+ assert.equal(d.read(draftId,owner).creative.treatment.hook,packets.flatMap(p=>p.fields.map(f=>f.text)).join(''));
+ const resumed=open();
+ assert.equal(resumed.resumed,true);
+ assert.deepEqual(resumed.preflight,d.execute({action:'status',draftId},owner).preflight);
+ assert.ok(!resumed.preflight.missing.includes('treatment.hook'));
+});
+
+test('批量长包按字符和 UTF-8 字节拆分，错误整批回滚，独立 patch 仍有上限',()=>{
+ for(const [value,count] of [['字'.repeat(220),3],['a'.repeat(230),4]]){
+   const d=createDirectorDrafts(),owner='a',{draftId}=d.open({title:'批量',compact:true},{subject:'测试'},owner);
+   const fields=['mood','palette','lighting','texture'].slice(0,count).map(path=>({path,text:value}));
+   const packet={section:'style',fields};
+   assert.throws(()=>d.patch({...packet,draftId},owner),/参数超限/);
+   const batch=()=>d.batch({draftId,packets:[{section:'treatment',fields:[{path:'hook',text:'开场'}]},packet]},owner);
+   fields.push({path:'bad',text:'不合法'});
+   assert.throws(batch,/packets\[1\].*整批未写入/);
+   const before=d.read(draftId,owner);
+   assert.equal(before.storyboard.visualBible.style,undefined);
+   assert.equal(before.creative.treatment.hook,undefined);
+   fields.pop();
+   assert.deepEqual(batch().written[1].written,fields.map(f=>f.path));
+   assert.deepEqual(d.read(draftId,owner).storyboard.visualBible.style,Object.fromEntries(fields.map(f=>[f.path,f.text])));
+ }
 });

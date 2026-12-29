@@ -68,23 +68,37 @@ export function createRuleDelivery({now=Date.now,capacity=CACHE_LIMIT,legacyWind
     return result;
   }
   function deliver(input,exec){
-    const checked=check(input);
     let owner;try{owner=sessionOwner(exec);}catch{}
-    if(owner&&typeof exec?.agent?.session?.readEvents==='function'){
-      return currentTurn(exec).then(turn=>send(checked,owner,turn,exec.signal));
+    prune(now());
+    const entry=sessions.get(owner);
+    const defaults=entry?.defaults;
+    const inherit=defaults&&defaults.scene===input?.scene;
+    const checked=check(inherit?{
+      ...defaults,...input,
+      modelFamily:input.modelFamily===undefined||input.modelFamily==='unknown'?defaults.modelFamily:input.modelFamily,
+      referenceStyleRequired:defaults.referenceStyleRequired||input.referenceStyleRequired
+    }:input);
+    function deliverTurn(turn){
+      // The host may switch turns or replace the brief while reading events.
+      const current=entry?.turn===turn&&sessions.get(owner)===entry&&entry?.defaults===defaults;
+      return send(inherit&&!current?check(input):checked,owner,turn,exec?.signal);
     }
-    return send(checked,owner,null,exec?.signal);
+    if(owner&&typeof exec?.agent?.session?.readEvents==='function')return currentTurn(exec).then(deliverTurn);
+    return deliverTurn(null);
   }
-  function brief(exec,turn,request){
-    // A fresh brief is a safe reset for a legacy host without turn markers;
-    // with a real turn, the event sequence is authoritative.
-    if(turn!==null)return;
-    try{
-      const owner=sessionOwner(exec),time=now(),fingerprint=digest(request);
-      prune(time);
-      const entry=sessions.get(owner);
-      if(!entry||entry.turn!==null||entry.briefDigest!==fingerprint)remember(owner,fresh(null,time,fingerprint));
-    }catch{}
+  function brief(exec,turn,request,briefResult){
+    let owner;try{owner=sessionOwner(exec);}catch{return;}
+    const time=now(),fingerprint=digest(request);
+    prune(time);
+    let entry=sessions.get(owner);
+    if(!entry||entry.turn!==turn||turn===null&&entry.briefDigest!==fingerprint)
+      entry=fresh(turn,time,fingerprint);
+    // Keep routing labels only, never the request or the returned brief.
+    entry.defaults=briefResult?{
+      scene:request.scene,modelFamily:briefResult.modelFamily,campaignType:briefResult.creativeDirection?.type,
+      visualApproach:briefResult.visualDirection?.approach,referenceStyleRequired:request.referenceStyleRequired===true
+    }:null;
+    remember(owner,entry);
   }
   return {deliver,brief,clear:()=>sessions.clear()};
 }
