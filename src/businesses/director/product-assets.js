@@ -42,7 +42,7 @@ export function createProductAssetLibrary({store,materials,ask=async()=>({approv
     for(const r of asset.references.slice(0,4)){
       try{
         const image=(await materials.resolve([r.attachmentId],exec)).get(r.attachmentId);
-        if(image&&image.data instanceof Uint8Array&&availableBytes+image.data.byteLength<=24*1024*1024){available.push({reference:r,sha256:hash(image.data)});availableBytes+=image.data.byteLength;}
+        if(image&&image.data instanceof Uint8Array&&(!r.contentSha256||hash(image.data)===r.contentSha256)&&availableBytes+image.data.byteLength<=24*1024*1024){available.push({reference:r,sha256:hash(image.data)});availableBytes+=image.data.byteLength;}
       }catch{/* Do not invent a file or fetch from a URL. */}
     }
     // If no actual usable evidence remains, do not offer authorization.
