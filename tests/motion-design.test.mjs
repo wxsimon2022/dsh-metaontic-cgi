@@ -49,6 +49,8 @@ test('真实本会话文件流、真实采样渲染及同模型投递凭据；�
  await assert.rejects(f.analysis.report(req,f.makeExec('other')),/本会话/);
  const profile=await f.analysis.report(req,ex);assert.equal(profile.status,'profile_ready');assert.equal(profile.techniques.length,7);assert.equal(profile.beats.length,2);
  assert.equal(f.analysis.lookup(sessionOwner(f.makeExec('other')),profile.profileId),null);assert.equal(f.analysis.lookup(sessionOwner(ex),profile.profileId).profileId,profile.profileId);
+ const reused=await f.analysis.sample({attachmentId:f.ref.attachmentId},ex);assert.equal(reused.status,'profile_ready');assert.equal(reused.profileId,profile.profileId);assert.equal(reused.reused,true);
+ const detailed=await f.analysis.sample({attachmentId:f.ref.attachmentId,detailed:true},ex);assert.equal(detailed.status,'evidence_ready');
  f.analysis.clear();assert.equal(f.analysis.lookup(sessionOwner(ex),profile.profileId),null);
 });
 test('老式悬浮广告缺少动效链时不可保存，重复节奏/商品载体/交接失败可解释',async t=>{
