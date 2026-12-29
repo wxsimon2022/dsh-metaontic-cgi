@@ -1,19 +1,20 @@
 import {mkdir,open,rename,rm,stat} from 'node:fs/promises';
 import {dirname} from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {openPublicMedia} from './public-download.js';
 import {validateHttps} from './spec.js';
 const MAX_BYTES=512*1024*1024;
-export async function downloadVideo(url,dest,{fetcher=globalThis.fetch,signal,maxBytes=MAX_BYTES}={}){
+export async function downloadVideo(url,dest,{fetcher,signal,maxBytes=MAX_BYTES}={}){
   validateHttps(url);
   const timeout=AbortSignal.timeout(180000);
   const combined=signal?AbortSignal.any([signal,timeout]):timeout;
   // Signed result URL comes only from the saved provider query. No Authorization, no redirects.
-  const response=await fetcher(url,{method:'GET',signal:combined,redirect:'error'});
+  const response=fetcher?await fetcher(url,{method:'GET',signal:combined,redirect:'error'}):await openPublicMedia(url,{signal:combined});
   if(!response.ok||!response.body)throw Error('视频取件失败；请刷新原任务结果链接后重试，不重新生成');
   const type=response.headers.get('content-type')||'';
-  if(type&&!/^video\/mp4(?:;|$)|^application\/octet-stream(?:;|$)/i.test(type))throw Error('返回内容不是受支持的 MP4 视频');
+  if(type&&!/^video\/mp4(?:;|$)|^application\/octet-stream(?:;|$)/i.test(type)){response.body.destroy?.();await response.body.cancel?.().catch(()=>{});throw Error('返回内容不是受支持的 MP4 视频');}
   const length=Number(response.headers.get('content-length')||0);
-  if(length>maxBytes)throw Error('视频超过本地下载大小限制');
+  if(length>maxBytes){response.body.destroy?.();await response.body.cancel?.().catch(()=>{});throw Error('视频超过本地下载大小限制');}
   await mkdir(dirname(dest),{recursive:true,mode:0o700});
   const temp=dest+'.'+randomUUID()+'.part';
   let handle,bytes=0,head=Buffer.alloc(0);
@@ -33,5 +34,5 @@ export async function downloadVideo(url,dest,{fetcher=globalThis.fetch,signal,ma
     await handle.sync();await handle.close();handle=null;await rename(temp,dest);
     const size=(await stat(dest)).size;if(size!==bytes)throw Error('视频文件写入校验失败');
     return {localPath:dest,bytes};
-  }finally{if(handle)await handle.close().catch(()=>{});await rm(temp,{force:true}).catch(()=>{});}
+  }finally{response.body.destroy?.();if(handle)await handle.close().catch(()=>{});await rm(temp,{force:true}).catch(()=>{});}
 }
