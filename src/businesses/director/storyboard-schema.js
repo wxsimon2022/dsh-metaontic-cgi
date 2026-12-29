@@ -80,11 +80,17 @@ export const directorPrepareSchema=object({title:str,creative:creativeSchema,sto
 
 // A localized design revision cannot change chronology, identity, asset binding,
 // or original dialogue. Larger editorial changes require a full source replan.
+const motionPatch=object(Object.fromEntries(Object.entries(motionDesignSchema.properties.events.items.properties).filter(([k])=>['element','trajectory','tempo','midState','turnMs','causality','handoff'].includes(k))),[]);
+export const shotLinkPatchSchema=object({
+  motionEvent:motionPatch,effect:object({element:str,motion:str,startState:str,endState:str,guard:str},[]),
+  peak:object({start:str,turn:str,end:str},[]),productIdea:object({mechanism:str,climaxResult:str,heroResult:str},[]),
+  openingImage:str,heroComposition:str,
+},[]);
 export const shotPatchSchema=object({
   purpose:str,action:str,camera:object({
     size:enumOf(Object.keys(SHOT_SIZES)),angle:enumOf(Object.keys(ANGLES)),movement:enumOf(Object.keys(MOVEMENTS)),
     path:str,composition:str,focus:str,lens:str,
-  },[]),light:str,sound:str,entryState:str,exitState:str,transitionDetail:str,beat:object(beatFields,[]),
+  },[]),light:str,sound:str,entryState:str,exitState:str,transitionDetail:str,beat:object(beatFields,[]),links:shotLinkPatchSchema,
 },[]);
 export const shotRevisionSchema=object({
   action:enumOf(['preview','prepare']),projectId:str,shotId:str,changes:shotPatchSchema,previewDigest:str,

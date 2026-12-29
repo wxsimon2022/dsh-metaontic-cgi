@@ -12,6 +12,7 @@ import {compilerPair} from '../director/cgi-review-loop.js';
 import {deliveryMetadata} from '../../shared/video-delivery.js';
 import {inspectTechnicalResult} from './technical-review.js';
 const active=new Set(['queued','running']);
+const retryableQuery=e=>e&&([408,429].includes(e.httpStatus)||e.httpStatus>=500&&e.httpStatus<=599);
 const terminal=new Set(['succeeded','failed','cancelled','expired']);
 const now=()=>new Date().toISOString();
 function safeError(e){return {code:typeof e?.code==='string'&&/^[A-Za-z0-9_.-]{1,100}$/.test(e.code)?e.code:'OPERATION_FAILED',...(Number.isInteger(e?.status)?{httpStatus:e.status}:{})};}
@@ -24,7 +25,7 @@ function projectStatus(p){
   return hasProductionReview(p)?'reviewed':'draft';
 }
 export function viewProject(p,{includePlan=false}={}){
-  return {projectId:p.id,title:p.spec.title,subject:p.spec.creative?.request?.subject??null,status:projectStatus(p),model:p.route.model,modelFamily:p.route.family,
+  return {projectId:p.id,...(p.creationId?{creationId:p.creationId}:{}),title:p.spec.title,subject:p.spec.creative?.request?.subject??null,status:projectStatus(p),model:p.route.model,modelFamily:p.route.family,
     totalDurationMs:p.spec.plan.totalDurationMs,ratio:p.spec.ratio,resolution:p.spec.resolution,generateAudio:p.spec.generateAudio,
     reviewDigest:hasProductionReview(p)?p.review.digest:null,...(p.spec.keyframeBinding?{keyframeBinding:p.spec.keyframeBinding}:{}),updatedAt:p.updatedAt,...(p.take?{take:p.take}:{}),
     segments:p.spec.plan.segments.map(s=>{
@@ -38,11 +39,11 @@ export function viewProject(p,{includePlan=false}={}){
     // Succeeded segments are not equivalent to a merged long video.
     deliveryNotice:p.spec.plan.segments.length>1?'独立片段生成；尚未自动合成或续拍。':'单段成功后可下载本地 MP4。'};
 }
-export function createVideoService({store,configSource,clientFactory=createSeedanceClient,ask=async()=>({approved:false}),download=downloadVideo,pause=sleep,researchLookup=()=>null,referenceLookup=()=>null,materials=null}){
+export function createVideoService({store,configSource,clientFactory=createSeedanceClient,ask=async()=>({approved:false}),download=downloadVideo,pause=sleep,researchLookup=()=>null,referenceLookup=()=>null,materials=null,compiler=null,freezeMaterials=false}){
   async function get(id,owner){const p=await store.read(id,owner);if(!p)throw Error('当前会话找不到该项目，请核对项目 ID');return p;}
   async function save(p){p.updatedAt=now();await store.write(p);}
   async function assertUniqueTask(p,segmentId,taskId){
-    if((await store.list(p.owner)).some(other=>Object.entries(other.jobs).some(([id,j])=>j.taskId===taskId&&(other.id!==p.id||id!==segmentId))))
+    if(store.taskConflict?await store.taskConflict(p.owner,p.id,segmentId,taskId):(await store.list(p.owner)).some(other=>Object.entries(other.jobs).some(([id,j])=>j.taskId===taskId&&(other.id!==p.id||id!==segmentId))))
       throw Object.assign(Error('渠道任务ID已绑定当前会话其他项目或生成段，拒绝串片关联'),{code:'TASK_ID_ALREADY_BOUND'});
   }
   function requireSegment(p,id){const job=p.jobs[id];if(!Object.hasOwn(p.jobs,id)||!job)throw Error('生成段不存在');return job;}
@@ -52,8 +53,8 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     const config=getConfig();assertConfig(config,p);return config;
   }
   const lookupFor=(owner,frozen=[],attachmentLookup=()=>null,frozenProfile=null)=>({attachmentLookup,referenceLookup:id=>frozenProfile?.profileId===id?frozenProfile:referenceLookup(owner,id),researchLookup:(id,subject)=>frozen.find(r=>r.receiptId===id&&r.subject===subject)??researchLookup(owner,id,subject)});
-  const materialLookup=async(references,exec)=>Array.isArray(references)&&references.some(r=>r?.attachmentId)?await materials?.lookup(exec,references.map(r=>r?.attachmentId).filter(Boolean)):undefined;
-  async function prepare(input,owner,frozen=[],exec,frozenProfile=null){
+  const materialLookup=async(references,exec)=>Array.isArray(references)&&references.some(r=>r?.attachmentId)?await (freezeMaterials&&materials?.freeze?materials.freeze:materials?.lookup)?.(exec,references.map(r=>r?.attachmentId).filter(Boolean)):undefined;
+  async function prepare(input,owner,frozen=[],exec,frozenProfile=null,creationId=null){
     const cfg=getConfig();assertConfig(cfg);
     let spec,fingerprint;
     if(input&&Object.hasOwn(input,'storyboard')){
@@ -61,7 +62,8 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       // caller cannot inject a segment prompt, approval or changed parameters.
       if(typeof input.previewDigest!=='string'||!/^[a-f0-9]{64}$/.test(input.previewDigest))throw Error('需先预览编译专业分镜并传入 previewDigest');
       const {previewDigest,...source}=input;
-      const compiled=compileDirectorSource(source,cfg.route,lookupFor(owner,frozen,await materialLookup(source.storyboard.references,exec),frozenProfile));
+      const options=lookupFor(owner,frozen,await materialLookup(source.storyboard.references,exec),frozenProfile);
+      const compiled=compiler?compiler.run(owner,source,cfg.route,options):compileDirectorSource(source,cfg.route,options);
       if(compiled.digest!==previewDigest)throw Error('分镜、规格、参考或渠道已变化，请重新编译预览后审核');
       if(!compiled.spec.quality.readyForReview)throw Error('导演创意质量规则未通过，请按预览 quality.issues 整改并重新编译：'+compiled.spec.quality.issues.filter(x=>x.severity==='error').map(x=>x.code).join('、'));
       spec=compiled.spec;fingerprint=compiled.digest;
@@ -75,7 +77,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     return store.lock(id,async()=>{
       const existing=await store.read(id,owner);
       if(existing){assertConfig(cfg,existing);return viewProject(existing,{includePlan:true});}
-      const p={schemaVersion:1,id,owner,binding:cfg.binding,route:cfg.route,digest:fingerprint,spec,review:null,
+      const p={schemaVersion:1,id,owner,...(creationId?{creationId}:{}),binding:cfg.binding,route:cfg.route,digest:fingerprint,spec,review:null,
         jobs:Object.fromEntries(spec.plan.segments.map(s=>[s.id,{state:'draft',taskId:null}])),createdAt:now(),updatedAt:now()};
       await save(p);return viewProject(p,{includePlan:true});
     });
@@ -209,6 +211,8 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       if(!j.taskId)return viewProject(p);
       // Local record remains available even if key is unset, but remote lookup is blocked.
       const cfg=verifyProject(p);
+      const stateDigest=()=>digest({state:j.state,videoUrl:j.videoUrl,error:j.error,queryError:j.queryError});
+      const previous=stateDigest(),checkpoint=Date.parse(j.queriedAt??'');
       try{
         const result=await clientFactory(cfg).query(j.taskId,exec?.signal);
         if(result.id!==j.taskId)throw Error('状态查询返回错误的任务 ID');
@@ -221,18 +225,20 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
         }
         j.queryError=null;j.queriedAt=now();
       }catch(error){j.queryError=safeError(error);}
-      await save(p);
+      // State changes and errors are durable immediately, identical polling
+      // responses need only a 30s checkpoint. Never skip submit persistence.
+      if(previous!==stateDigest()||!Number.isFinite(checkpoint)||Date.now()-checkpoint>=30000)await save(p);
       return viewProject(p);
     });
   }
   async function status(id,segmentId,owner,exec,{waitSeconds=0}={}){
     if(!Number.isInteger(waitSeconds)||waitSeconds<0||waitSeconds>180)throw Error('waitSeconds 支持0–180秒');
     const deadline=Date.now()+waitSeconds*1000;
-    let v=await queryOnce(id,segmentId,owner,exec);
+    let v=await queryOnce(id,segmentId,owner,exec),attempt=0;
     while(waitSeconds>0&&Date.now()<deadline){
       const s=v.segments.find(x=>x.segmentId===segmentId);
-      if(!s||!s.taskId||!active.has(s.state)||s.queryError||exec?.signal?.aborted)break;
-      try{await pause(Math.min(5000,Math.max(0,deadline-Date.now())),undefined,{signal:exec?.signal});}catch{break;}
+      if(!s||!s.taskId||!active.has(s.state)||s.queryError&&!retryableQuery(s.queryError)||exec?.signal?.aborted)break;
+      try{await pause(Math.min(Math.min(15000,5000*(1+attempt++)),Math.max(0,deadline-Date.now())),undefined,{signal:exec?.signal});}catch{break;}
       if(Date.now()>=deadline)break;
       // Never hand off a POST when polling expires.
       v=await queryOnce(id,segmentId,owner,exec);

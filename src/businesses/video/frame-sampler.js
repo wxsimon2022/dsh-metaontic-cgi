@@ -104,3 +104,33 @@ export async function extractVideoFrames(file,targets,{signal,env=process.env}={
     return frames;
   }finally{await rm(temporary,{recursive:true,force:true});}
 }
+
+// A low-resolution scene-change hint pass. Scores are only sampling hints,
+// never exact cut labels or semantic motion evidence. Fall back to even sampling.
+export async function referenceSceneHints(file,{signal,env=process.env}={}){
+  try{
+    const {stderr}=await run(configuredBinary(env),['-nostdin','-hide_banner','-loglevel','info','-xerror',
+      '-protocol_whitelist','file,pipe','-f','mov','-enable_drefs','0','-use_absolute_path','0','-threads','2','-t','60','-i',file,
+      '-map','0:V:0','-an','-sn','-dn','-filter_threads','1','-vf',"setpts=PTS-STARTPTS,scale=320:-2,select='gt(scene,0.28)',showinfo",
+      '-frames:v','32','-f','null','-'],{signal,timeout:12000,maxBuffer:512*1024,windowsHide:true,encoding:'utf8'});
+    return [...stderr.matchAll(/\bpts_time:\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)/gi)].map(m=>Math.round(Number(m[1])*1000)).filter(t=>Number.isSafeInteger(t)&&t>0&&t<60000);
+  }catch{return [];}
+}
+export function referenceSampleTargets(durationMs,limit,hints=[]){
+  if(!hints.length||limit<4)return sampleTargets(durationMs,[],limit);
+  const base=sampleTargets(durationMs,[],limit),last=base.at(-1);
+  const candidates=[...new Set(hints.filter(t=>Number.isSafeInteger(t)&&t>=300&&t<=last-300))].sort((a,b)=>a-b);
+  const count=Math.min(candidates.length,Math.max(1,Math.floor((limit-2)/3)));
+  const points=new Set([0,last]);
+  for(let i=0;i<count;i++){
+    const t=candidates[Math.floor((i+.5)*candidates.length/count)];
+    points.add(t-150);points.add(t+150);
+  }
+  while(points.size<limit){
+    const ordered=[...points].sort((a,b)=>a-b);
+    const gap=ordered.slice(1).map((b,i)=>[ordered[i],b]).sort((a,b)=>(b[1]-b[0])-(a[1]-a[0]))[0];
+    if(!gap||gap[1]-gap[0]<350)break;
+    points.add(Math.round((gap[0]+gap[1])/2));
+  }
+  return [...points].sort((a,b)=>a-b);
+}

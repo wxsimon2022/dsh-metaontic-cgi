@@ -10,7 +10,7 @@ const maxSessions=64;
 
 export function createBriefSelection(ask){
   const entries=new Map();
-  async function resolve({owner,request,ratioOptions,durationOptions,durationSupported,turn,mode='auto',exec}){
+  async function resolve({owner,request,ratioOptions,durationOptions,durationSupported,turn,mode='auto',exec,restored={}}){
     if(!MODES.includes(mode))throw Error('规格简报模式无效');
     if(exec?.signal?.aborted)return interrupted('cancelled');
     const target={subject:text(request.subject),origin:text(request.origin),goal:text(request.goal)};
@@ -24,6 +24,10 @@ export function createBriefSelection(ask){
       // Reselecting one parameter must not unset the other confirmed parameter.
       const keep=matched&&mode==='reselect'?['durationSeconds']:matched&&mode==='reselect_duration'?['ratio']:[];
       const selections=Object.fromEntries(keep.filter(k=>old.selections[k]).map(k=>[k,old.selections[k]]));
+      if(!old&&mode!=='new'){
+        const restore=mode==='continue'?FIELDS:mode==='reselect'?['durationSeconds']:mode==='reselect_duration'?['ratio']:[];
+        for(const k of restore)if(Object.hasOwn(restored,k))selections[k]={status:'user_stated',[k]:restored[k]};
+      }
       record={target,turn,mode,selections,pending:null,revision:0};
       if(entries.size>=maxSessions&&!entries.has(owner)){
         const oldest=entries.keys().next().value;

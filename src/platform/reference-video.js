@@ -4,7 +4,7 @@ import {join} from 'node:path';
 import {digest} from '../providers/seedance/config.js';
 import {validAttachmentId} from '../businesses/video/material-reference.js';
 import {readMp4Metadata} from '../businesses/video/technical-review.js';
-import {extractVideoFrames,sampleTargets,videoFingerprint,MAX_REVIEW_FRAMES} from '../businesses/video/frame-sampler.js';
+import {extractVideoFrames,referenceSampleTargets,referenceSceneHints,videoFingerprint,MAX_REVIEW_FRAMES} from '../businesses/video/frame-sampler.js';
 import {visualEvidenceOutput} from './visual-host.js';
 import {sessionOwner} from '../businesses/video/store.js';
 
@@ -29,7 +29,7 @@ const object=(properties,required=Object.keys(properties))=>({type:'object',addi
 const str={type:'string'};
 const beatSchema=object({frameIds:{type:'array',minItems:1,maxItems:12,items:str},visibleChange:str,handoff:str});
 const checkSchema=object({techniqueId:{type:'string',enum:Object.keys(REFERENCE_TECHNIQUES)},status:{type:'string',enum:['observed','uncertain']},frameIds:{type:'array',maxItems:12,items:str},observation:str,reusablePrinciple:str});
-export function createReferenceVideoAnalysis({getAttachments,host,extract=extractVideoFrames,metadata=readMp4Metadata}){
+export function createReferenceVideoAnalysis({getAttachments,host,extract=extractVideoFrames,metadata=readMp4Metadata,checkpoints=null,sceneHints=extract===extractVideoFrames?referenceSceneHints:async()=>[]}){
   // Temporary evidence and abstract reports have bounded per-process retention,
   // keyed by actual session owner. Prepared projects freeze reports in their digest.
   const sessions=new Map();
@@ -73,11 +73,16 @@ export function createReferenceVideoAnalysis({getAttachments,host,extract=extrac
       await handle.close();handle=null;
       if(count!==ref.bytes)throw Error('视频字节长度不匹配');
       const videoHash=await videoFingerprint(file,ref.bytes,exec.signal);
+      if(!input.detailed){
+        const cached=[...state(owner).profiles.values(),...(checkpoints?.load('reference',owner)??[])].find(p=>p.videoHash===videoHash&&p.version==='reference-motion-v1'&&p.techniques?.length>=4);
+        if(cached){put(state(owner).profiles,cached.profileId,cached);return {status:'profile_ready',...cached,reused:true,notice:'当前真实视频哈希匹配已验证风格档案；复用抽象手法，无重复图片输入。证据不足可显式详细解析。'};}
+      }
       const meta=await metadata(file,{expectedBytes:ref.bytes});
       const durationMs=Math.round(meta.durationSeconds*1000);
       if(meta.videoTrackCount!==1||!Number.isSafeInteger(durationMs)||durationMs<200||durationMs>60000)throw Error('无法核实唯一视频轨、时长或超过60秒');
-      const limit=Math.min(MAX_REVIEW_FRAMES,route.maxImages);
-      const targets=sampleTargets(durationMs,[],limit);
+      const limit=Math.min(input.detailed?MAX_REVIEW_FRAMES:durationMs<=15000?8:MAX_REVIEW_FRAMES,route.maxImages);
+      const hints=await sceneHints(file,{signal:exec.signal});
+      const targets=referenceSampleTargets(durationMs,limit,hints);
       const decoded=await extract(file,targets,{signal:exec.signal});
       if(!Array.isArray(decoded)||decoded.length<2||decoded.length>limit)throw Error('实际抽样不足');
       let bytes=0;const frames=[];
@@ -91,7 +96,7 @@ export function createReferenceVideoAnalysis({getAttachments,host,extract=extrac
       if(exec.signal?.aborted||!current.available||current.provider!==route.provider||current.model!==route.model||await videoFingerprint(file,ref.bytes,exec.signal)!==videoHash)throw Error('文件或模型状态变化');
       const receipt={source:'user_video_sample',attachmentId:ref.attachmentId,videoHash,durationMs,provider:route.provider,model:route.model,callId:exec.callId,frames,references:[]};
       receipt.evidenceId=digest(receipt);put(state(owner).receipts,receipt.evidenceId,receipt);
-      return {...receipt,status:'evidence_ready',context:{requiredTechniques:REFERENCE_TECHNIQUES},notice:'仅按真实解码帧时间观察，未播放音频或完整逐帧视频。运动、节奏或转场必须至少引用两个时间不同的真实帧，无法判断用 uncertain。只提炼通用创作手法，不复用原品牌、文字、水印、音乐或商品身份。当前视觉模型可能产生图像 token 用量，不调用视频生成。'};
+      return {...receipt,status:'evidence_ready',context:{requiredTechniques:REFERENCE_TECHNIQUES,sampling:hints.length?'scene_hint_adaptive':'even_fallback'},notice:'仅按真实解码帧时间观察，未播放音频或完整逐帧视频。运动、节奏或转场必须至少引用两个时间不同的真实帧，无法判断用 uncertain。只提炼通用创作手法，不复用原品牌、文字、水印、音乐或商品身份。当前视觉模型可能产生图像 token 用量，不调用视频生成。'};
     }catch(e){return unavailable(e?.message?.startsWith('宿主未安装 FFmpeg')?'宿主未安装 FFmpeg，无法解码真实参考视频':'无法核实或解码真实参考视频（仅支持可解析 MP4/MOV，0.2–60秒）');}
     finally{if(handle)await handle.close().catch(()=>{});await rm(dir,{recursive:true,force:true});}
   }
@@ -124,16 +129,17 @@ export function createReferenceVideoAnalysis({getAttachments,host,extract=extrac
       phases:beats.map(b=>({beatId:b.beatId,fromRatio:Math.round(b.fromMs/r.durationMs*1000)/1000,toRatio:Math.round(b.toMs/r.durationMs*1000)/1000,referenceFrameIds:b.frames.map(f=>f.id)})),
       uncertain:profile.uncertainTechniques,notice:'阶段比例来自实际样本，不是剪辑点或固定时间模板；按新商品、新片长做原创节奏设计。'};
     profile.profileId=digest(profile);put(data.profiles,profile.profileId,profile);
+    checkpoints?.save('reference',sessionOwner(exec),[...data.profiles.values()]);
     return {status:'profile_ready',...profile};
   }
-  const lookup=(owner,id)=>sessions.get(owner)?.profiles.get(id)??null;
+  const lookup=(owner,id)=>sessions.get(owner)?.profiles.get(id)??(checkpoints?.load('reference',owner)??[]).find(p=>p.profileId===id)??null;
   return {list,sample,report,lookup,clear:()=>sessions.clear()};
 }
 export function referenceVideoTools(analysis,guard,ctx){
   const tool=(name,description,parameters,handler)=>({name,description,parameters,async execute(args,exec){guard(exec,ctx);return handler(args,exec);}});
   return [
     tool('cgi_reference_videos','列出本会话真实用户上传的 MP4/MOV 通用文件附件；仅查元数据、不读内容、不生成、不计费。用户要求参考片风格/复刻视觉表现时优先调用。',object({}),(_a,e)=>analysis.list(e)),
-    {...tool('cgi_reference_sample','用户明确要求解析/参考上传视频时，选择 cgi_reference_videos 实际返回的 attachmentId；用宿主文件流及 FFmpeg 解码至真实图片，当前视觉模型可能产生图像 token，不发起视频生成。实际投递后再调用报告；禁止凭描述伪造抽帧。',object({attachmentId:str}),(a,e)=>analysis.sample(a,e)),timeoutMs:120000,output:visualEvidenceOutput},
+    {...tool('cgi_reference_sample','用户明确要求解析/参考上传视频时，选择 cgi_reference_videos 实际返回的 attachmentId；用宿主文件流及 FFmpeg 解码至真实图片，当前视觉模型可能产生图像 token，不发起视频生成。返回 profile_ready 时直接复用已核实文件的风格档案；只有 evidence_ready 并实际投递图片后才调用报告。禁止凭描述伪造抽帧。',object({attachmentId:str,detailed:{type:'boolean',description:'仅在抽样证据不足或用户要求重新详细解析时 true，最多12帧；否则复用同一真实文件风格档案。'}},['attachmentId']),(a,e)=>analysis.sample(a,e)),timeoutMs:120000,output:visualEvidenceOutput},
     tool('cgi_reference_report','仅在看到真实参考片抽样图片后，按抽样顺序报告2–12个 beats（画面变化与交接，不声称精确剪辑点），逐项报告七类通用手法，observed 必须引用实际 frameIds（动态维度至少两帧），无法判断 uncertain；输出 profileId 及 techniqueId 供 motionDesign.referenceTransfer 使用。不要复用原片品牌、商品、精确画面、文字或声音。',object({evidenceId:str,checks:{type:'array',minItems:7,maxItems:7,items:checkSchema},beats:{type:'array',minItems:2,maxItems:12,items:beatSchema}}),(a,e)=>analysis.report(a,e))
   ];
 }
