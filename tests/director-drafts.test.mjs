@@ -351,7 +351,7 @@ test('原子批量失败不部分写入；禁止跨会话、微包或整体超�
  assert.throws(()=>d.batch({draftId,packets:[packet,{section:'treatment',fields:[{path:'bad',text:'x'}]}]},owner),/规范/);
  assert.equal(d.execute({action:'status',draftId},owner).unfinishedCount,0);
  assert.throws(()=>d.batch({draftId,packets:[packet]},'b'),/当前会话/);
- assert.throws(()=>d.batch({draftId,packets:Array(5).fill(packet)},owner),/超限/);
+ assert.throws(()=>d.batch({draftId,packets:Array(9).fill(packet)},owner),/超限/);
  d.batch({draftId,packets:[packet]},owner);d.batch({draftId,packets:[packet]},owner);
  d.batch({draftId,packets:[{section:'treatment',fields:[{path:'hook',text:'第二段',chunk:1}]}]},owner);
  assert.equal(d.read(draftId,owner).creative.treatment.hook,'第一段第二段');

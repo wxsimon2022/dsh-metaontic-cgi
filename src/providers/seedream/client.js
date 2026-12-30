@@ -1,3 +1,4 @@
+import {ImageReadError} from './errors.js';
 import {IMAGE_ROUTE,IMAGE_SIZES,assertImageConfig} from './config.js';
 import {downloadImageBytes,MAX_IMAGE_BYTES} from './artifact.js';
 const success=new Set(['succeeded','success','completed','complete','done','finished']);
@@ -32,8 +33,22 @@ export function createSeedreamClient(config,{fetcher=globalThis.fetch,download=d
       const response=await fetcher(IMAGE_ROUTE.origin+IMAGE_ROUTE.path+path,{method:body?'POST':'GET',
         headers:{Authorization:'Bearer '+config.apiKey,'Content-Type':'application/json'},
         body:body?JSON.stringify(body):undefined,signal:budget,credentials:'omit',redirect:'error',cache:'no-store'});
-      return await readJson(response);
-    }catch{throw Error('Seedream 请求失败，禁止自动重提');}
+      if(path.endsWith('/artifacts')&&[202,204].includes(response.status))
+        throw new ImageReadError('ARTIFACT_PENDING');
+      if(!response.ok){
+        if([401,403].includes(response.status))throw new ImageReadError('IMAGE_ACCESS');
+        if(response.status===404&&path.endsWith('/artifacts'))throw new ImageReadError('ARTIFACT_PENDING');
+        throw new ImageReadError(response.status>=500||[408,429].includes(response.status)?'QUERY_FAILED':'IMAGE_REQUEST');
+      }
+      try{return await readJson(response);}
+      catch(error){
+        if(budget.aborted||error instanceof TypeError)throw new ImageReadError('QUERY_FAILED');
+        throw new ImageReadError('IMAGE_RESPONSE');
+      }
+    }catch(error){
+      if(body)throw Error('Seedream 请求失败，禁止自动重提');
+      throw error instanceof ImageReadError?error:new ImageReadError('QUERY_FAILED');
+    }
   }
   return {
     async submit(body,signal){
@@ -45,18 +60,24 @@ export function createSeedreamClient(config,{fetcher=globalThis.fetch,download=d
     async status(id,signal){
       if(!validImageTaskId(id))throw Error('图片任务 ID 无效');
       const task=await request('/'+encodeURIComponent(id),signal);
-      if(task.task_id!==undefined&&task.task_id!==id)throw Error('图片任务 ID 不匹配');
+      if(task.task_id!==undefined&&task.task_id!==id)throw new ImageReadError('IMAGE_RESPONSE');
       const state=typeof task.status==='string'?task.status.toLowerCase():'';
       if(failed.has(state))return {state:'failed'};
-      if(task.error||!state)throw Error('图片任务状态未知');
+      if(task.error||!state)throw new ImageReadError('IMAGE_RESPONSE');
       return {state:success.has(state)?'succeeded':'running'};
     },
     async artifact(id,signal){
       if(!validImageTaskId(id))throw Error('图片任务 ID 无效');
       const data=await request('/'+encodeURIComponent(id)+'/artifacts',signal);
-      const images=Array.isArray(data.artifacts)?data.artifacts.filter(a=>typeof a?.type==='string'&&/image/i.test(a.type)&&typeof a.content_url==='string'):[];
-      if(images.length!==1)throw Error('原任务图片产物未就绪或不唯一');
-      return Buffer.from(await download(images[0].content_url,{signal,limit:MAX_IMAGE_BYTES}));
+      if(data.error||!Array.isArray(data.artifacts)||data.task_id!==undefined&&data.task_id!==id)
+        throw new ImageReadError('IMAGE_RESPONSE');
+      const images=data.artifacts.filter(a=>typeof a?.type==='string'&&/image/i.test(a.type));
+      if(!images.length)throw new ImageReadError('ARTIFACT_PENDING');
+      if(images.length!==1)throw new ImageReadError('IMAGE_AMBIGUOUS');
+      if(!images[0].content_url)throw new ImageReadError('ARTIFACT_PENDING');
+      if(typeof images[0].content_url!=='string')throw new ImageReadError('IMAGE_URL');
+      try{return Buffer.from(await download(images[0].content_url,{signal,limit:MAX_IMAGE_BYTES}));}
+      catch(error){throw error instanceof ImageReadError?error:new ImageReadError('IMAGE_DOWNLOAD');}
     }
   };
 }

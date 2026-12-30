@@ -1,3 +1,4 @@
+import {ImageReadError} from '../src/providers/seedream/errors.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,readFile,writeFile} from 'node:fs/promises';
@@ -19,7 +20,7 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 const owner='fixture-owner',exec={};
 const cfg=resolveConfig({apiKey:'fixture-video-key',referenceImages:true,inlineImages:true},{});
 const icfg=resolveImageConfig(cfg,{});
-async function setup(t,{story=cgiStory(),host,download,materials}={}){
+async function setup(t,{story=cgiStory(),host,download,materials,pause,artifact}={}){
   const dir=await mkdtemp(join(tmpdir(),'cgi-keyframes-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   const videoStore=createStore(dir),store=createStore(join(dir,'keyframes'));
   const video=createVideoService({store:videoStore,configSource:()=>cfg,clientFactory:()=>{throw Error('must not create video client');}});
@@ -28,11 +29,11 @@ async function setup(t,{story=cgiStory(),host,download,materials}={}){
   const p=await video.prepare({...story,previewDigest:compiled.digest},owner);
   const calls={posts:[],statuses:0,artifacts:0,downloads:0,asks:[]};
   let allow=true,state='succeeded',artifactFail=false,submitFail=false,config=icfg;
-  const service=createKeyframeService({videoStore,store,configSource:()=>config,host,materials,
+  const service=createKeyframeService({videoStore,store,configSource:()=>config,host,materials,pause,
     ask:async(_e,q)=>{calls.asks.push(q);return {approved:allow};},
     download:async(...args)=>{calls.downloads++;return download?download(...args):png;},
     clientFactory:()=>({async submit(body){calls.posts.push(body);if(submitFail)throw Error('timeout');return {taskId:'image-'+calls.posts.length};},
-      async status(){calls.statuses++;return {state};},async artifact(){calls.artifacts++;if(artifactFail)throw Error('not ready');return png;}})});
+      async status(){calls.statuses++;return {state};},async artifact(){calls.artifacts++;if(artifact)return artifact(calls.artifacts);if(artifactFail)throw Error('not ready');return png;}})});
   return {service,store,videoStore,p,calls,plan:(includeProof=false)=>service.plan({projectId:p.projectId,includeProof},owner),
     allow:x=>allow=x,state:x=>state=x,artifactFail:x=>artifactFail=x,submitFail:x=>submitFail=x,config:x=>config=x};
 }
@@ -156,7 +157,9 @@ test('实际 DSH 工具入口：单 Agent、宿主费用确认与生成图素材
   const b=await invoke('cgi_keyframes_plan',{projectId:project.projectId});
   const input={boardId:b.boardId,frameIds:['kf_opening']};
   await invoke('cgi_keyframes_submit',input);assert.equal(posts,0);
-  approve=true;await invoke('cgi_keyframes_submit',input);assert.equal(posts,1);assert.equal(approvals,2);
+  approve=true;const delivered=await invoke('cgi_keyframes_submit',input);assert.equal(posts,1);assert.equal(approvals,2);
+  assert.equal(delivered.deliveries[0].status,'image_ready');
+  assert.equal(tools.get('cgi_keyframes_submit').output.render({},delivered).at(-1).type,'image');
   const args={boardId:b.boardId,frameId:'kf_opening'};
   await invoke('cgi_keyframes_status',args);const result=await invoke('cgi_keyframes_get',args);
   assert.equal(result.status,'image_ready');assert.equal(tools.get('cgi_keyframes_get').output.render({},result).at(-1).type,'image');
@@ -176,4 +179,73 @@ test('一批关键帧共享查询窗口，延迟取件不重提；完成帧再�
  assert.equal(f.calls.posts.length,3);assert.equal(f.calls.asks.length,1);
  await assert.rejects(f.service.status({...args,frameId:args.frameIds[0]},owner,exec),/二选一/);
  await assert.rejects(f.service.status({...args,frameIds:[args.frameIds[0],args.frameIds[0]]},owner,exec),/不同 ID/);
+});
+
+test('原任务延迟产物、下载中断后在同一窗口自动恢复，不再提交和查询已成功任务',async t=>{
+  const waits=[];
+  const f=await setup(t,{pause:async ms=>waits.push(ms),artifact:n=>{
+    if(n<3)throw new ImageReadError(n===1?'ARTIFACT_PENDING':'IMAGE_DOWNLOAD');
+    return png;
+  }});
+  const {boardId}=await f.plan(),args={boardId,frameIds:['kf_hero']};
+  await f.service.submit(args,owner,exec);
+  const result=await f.service.status({...args,waitSeconds:90},owner,exec);
+  assert.equal(result.frames.find(x=>x.id==='kf_hero').state,'succeeded');
+  assert.equal(result.reason,undefined);
+  assert.deepEqual(waits,[2000,4000]);
+  assert.equal(f.calls.statuses,1);assert.equal(f.calls.posts.length,1);
+});
+test('无效原图立即停，网络异常退避有上限，不暴露错误原文',async t=>{
+  for(const invalid of [true,false]){
+    const f=await setup(t,{pause:async()=>{},artifact:()=>{
+      if(invalid)return Buffer.from('not an image');
+      throw Error('sensitive private failure');
+    }});
+    const {boardId}=await f.plan(),args={boardId,frameIds:['kf_hero']};
+    await f.service.submit(args,owner,exec);
+    const result=await f.service.status({...args,waitSeconds:90},owner,exec);
+    const job=result.frames.find(x=>x.id==='kf_hero');
+    assert.equal(job.queryError,invalid?'IMAGE_INVALID':'IMAGE_DOWNLOAD');
+    assert.equal(job.retryable,!invalid);
+    assert.equal(f.calls.artifacts,invalid?1:4);
+    assert.doesNotMatch(JSON.stringify(result),/sensitive/);
+  }
+});
+test('查询取消保留原任务，恢复后取件且无重复费用',async t=>{
+  const abort=new AbortController();
+  const f=await setup(t,{pause:async()=>abort.abort()});
+  const {boardId}=await f.plan(),args={boardId,frameIds:['kf_hero']};
+  await f.service.submit(args,owner,exec);
+  f.state('running');
+  const result=await f.service.status({...args,waitSeconds:90},owner,{signal:abort.signal});
+  assert.match(result.reason,/取消/);
+  f.state('succeeded');
+  assert.equal((await f.service.status(args,owner,exec)).frames.find(x=>x.id==='kf_hero').state,'succeeded');
+  assert.equal(f.calls.posts.length,1);
+});
+test('渠道返回未就绪、歧义、权限与错误格式分别处理',async()=>{
+  for(const [data,code] of [[{artifacts:[]},'ARTIFACT_PENDING'],[{artifacts:[{type:'image'},{type:'image'}]},'IMAGE_AMBIGUOUS'],[null,'IMAGE_ACCESS'],[{},'IMAGE_RESPONSE']]){
+    const client=createSeedreamClient(icfg,{fetcher:async()=>Response.json(data,{status:data?200:403})});
+    await assert.rejects(client.artifact('task'),{code});
+  }
+});
+
+test('多图共享窗口，永久错误不重试，另一张延迟后正常取回',async t=>{
+  const f=await setup(t,{pause:async()=>{},artifact:n=>{
+    if(n===1)throw new ImageReadError('IMAGE_ACCESS');
+    if(n===2)throw new ImageReadError('ARTIFACT_PENDING');
+    return png;
+  }});
+  const {boardId}=await f.plan(),args={boardId,frameIds:['kf_opening','kf_hero']};
+  await f.service.submit(args,owner,exec);
+  const board=await f.service.status({...args,waitSeconds:90},owner,exec);
+  assert.equal(board.frames.find(x=>x.id==='kf_opening').retryable,false);
+  assert.equal(board.frames.find(x=>x.id==='kf_hero').state,'succeeded');
+  assert.equal(f.calls.artifacts,3);assert.equal(f.calls.posts.length,2);
+});
+test('产物接口暂时无内容时按待就绪处理，不触发下载',async()=>{
+  for(const status of [202,204,404]){
+    const client=createSeedreamClient(icfg,{fetcher:async()=>new Response(null,{status}),download:()=>assert.fail()});
+    await assert.rejects(client.artifact('existing'),{code:'ARTIFACT_PENDING'});
+  }
 });

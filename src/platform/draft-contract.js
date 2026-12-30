@@ -1,6 +1,6 @@
 import {creativeSchema,treatmentSchema} from '../businesses/director/schema.js';
 import {directorShotSchema,storyboardSchema,visualBibleSchema,visualDesignSchema} from '../businesses/director/storyboard-schema.js';
-export const draftBatchLimits=Object.freeze({packets:4,bytes:19200,groupBytes:4800});
+export const draftBatchLimits=Object.freeze({packets:8,bytes:19200,groupBytes:4800});
 export const draftPacketLimits=Object.freeze({text:1000,fields:48,chunkFields:12,items:120,path:120,entryId:80});
 const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
 const str={type:'string'},sb=storyboardSchema.properties,vb=visualBibleSchema.properties,vd=visualDesignSchema.properties,md=vd.motionDesign.properties;
@@ -32,7 +32,9 @@ export const directorDraftPatchSchema=object({
   draftId:str,shotNo,section:{type:'string',enum:Object.keys(patchSections)},entryId:{type:'string',maxLength:draftPacketLimits.entryId},
   fields:{type:'array',minItems:1,maxItems:draftPacketLimits.fields,items:fieldSchema}
 },['draftId','section','fields']);
-const batchPacketSchema=object({shotNo,section:directorDraftPatchSchema.properties.section,entryId:directorDraftPatchSchema.properties.entryId,fields:directorDraftPatchSchema.properties.fields},['section','fields']);
+const batchPacketSchema=object({shotNo,section:directorDraftPatchSchema.properties.section,entryId:directorDraftPatchSchema.properties.entryId,fields:directorDraftPatchSchema.properties.fields,
+  values:{type:'object',minProperties:1,maxProperties:draftPacketLimits.fields,description:'与 fields 二选一。扁平路径键值，如 {"camera.size":"macro","startMs":0}，可用字符串、整数、布尔值、字符串数组。',additionalProperties:{anyOf:[fieldSchema.properties.text,fieldSchema.properties.number,fieldSchema.properties.flag,fieldSchema.properties.texts]}}
+},['section']);
 export const directorDraftBatchSchema=object({draftId:str,packets:{type:'array',minItems:1,maxItems:draftBatchLimits.packets,items:batchPacketSchema}},['draftId','packets']);
 export const draftCompileSchema=object({draftId:str},['draftId']);
 export const draftPrepareSchema=object({draftId:str,previewDigest:str},['draftId','previewDigest']);

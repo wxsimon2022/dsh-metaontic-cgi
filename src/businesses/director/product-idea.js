@@ -72,9 +72,7 @@ export function assessProductIdea(story,brief,direction,add){
     add('CGI_IDEA_DECORATIVE_CLIMAX','error','纯商品 CGI 默认不能只把光环、粒子或背景几何聚合作为高潮。','将峰值变成商品自身的空间运动、可见结构/材质揭示、真实感官或使用证据；明确要求抽象视觉时才采用有商品关联的环境隐喻。',[d.climaxShotId]);
   // An external graphic may support a physical product event, but cannot pass
   // as one if the plan declares environment-only motion and no product event.
-  if(effect&&idea.climaxType!=='context_metaphor'&&
-    ((externalOnly.has(effect.technique)&&(d.approach==='cgi_tvc'&&!abstractAllowed||climax.beat?.subjectMotion!=='subject'))||
-     (idea.climaxType==='product_motion'&&climax.beat?.subjectMotion!=='subject')))
+  if(effectOnly(idea.climaxType,effect?.technique,climax.beat?.subjectMotion,d.approach,brief.request))
     add('CGI_IDEA_EFFECT_ONLY','error','高潮主要变化仍发生在装饰/背景，未落实商品动作或揭示。','将商品状态或特征的可见变化写入 climax 镜头 action、beat、入/出镜和主效果；若只有环境抽象动效，不冒充产品动作。',[d.climaxShotId]);
   const duration=story.shots.at(-1).endMs;
   if(d.approach==='cgi_tvc'&&duration>=4000&&duration<=15000){
@@ -93,4 +91,10 @@ export function assessProductIdea(story,brief,direction,add){
   }
   return {required,designed:true,subjectId:idea.subjectId,feature,proofShotId:idea.proofShotId,climaxShotId:d.climaxShotId,climaxType:idea.climaxType,heroShotId:d.heroShotId,
     notice:'校验创意锚点、证据关联、峰值事件类型与时序；不能证明卖点真实性、自然语言因果、实际成片或创意水平。'};
+}
+
+export function effectOnly(type,technique,motion,approach,request){
+  return Boolean(technique&&type!=='context_metaphor'&&(
+    externalOnly.has(technique)&&(approach==='cgi_tvc'&&!abstractRequest(request)||motion!=='subject')||
+    type==='product_motion'&&motion!=='subject'));
 }

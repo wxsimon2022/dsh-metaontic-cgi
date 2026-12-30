@@ -1,3 +1,4 @@
+import {ImageReadError,imageIssue,transientImageIssue} from '../../providers/seedream/errors.js';
 import {isAnchored,masterInput,masterPointer,masterIdentity,sameMaster,validateMasterPointer} from './visual-anchor.js';
 import {join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -37,9 +38,9 @@ export function viewBoard(board,{includePrompts=false}={}){
       const j=board.jobs[f.id];return {...f,version:plan.revision?.number??1,...(includePrompts?{prompt}:{}),state:j.state==='submitting'?'submission_unknown':f.role==='hero'&&j.state==='draft'&&board.masterLock?'reused_master':j.state,taskId:j.taskId??null,
         ...(f.role==='hero'&&j.state==='draft'&&board.masterLock?{reusedMaster:board.masterLock}:{}),...(j.designMaster?{designMaster:j.designMaster}:{}),
         ...(j.asset?{asset:{assetId:assetIdentity(board,f.id,j.asset),source:'generated_keyframe',...j.asset}}:{}),
-        ...(j.error?{error:j.error}:{}),...(j.queryError?{queryError:j.queryError}:{})};
+        ...(j.error?{error:j.error}:{}),...(j.queryError?{queryError:j.queryError,queryMessage:imageIssue(j.queryError)??'取件异常',retryable:transientImageIssue(j.queryError)}:{})};
     }),
-    notice:'关键帧是 AI 设计图，不是原视频抽帧或实物依据。可选择已完成版本，经一致性审查或人工确认后创建视频参考方案；图片与视频分别授权。'};
+    notice:isAnchored(plan)?'关键帧为 AI 设计图，选择后经一致性审查或人工确认才能创建参考方案，图片与视频分别授权。':'独立 AI 设计图仅供预览，未绑定视频，不能证明商品真实外观。'};
 }
 export function createKeyframeService({videoStore,configSource,videoConfigSource=null,store=createStore(join(videoStore.root,'keyframes')),files=createKeyframeFiles(store.root),
   clientFactory=createSeedreamClient,materials=null,download=downloadImageBytes,ask=async()=>({approved:false}),host=null,pause=sleep}){
@@ -260,7 +261,7 @@ export function createKeyframeService({videoStore,configSource,videoConfigSource
     if(!Array.isArray(ids)||ids.length<1||ids.length>4||ids.some(id=>typeof id!=='string')||new Set(ids).size!==ids.length)throw Error('关键帧查询需要1–4个不同 ID');
     return store.lock(input.boardId,async()=>{
       const b=await get(input.boardId,owner),frames=ids.map(id=>frameFor(b,id)),waiting=[];
-      let errorSeen=false;
+      const failures=new Map();
       for(const f of frames){
         const job=b.jobs[f.id];
         if(job.state==='succeeded'){
@@ -269,41 +270,62 @@ export function createKeyframeService({videoStore,configSource,videoConfigSource
         }
         if(pending.has(job.state)&&validImageTaskId(job.taskId))waiting.push(f);
       }
-      const deadline=Date.now()+(input.waitSeconds??0)*1000;
+      const windowMs=(input.waitSeconds??0)*1000;
+      const deadline=Date.now()+windowMs;
+      const timeout=windowMs?AbortSignal.timeout(windowMs):null;
+      const signal=timeout&&exec?.signal?AbortSignal.any([timeout,exec.signal]):timeout??exec?.signal;
+      const cancelled=()=>({...viewBoard(b),reason:'查询已取消，保留原任务'});
+      let backoff=0;
       while(waiting.length){
-        // One shared deadline, each pending task gets a query per round.
-        // All writes remain in one board lock; one failed task does not
-        // prevent other already-paid tasks from being retrieved.
         for(const f of [...waiting]){
-          if(exec?.signal?.aborted)return {...viewBoard(b),reason:'查询取消，保留原任务'};
+          if(exec?.signal?.aborted)return cancelled();
+          if(timeout?.aborted)break;
           const job=b.jobs[f.id],config=configSource();assertImageConfig(config,b);
           const client=clientFactory(config);
+          let fallback='QUERY_FAILED';
           try{
             if(job.state!=='artifact_pending'){
-              const reply=await client.status(job.taskId,exec?.signal);
-              if(!['running','succeeded','failed'].includes(reply?.state))throw Error('状态不明');
+              const reply=await client.status(job.taskId,signal);
+              if(!['running','succeeded','failed'].includes(reply?.state))throw new ImageReadError('IMAGE_RESPONSE');
               job.state=reply.state==='succeeded'?'artifact_pending':reply.state;
-              delete job.queryError;await save(b);
+              delete job.queryError;
+              fallback='IMAGE_SAVE';
+              await save(b);
             }
             if(job.state==='artifact_pending'){
+              fallback='IMAGE_ACCESS';
               assertImageConfig(configSource(),b);
-              const raw=Buffer.from(await client.artifact(job.taskId,exec?.signal)),meta=inspectImageBytes(raw);
-              if(job.asset&&job.asset.sha256!==meta.sha256)throw Error('取回结果与原图不一致');
+              fallback='IMAGE_DOWNLOAD';
+              const raw=Buffer.from(await client.artifact(job.taskId,signal));
+              fallback='IMAGE_INVALID';
+              const meta=inspectImageBytes(raw);
+              if(job.asset&&job.asset.sha256!==meta.sha256)throw new ImageReadError('IMAGE_CHANGED');
+              fallback='IMAGE_SAVE';
               await files.save(b.id,f.id,raw);
               job.asset={...meta,sizeMismatch:b.plan.size!==meta.width+'x'+meta.height,ratioMismatch:Math.abs(meta.width/meta.height-(b.plan.ratio==='16:9'?16/9:9/16))>.03};
               job.state='succeeded';delete job.queryError;await save(b);
             }
-          }catch{
-            job.queryError=job.state==='artifact_pending'?'ARTIFACT_PENDING':'QUERY_FAILED';await save(b);errorSeen=true;
+            failures.delete(f.id);
+          }catch(error){
+            if(exec?.signal?.aborted)return cancelled();
+            job.queryError=error instanceof ImageReadError?error.code:fallback;
+            if(job.queryError!=='ARTIFACT_PENDING')failures.set(f.id,(failures.get(f.id)??0)+1);
+            await save(b);
           }
-          if(job.queryError||!pending.has(job.state))waiting.splice(waiting.indexOf(f),1);
+          const stop=job.queryError&&(!transientImageIssue(job.queryError)||
+            job.queryError!=='ARTIFACT_PENDING'&&failures.get(f.id)>=4);
+          if(stop||!pending.has(job.state))waiting.splice(waiting.indexOf(f),1);
         }
-        if(!waiting.length||Date.now()>=deadline)break;
-        try{await pause(Math.min(3000,Math.max(0,deadline-Date.now())),undefined,{signal:exec?.signal});}
-        catch{return {...viewBoard(b),reason:'查询已取消，保留原任务'};}
+        if(!waiting.length||timeout?.aborted||Date.now()>=deadline)break;
+        const retry=waiting.some(f=>b.jobs[f.id].queryError);
+        const delay=retry?Math.min(12000,2000*2**backoff):3000;
+        backoff=retry?backoff+1:0;
+        try{await pause(Math.min(delay,deadline-Date.now()),undefined,{signal});}
+        catch{if(exec?.signal?.aborted)return cancelled();break;}
         if(Date.now()>=deadline)break;
       }
-      return {...viewBoard(b),...(errorSeen?{reason:'读取原任务或取件失败；稍后查询原任务，不重新提交'}:{})};
+      const problems=frames.filter(f=>b.jobs[f.id].queryError).map(f=>f.label+'：'+imageIssue(b.jobs[f.id].queryError));
+      return {...viewBoard(b),...(problems.length?{reason:problems.join('。')+'。保留原任务，禁止重提。'}:{})};
     });
   }
   async function getImage(input,owner,exec){

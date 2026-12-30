@@ -94,7 +94,7 @@ export function assessCreativeSelection(story,brief,add){
     if(c.route==='origin_metaphor'&&!brief.request.origin)add('CREATIVE_ORIGIN_UNKNOWN','error','产地意象缺少用户已明确的产地。','先取得真实来源；否则采用不声称产地的几何或微观创意。');
     if(c.technique==='controlled_disassembly'&&!(c.feature.basis==='known_feature'&&['interior','usage'].includes(c.feature.aspect)))
       add('CREATIVE_CANDIDATE_STRUCTURE_UNKNOWN','error','候选主效果拆解商品，却没有相应已知内部或使用依据。','保留完整商品，以真实外观、表面或尺度变化替代未知结构拆解。');
-    if(c.technique==='fluid'&&!(c.feature.basis==='known_feature'&&['interior','material'].includes(c.feature.aspect))&&!/外部|外置|虚拟|创意介质|external/iu.test(c.concept))
+    if(fluidUnknown(c))
       add('CREATIVE_CANDIDATE_FLUID_UNKNOWN','error','候选液体效果没有已知内容物/材料，也未明确为外部创意介质。','核对 creativeSelection.candidates.'+index+'.concept。仅实际使用外部创意介质时明确写出外部来源，否则改用有依据的效果。');
   }
   const mismatches=[];
@@ -175,4 +175,9 @@ export function combinedPeakAdvice(technique){
   if(technique==='ordered_assembly')return '合镜用 assembly 展示有依据的汇聚并稳定落定，或提前高潮。';
   if(technique==='surface_travel')return '合镜用 reveal 让商品运动揭示表面特征后稳定收尾，或提前高潮。';
   return '将动态高潮提前一镜，末镜稳定展示结果，或用 reveal 展现真实特征变化后落定。';
+}
+
+export function fluidUnknown(c){
+  return c.technique==='fluid'&&!(c.feature?.basis==='known_feature'&&['interior','material'].includes(c.feature.aspect))&&
+    !/外部|外置|虚拟|创意介质|external/iu.test(c.concept);
 }

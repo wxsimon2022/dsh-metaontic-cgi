@@ -1,3 +1,4 @@
+import {ImageReadError} from './errors.js';
 import {lookup} from 'node:dns/promises';
 import {get} from 'node:https';
 import {isIP} from 'node:net';
@@ -19,21 +20,26 @@ export function publicIpv4(ip){
 // Pin the resolved IPv4 to the TLS connection; never forward a credential,
 // follow redirects, trust arbitrary local paths, or let DNS rebind.
 export async function downloadImageBytes(value,{signal,limit=MAX_IMAGE_BYTES,resolve=lookup,request=get}={}){
-  const url=validatePublicImageUrl(value);
+  let url;
+  try{url=validatePublicImageUrl(value);}catch{throw new ImageReadError('IMAGE_URL');}
   if(!Number.isSafeInteger(limit)||limit<1||limit>MAX_IMAGE_BYTES)throw Error('图片大小预算不合法');
   const budget=signal?AbortSignal.any([signal,AbortSignal.timeout(45000)]):AbortSignal.timeout(45000);
   budget.throwIfAborted();
   const {address}=await resolve(url.hostname,{family:4});
   budget.throwIfAborted();
-  if(!publicIpv4(address))throw Error('禁止访问非公网图片地址');
+  if(!publicIpv4(address))throw new ImageReadError('IMAGE_URL');
   return new Promise((resolve,reject)=>{
     const req=request(url,{signal:budget,agent:false,family:4,lookup:(_host,options,done)=>options?.all?done(null,[{address,family:4}]):done(null,address,4)},res=>{
       const length=Number(res.headers['content-length']??0);
-      if(res.statusCode!==200||length>limit){res.destroy();reject(Error('图片取件失败或超过大小限制'));return;}
+      if(res.statusCode!==200||length>limit){
+        res.destroy();
+        reject(new ImageReadError(length>limit?'IMAGE_SIZE':res.statusCode>=300&&res.statusCode<400?'IMAGE_URL':'IMAGE_DOWNLOAD'));
+        return;
+      }
       const chunks=[];let total=0;
       res.on('error',()=>reject(Error('图片取件失败')));
       res.on('aborted',()=>reject(Error('图片取件中断')));
-      res.on('data',chunk=>{total+=chunk.length;if(total>limit){res.destroy(Error('图片超过大小限制'));return;}chunks.push(chunk);});
+      res.on('data',chunk=>{total+=chunk.length;if(total>limit){reject(new ImageReadError('IMAGE_SIZE'));res.destroy();return;}chunks.push(chunk);});
       res.on('end',()=>length&&length!==total?reject(Error('图片长度不匹配')):resolve(Buffer.concat(chunks,total)));
     });
     req.on('error',()=>reject(Error('图片取件失败')));

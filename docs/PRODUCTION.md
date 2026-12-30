@@ -175,10 +175,14 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 | --- | --- |
 | `cgi_keyframes_config` | 只读配置、固定 1K 规格与未实测价格 |
 | `cgi_keyframes_plan` | projectId + 可选 includeProof；冻结本地关键帧方案 |
-| `cgi_keyframes_submit` | boardId + 1–4 个 frameIds；宿主批次费用确认，逐张提交 |
-| `cgi_keyframes_status` | boardId + frameId + 可选 waitSeconds (0–90)；查询原任务和取件 |
+| `cgi_keyframes_submit` | boardId + 1–4 个 frameIds；宿主确认费用后逐张提交，自动等待最多 90 秒并返回已取回的原图 |
+| `cgi_keyframes_status` | boardId、frameId 或 frameIds、可选 waitSeconds (0–90)。共享等待窗口，只查询原任务，取件后返回附件或已核实的本地文件 |
 | `cgi_keyframes_get` | 校验已保存原件，返回宿主实际图片附件或本地文件 |
 | `cgi_keyframes_boards` | 本会话 list/read，默认不返回完整提示词 |
+
+未启用视频全参考和本地图片输入时，单张主视觉预览选择 independent，仅提交 kf_hero，图片不会自动绑定视频。缺少图片配置时不提供付费出图选项。
+
+产物未就绪时在共享窗口内退避轮询。临时查询或下载失败最多连续尝试四次。权限、产物歧义、原图校验或保存失败会停止该帧的自动重试，其他帧继续。错误仅保留分类与公开提示。不得调用电脑操作或终端模拟等待，不得重新提交付费请求。
 
 ### 已核对的图片接口
 

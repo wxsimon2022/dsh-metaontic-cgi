@@ -67,6 +67,12 @@ export function summarizeTool(name,value){
   if(!value||typeof value!=='object')return '已返回结果';
   const error=errorLabels.get(value.deliveryError?.code??value.code);
   if(error)return error;
+  if(name==='cgi_keyframes_submit'||name==='cgi_keyframes_status'){
+    const results=value.deliverySummary??value.deliveries;
+    const ready=Array.isArray(results)?results.filter(r=>r?.status==='image_ready'||r?.status==='local_file_ready').length:0;
+    if(ready)return '已取回 '+ready+' 张关键帧原图';
+    if(Array.isArray(value.frames)&&value.frames.some(f=>f?.queryError))return '关键帧取件遇到问题，已保留原任务';
+  }
   if(value.deliveryError)return '原片下载未完成，原任务已保留';
   if(value.commercialReview?.status==='rework')return '成片需修订，原片已保留';
   if(value.delivery){

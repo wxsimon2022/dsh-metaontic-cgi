@@ -51,3 +51,16 @@ test('连续镜头沿用上镜出口，显式冲突立即报告且保留作者�
   assert.equal(result.shotLinkIssues[0].expected,'在盘心停稳');
   assert.equal(read().storyboard.shots[1].entryState,'悬浮');
 });
+
+test('镜头数相同，时间、动作或声音更新后同步卡片，幂等重写不刷新',()=>{
+  const {patch}=setup();
+  patch('treatment',outline);
+  const shot=(id,startMs,endMs,action)=>patch('shot',[{path:'startMs',number:startMs},{path:'endMs',number:endMs},{path:'action',text:action}],id);
+  shot(1,0,8600,'果实旋转');
+  assert.equal(shot(2,8600,15000,'稳定落下').scriptPreview.kind,'timeline');
+  assert.equal(shot(2,8600,15000,'稳定落下').scriptPreview,undefined);
+  assert.equal(shot(2,8600,15000,'紫纹清晰').scriptPreview.lines[1].text,'紫纹清晰');
+  assert.equal(shot(1,0,7800,'果实旋转').scriptPreview,undefined);
+  assert.equal(shot(2,7800,15000,'紫纹清晰').scriptPreview.lines[1].startMs,7800);
+  assert.equal(patch('treatment',[{path:'soundDesign',text:'陶盘轻响'}]).scriptPreview.sound,'陶盘轻响');
+});

@@ -1,3 +1,4 @@
+import {resolveImageConfig} from '../providers/seedream/config.js';
 import {progressText,scriptPreview} from '../shared/draft-progress.js';
 import {checkHandoffs,createDraftRecovery} from './draft-recovery.js';
 import {createReferenceVideoAnalysis,referenceVideoTools} from './reference-video.js';
@@ -26,7 +27,7 @@ import {askVideoSpecs} from './brief-question.js';
 import {createBriefSelection} from './brief-selection.js';
 import {presentPlan,splitPromptVisibility,promptVisibilitySchema,summarizeProduction} from './plan-presentation.js';
 import {createDirectorDrafts,draftGuide,DraftFieldError,directorDraftSchema,draftCompileSchema,directorDraftOpenSchema,directorDraftPatchSchema,directorDraftBatchSchema} from './director-drafts.js';
-import {writeInstructions} from './draft-contract.js';
+import {writeInstructions,parts} from './draft-contract.js';
 import {createGuideDelivery,featureSources} from './draft-guide.js';
 import {createPerformanceTracker} from './performance.js';
 import {createDirectorIntent,currentTurn,turnContext} from './director-intent.js';
@@ -182,6 +183,13 @@ export function makeTools(ctx,config={},dependencies={}) {
         const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,inlineImages:route.inlineImages===true,allowAudio:route.allowAudio}:null;
         if(creationId&&dependencies.productionTools)guides.begin(sessionOwner(exec));
         const summary=dependencies.productionTools?compactBrief(brief):brief;
+        if(summary.visualPreview){
+          let enabled=false;
+          try{enabled=(dependencies.imageConfigSource?.()??resolveImageConfig(resolved)).configured===true;}catch{}
+          if(!resolved?.configured)enabled=false;
+          if(!enabled)summary.visualPreview={...summary.visualPreview,options:summary.visualPreview.options.filter(o=>o.id==='quick'),
+            suggestedMode:'quick',reason:'图片或视频渠道未配置完整，暂不提供付费主视觉选项。'};
+        }
         const continuing=creationId&&briefMode!=='new';
         const resumableProject=continuing&&intent.activeProject?.(exec);
         const resumableDraft=continuing&&intent.activeDraft?.(exec);
@@ -227,7 +235,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_draft_batch',output:draftWriteOutput,
-      description:'未知路径或枚举先查 cgi_director_draft_fields。批量短字段草稿：同一 draftId 的 packets。'+writeInstructions+'原子写入。resend_batch 修正后整批重发，split_request 拆小请求。JSON传输失败查 status 再用微包。无生成或计费。',
+      description:'未知路径或枚举先查 cgi_director_draft_fields。同一草稿合并多镜 packets，优先 values 扁平键值，分段和删除用 fields。'+writeInstructions+'原子写入。resend_batch 修正后整批重发，split_request 拆小请求。JSON传输失败查 status 再用微包。无生成或计费。',
       parameters:directorDraftBatchSchema,
       execute(args,exec){return writeDraft('batch',args,exec);},
     },
@@ -262,6 +270,13 @@ export function makeTools(ctx,config={},dependencies={}) {
         try{
           drafts.assertCreation?.(draftId,owner,intent.creationId?.(exec));
           const draft=drafts.read(draftId,owner,{production:true});
+          const motion=draft.storyboard.visualDesign?.motionDesign;
+          if(motion){
+            const missing=parts.motionArt.required.filter(key=>!motion.art?.[key]?.trim());
+            if(missing.length)return finish({status:'needs_revision',canPrepare:false,quality:{readyForReview:false,
+              issues:missing.map(path=>({code:'MOTION_ART_REQUIRED',severity:'error',section:'motionArt',path,
+                message:'请合并补齐 motionArt.'+path+' 后再校验。'}))}});
+          }
           const blocked=checkHandoffs(draft);
           if(blocked)return finish(blocked);
           const compact=drafts.compactMode?.(draftId,owner)===true&&includeDetails!==true;

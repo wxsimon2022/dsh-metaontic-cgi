@@ -344,6 +344,15 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     const written=packets.map((raw,i)=>{
       const index=batch?i:undefined;
       try{
+        if(batch&&isObject(raw)&&own(raw,'values')){
+          const {values,...rest}=raw;
+          if(!isObject(values)||own(rest,'fields'))throw Error('values 用扁平路径键值，与 fields 二选一');
+          const fields=Object.entries(values).map(([path,value])=>{
+            const type=Array.isArray(value)?'texts':typeof value==='boolean'?'flag':typeof value==='number'?'number':'text';
+            return {path,[type]:value};
+          });
+          raw={...rest,fields};
+        }
         if(batch)checkKeys(raw,['section','entryId','shotNo','fields']);
         const packet=validatePacket(raw);
         const fields=applyPacket(source,fragments,packet,issues,index);
@@ -387,7 +396,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
       }
       if(written.some(p=>p.section==='shot'||p.section==='treatment')){
         const next=draftScript(source,fragments),prior=draftScript(d.source,d.fragments);
-        if(next&&(!prior||next.kind==='timeline'&&(prior.kind!=='timeline'||next.lines.length!==prior.lines.length))){
+        if(next&&!isDeepStrictEqual(next,prior)&&(!prior||next.kind==='timeline')){
           guidance.scriptPreview=next;
           guidance.progressSummary??=next.kind==='timeline'?'分镜时间线已暂存。':'脚本初稿已暂存。';
           guidance.progressHint=next.kind==='outline'?'脚本已暂存。现在用三句中文展示开场、展开和收尾，再继续分镜，不等确认。':'分镜脚本已暂存。按 shotLinkIssues 修正衔接，继续校验。';
@@ -433,6 +442,8 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
       if(input.section==='campaign'&&op?.path==='shift.visibleChange')return {...op,path:'shift.visualChange'};
       if(input.section==='visualDesign'&&typeof op?.path==='string'&&/^(candidates|selectedRoute|selectionReason|artLock)(\.|$)/.test(op.path))
         return {...op,path:'creativeSelection.'+op.path};
+      if(input.section==='visualDesign'&&typeof op?.path==='string'&&/^(openingImage|heroComposition|peak)(\.|$)/.test(op.path))
+        return {...op,path:'productionDesign.'+op.path};
       return op;
     });
     for(const [field,op] of fields.entries()){
@@ -518,6 +529,16 @@ function deriveExactFields(source){
   for(const shot of s.shots){
     if(typeof shot.action==='string'&&shot.action.length<=parts.shot.properties.beat.properties.visibleChange.maxLength)fill(shot.beat,'visibleChange',shot.action);
   }
+  // Reuse authored values only on the derived copy. Explicit edits always win.
+  for(const event of v.motionDesign?.events??[]){
+    const effect=v.effects?.find(e=>e.shotId===event.shotId);
+    if(effect?.element)fill(event,'element',effect.element);
+    if(event.kind==='hold')fill(event,'tempo','hold');
+  }
+  if(selected?.technique){
+    const effect=v.effects?.find(e=>e.shotId===v.climaxShotId);
+    fill(effect,'technique',selected.technique);
+  }
   const proof=s.campaign?.evidence?.filter(e=>e?.kind==='observable_feature');
   if(proof?.length===1&&proof[0].observation===v.productIdea?.feature?.statement)
     fill(v.productIdea,'proofShotId',proof[0].shotId);
@@ -549,6 +570,13 @@ function preflight(source){
   };
   visit(source.creative.treatment,treatmentSchema,'treatment');
   const sb=source.storyboard;
+  const motion=sb.visualDesign?.motionDesign;
+  if(motion){
+    if(!motion.art)missing.push('motionArt');
+    else visit(motion.art,parts.motionArt,'motionArt');
+    for(const shot of sb.shots)if(!motion.events.some(e=>e.shotId===shot.id)&&missing.length<60)
+      missing.push('motionEvent.'+shot.id);
+  }
   if(!sb.visualBible.style)missing.push('style');else visit(sb.visualBible.style,vb.style,'style');
   for(const [key,part] of [['subjects','subject'],['locations','location']]){
     if(!sb.visualBible[key].length)missing.push(part);

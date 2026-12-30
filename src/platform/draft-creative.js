@@ -1,5 +1,6 @@
-import {peakConflict,combinedPeakAdvice} from '../businesses/director/cgi-creative-lab.js';
-import {matchesProductName,revealSupported} from '../businesses/director/product-idea.js';
+import {parts} from './draft-contract.js';
+import {fluidUnknown,peakConflict,combinedPeakAdvice} from '../businesses/director/cgi-creative-lab.js';
+import {effectOnly,matchesProductName,revealSupported} from '../businesses/director/product-idea.js';
 import {allowedPeakTargets} from '../businesses/director/cgi-production-design.js';
 import {activeMotions,flatRhythm,stableHeroKind} from '../businesses/director/motion-design.js';
 
@@ -20,8 +21,16 @@ export function creativeWarnings({storyboard:s,creative,title}){
   const v=s.visualDesign,idea=v?.productIdea,product=primaryProduct(s);
   if(product?.name&&creative.request.subject&&!matchesProductName(product.name,creative.request))
     add('CGI_IDEA_IDENTITY_MISMATCH','subject.'+product.id+'.name','核心商品名应为「'+creative.request.subject+'」，外观与示意说明另填 appearance、knowledge。');
+  for(const subject of s.visualBible.subjects){
+    if(subject.knowledge?.identityKind==='specific'&&subject.knowledge.facts?.some(f=>f.basis==='general'))
+      add('PRODUCT_SPECIFIC_GUESS','subject.'+subject.id+'.knowledge.facts','具体商品不能把常识当事实。缺依据时保留原名，外观按示意处理，未知项放入 unknowns。');
+  }
   const selection=v?.creativeSelection;
   const selected=selection?.candidates?.find(c=>c?.route===selection.selectedRoute);
+  selection?.candidates?.forEach((c,index)=>{
+    if(c?.concept&&c.feature?.basis&&fluidUnknown(c))
+      add('CREATIVE_CANDIDATE_FLUID_UNKNOWN','visualDesign.creativeSelection.candidates.'+index+'.concept','无法证明内部液体。若实际为外附介质，请写明来源，否则换用有依据的效果。');
+  });
   const type=idea?.climaxType,feature=idea?.feature??selected?.feature,target=v?.productionDesign?.peak?.target;
   if(feature?.basis&&type){
     const known=product?.knowledge?.facts?.some(f=>f?.aspect===feature.aspect&&f.statement===feature.statement);
@@ -37,6 +46,22 @@ export function creativeWarnings({storyboard:s,creative,title}){
   const hero=events.find(e=>e.shotId===heroId);
   const end=creative.request.durationSeconds*1000;
   const peak=s.shots.find(shot=>shot.id===v?.climaxShotId);
+  if(events.length){
+    const missing=parts.motionArt.required.filter(k=>!v.motionDesign.art?.[k]?.trim());
+    if(missing.length)add('MOTION_ART_REQUIRED','motionArt','请合并补齐 motionArt 的 '+missing.join('、')+'。');
+  }
+  if(peak){
+    const technique=v.effects?.find(e=>e.shotId===peak.id)?.technique??selected?.technique;
+    if(type&&peak.beat?.subjectMotion&&effectOnly(type,technique,peak.beat.subjectMotion,v.approach,creative.request))
+      add('CGI_IDEA_EFFECT_ONLY','effect.'+peak.id+'.technique','当前高潮主效果与商品动作不符。用商品真实动作或表面特征驱动转折，同步选中候选、特效与动作节拍。');
+    for(const [key,path] of [['start','entryState'],['end','exitState']]){
+      const state=v.productionDesign?.peak?.[key];
+      if(state&&peak[path]&&state!==peak[path])add('CGI_PEAK_STATE_CONFLICT','visualDesign.productionDesign.peak.'+key,'与 '+peak.id+'.'+path+' 不一致，按实际画面同步。');
+    }
+    const proof=s.shots.find(shot=>shot.id===idea?.proofShotId);
+    if(proof?.beat?.roles&&(!proof.beat.roles.includes('evidence')||proof.startMs>peak.startMs))
+      add('CGI_IDEA_PROOF_CHAIN','shot.'+proof.id+'.beat.roles','商品证据镜头应在高潮前或与高潮同镜，核对 evidence 角色和实际可见商品。');
+  }
   if(peak?.beat?.subjectMotion&&selected&&events.some(e=>e.shotId===peak.id&&e.kind&&e.carrier)){
     const conflict=peakConflict(s,selected);
     if(conflict)add('CREATIVE_EFFECT_EVENT_MISMATCH','shot.'+peak.id+'.beat.subjectMotion',conflict.message+'。'+conflict.recommendation);

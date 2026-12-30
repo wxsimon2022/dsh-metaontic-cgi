@@ -55,7 +55,9 @@ test('写入即提示高潮依据、载体、重复运动和末镜不稳，修�
     patch('shot',[{path:'endMs',number:shotNo*5000}],{shotNo});
     patch('motionEvent',[text('kind','gravity'),text('tempo','accelerate')],{shotNo});
   }
-  assert.deepEqual(codes(status()).sort(),['MOTION_HERO_UNSTABLE','MOTION_RHYTHM_FLAT']);
+  assert.deepEqual(codes(status()).sort(),['MOTION_ART_REQUIRED','MOTION_HERO_UNSTABLE','MOTION_RHYTHM_FLAT']);
+  assert(status().preflight.missing.includes('motionArt'));
+  patch('motionArt',['motif','graphicSpace','depth','typographyZone'].map(k=>text(k,'暗场连续背景')));
   patch('motionEvent',[text('kind','pose')],{shotNo:3});
   patch('motionEvent',[text('kind','scale'),text('tempo','steady')],{shotNo:2});
   assert.deepEqual(codes(status()),[]);
@@ -137,4 +139,37 @@ test('编译卡仅在重构、暂停或真实预览通过时展示，保留原�
   assert.match(show({quality:{readyForReview:true},previewDigest:'test'}),/待展示和确认/);
   assert.match(show({recovery:{redesignShotId:'shot_3'}}),/重新设计/);
   assert.match(show({recovery:{stopRetry:true}}),/暂停/);
+});
+
+test('多镜合写兼容短路径、错误事务回滚及字段复用',()=>{
+  const {batch,read}=setup();
+  const packets=[
+    {section:'visualDesign',values:{openingImage:'果皮起伏','peak.start':'整果慢旋','peak.end':'紫纹归位'}},
+    {section:'shot',shotNo:1,values:{action:'整果旋转',endMs:15000,subjectIds:['fruit']}},
+    {section:'effect',shotNo:1,values:{element:'果皮紫纹'}},
+    {section:'motionEvent',shotNo:1,values:{kind:'hold'}},
+    {section:'motionArt',values:{graphicSpace:'自然连续'}},
+  ];
+  assert(batch(packets).committed);
+  const story=read();
+  assert.equal(story.visualDesign.productionDesign.peak.end,'紫纹归位');
+  assert.equal(story.visualDesign.motionDesign.events[0].element,'果皮紫纹');
+  assert.equal(story.visualDesign.motionDesign.events[0].tempo,'hold');
+  assert.throws(()=>batch([{section:'shot',shotNo:1,values:{action:'回滚','camera.unknown':3}}]));
+  assert.throws(()=>batch([{...packets[0],fields:[]}]));
+  assert.deepEqual(read(),story);
+});
+
+test('主视觉选项取决于图片配置和视频绑定能力，长片不推荐单段预演',async()=>{
+  const {makeTools}=await import('../src/platform/dsh.js');
+  const {resolveConfig}=await import('../src/providers/seedance/config.js');
+  for(const [enabled,binding,duration,expected] of [[true,false,15,['quick','independent']],[false,true,15,['quick']],[true,true,15,['quick','master_only','anchored']],[true,true,30,['quick']]]){
+    const tools=makeTools({}, {},{productionTools:true,
+      configSource:()=>resolveConfig({apiKey:'fixture',referenceImages:binding,inlineImages:binding},{}),
+      imageConfigSource:()=>({configured:enabled})});
+    const exec={agent:{session:{id:'choice',header:{agentPreset:'metaontic-cgi-director'}}}};
+    const b=await tools.find(t=>t.name==='cgi_director_brief').execute({scene:'food',subject:'人参果',goal:'商品广告大片',visualApproach:'cgi_tvc',durationSeconds:duration,ratio:'16:9'},exec);
+    assert.deepEqual(b.visualPreview.options.map(o=>o.id),expected);
+    assert(expected.includes(b.visualPreview.suggestedMode));
+  }
 });
