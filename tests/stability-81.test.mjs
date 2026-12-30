@@ -35,7 +35,7 @@ test('DSH 草稿：有效中文数组、长文本、整批回滚、纠正与重�
   for(let i=0;i<2;i++)assert.equal(run('draft_batch',batch).status,'written');
   assert.equal(read().shots.length,1);assert.equal(read().shots[0].action,long);
   assert.equal(read().visualBible.style.mood,'暖调');
-  const overflow=run('draft_patch',{...input,fields:Array(7).fill({path:'appearance',text:'果'.repeat(240)})});
+  const overflow=run('draft_patch',{...input,fields:Array(30).fill({path:'appearance',text:'果'.repeat(240)})});
   assert.equal(overflow.retry,'split_request');assert.equal(overflow.committed,false);
   assert.equal(read().visualBible.subjects[0].appearance,undefined);
 });

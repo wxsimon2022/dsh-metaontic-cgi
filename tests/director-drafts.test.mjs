@@ -258,7 +258,7 @@ test('短字段写入原子性、过长拦截、幂等续段、未完禁止读�
  write([{path:'camera.path',text:'横移跟拍'},{path:'startMs',number:0}]);
  for(const op of [{path:'__proto__.oops',text:'bad'},{path:'camera.constructor',text:'bad'},{path:'id',text:'新版ID'},{path:'camera.size',text:'unknown'},{path:'dialogue.3.line',text:'bad'},{path:'startMs',text:'0'},{path:'action',text:'x'.repeat(501)}])
    assert.throws(()=>write([op]));
- assert.throws(()=>write(Array.from({length:7},()=>({path:'action',text:'字'.repeat(240)}))),/参数超限/);
+ assert.throws(()=>write(Array.from({length:30},()=>({path:'action',text:'字'.repeat(240)}))),/参数超限/);
  assert.equal({}.oops,undefined);
  const shot=d.read(draftId,owner).storyboard.shots[0];
  assert.equal(shot.startMs,0);assert.equal(shot.camera.path,'横移跟拍');
@@ -422,7 +422,7 @@ test('长包按字段规范和 UTF-8 总字节校验，批量错误回滚，独�
  }
 });
 
-test('批量草稿超过2400字符仍可按字节安全写入，超4800字节整批拒绝',()=>{
+test('批量草稿按字节分组，跨组失败回滚，超过总容量拒绝',()=>{
  const d=createDirectorDrafts(),owner='a',{draftId}=d.open({title:'樱桃',compact:true},{subject:'樱桃'},owner);
  const packets=[12,8,5,6].map((count,i)=>({section:'treatment',fields:Array.from({length:count},(_,j)=>({
    path:['hook','development','ending','visualStyle'][i],text:'果'.repeat(24)+'a'.repeat(14),chunk:j,more:j<count-1
@@ -434,8 +434,20 @@ test('批量草稿超过2400字符仍可按字节安全写入，超4800字节整
  const before=d.read(draftId,owner);
  assert.equal(before.creative.treatment.hook,packets[0].fields.map(f=>f.text).join(''));
  for(const p of packets)for(const field of p.fields)field.text='果'.repeat(70);
- assert.throws(()=>d.batch(args,owner),/4800/);
+ assert.throws(()=>d.batch(args,owner),/重试内容不一致/);
+ const fields=Array.from({length:8},(_,i)=>({path:'action',text:'果'.repeat(250)+i}));
+ const input={draftId,packets:[{section:'shot',shotNo:1,fields}]};
+ assert(Buffer.byteLength(JSON.stringify(input))>4800);
+ const invalid=structuredClone(input);
+ invalid.packets[0].fields[7].path='bad';
+ assert.throws(()=>d.batch(invalid,owner),e=>e.result.issues[0].field===7);
  assert.deepEqual(d.read(draftId,owner),before);
+ assert.equal(d.batch(input,owner).committed,true);
+ assert.equal(d.read(draftId,owner).storyboard.shots[0].action,fields.at(-1).text);
+ const saved=d.read(draftId,owner);
+ const huge={draftId,packets:Array(4).fill(input.packets[0])};
+ assert.throws(()=>d.batch(huge,owner),/19200/);
+ assert.deepEqual(d.read(draftId,owner),saved);
 });
 
 test('生产工具离线回归：拒绝错误写入后重试、编译、按摘要保存并读取',async t=>{

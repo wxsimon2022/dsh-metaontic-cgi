@@ -238,6 +238,19 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_compile_draft',
+      output:{
+        schema:{type:'object'},
+        render:(_args,value)=>[{type:'text',text:JSON.stringify(value)}],
+        presentationMeta(_args,value){
+          if(value?.quality?.readyForReview&&value.previewDigest)
+            return {metaonticCgiProgress:'分镜已通过方案校验，待展示和确认。'};
+          if(value?.recovery?.stopRetry)
+            return {metaonticCgiProgress:'同一问题仍未解决，已暂停自动重试，保留当前草稿。'};
+          if(value?.recovery?.redesignShotId)
+            return {metaonticCgiProgress:'高潮与商品动作仍有冲突，需要重新设计相关镜头。'};
+          return {};
+        }
+      },
       description:'推荐的正式制作编译入口，只传实际草稿 draftId，不重发分镜。与 cgi_director_compile 执行完全相同的校验、素材绑定、质量规则及 Seedance 编译；错误按字段修复暂存模块后重试。禁止用系统工具查找插件源码、日志或草稿文件。正常制作省略 includePrompts，用户明确索取才 true。返回 previewDigest；质量通过后先展示方案，用户确认方案或明确要求保存后才以 draftId、previewDigest 调用 cgi_video_prepare_draft。',
       parameters:promptVisibilitySchema({...draftCompileSchema,properties:{...draftCompileSchema.properties,includeDetails:{type:'boolean'}}}),
       execute(args,exec){

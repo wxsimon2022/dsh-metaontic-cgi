@@ -1,6 +1,6 @@
 import {creativeSchema,treatmentSchema} from '../businesses/director/schema.js';
 import {directorShotSchema,storyboardSchema,visualBibleSchema,visualDesignSchema} from '../businesses/director/storyboard-schema.js';
-export const draftBatchLimits=Object.freeze({packets:4,bytes:4800});
+export const draftBatchLimits=Object.freeze({packets:4,bytes:19200,groupBytes:4800});
 export const draftPacketLimits=Object.freeze({text:1000,fields:48,chunkFields:12,items:120,path:120,entryId:80});
 const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
 const str={type:'string'},sb=storyboardSchema.properties,vb=visualBibleSchema.properties,vd=visualDesignSchema.properties,md=vd.motionDesign.properties;
@@ -40,4 +40,4 @@ export const listSections=Object.fromEntries(Object.entries({
   subject:vb.subjects,location:vb.locations,shot:sb.shots,reference:sb.references,
   group:sb.groups,effect:vd.effects,motionEvent:md.events
 }).map(([name,node])=>[name,[node.items.properties.id?'id':'shotId',node.maxItems]]));
-export const writeInstructions='每包最多'+draftPacketLimits.fields+'字段，内部自动分组，单次最多'+draftBatchLimits.bytes+' UTF-8字节，批量最多'+draftBatchLimits.packets+'包。text 最多'+draftPacketLimits.text+'字符，具体字段以字段定义为准。长文可用 chunk 连续分段。';
+export const writeInstructions='每包最多'+draftPacketLimits.fields+'字段，内部按'+draftBatchLimits.groupBytes+'字节自动分组，empty=true 可清除可选字段，单次最多'+draftBatchLimits.bytes+' UTF-8字节，批量最多'+draftBatchLimits.packets+'包。text 最多'+draftPacketLimits.text+'字符，具体字段以字段定义为准。长文可用 chunk 连续分段。';

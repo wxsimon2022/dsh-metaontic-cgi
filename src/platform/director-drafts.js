@@ -123,6 +123,7 @@ function fieldHint(schema,identity){
 function leafTarget(parent,key,schema,path,identity){
   if(typeof path!=='string'||path.length>draftPacketLimits.path)throw Error('短字段路径无效');
   const root=parent[key];
+  let optional=false;
   const tokens=path===''?[]:path.split('.');
   if(tokens.length>12||tokens.some(x=>!x||['__proto__','prototype','constructor'].includes(x))||identity&&tokens[0]===identity)
     throw Error('短字段路径无效；条目 ID 固定');
@@ -135,10 +136,11 @@ function leafTarget(parent,key,schema,path,identity){
       if(!Number.isSafeInteger(index)||index>= (schema.maxItems??120)||index>container.length)throw Error('数组索引无效；请按顺序写入，不允许跳项');
       next=schema.items;
     }else throw Error('短字段不属于导演规范。'+fieldHint(schema,parent[key]===root?identity:null));
+    optional=schema.type==='object'&&Array.isArray(schema.required)&&!schema.required.includes(token);
     parent=container;key=index;schema=next;
     if(!own(parent,key)&&(schema.type==='object'||schema.type==='array'))parent[key]=schema.type==='object'?{}:[];
   }
-  return {parent,key,schema};
+  return {parent,key,schema,optional};
 }
 const shortText=x=>typeof x==='string'&&[...x].length<=draftPacketLimits.text;
 function validString(schema,value){
@@ -167,6 +169,15 @@ function writeField(target,op,fragments,fragmentKey){
     validString(schema,value);
     state.chunks.push({text:op.text,more:op.more===true});state.done=op.more!==true;
     fragments.set(fragmentKey,state);parent[key]=value;return;
+  }
+  if(type==='empty'&&op.empty===true&&target.optional&&schema.type!=='array'){
+    const [section,id,path]=JSON.parse(fragmentKey);
+    for(const k of fragments.keys()){
+      const [s,i,p]=JSON.parse(k);
+      if(section===s&&id===i&&(p===path||p.startsWith(path+'.')))fragments.delete(k);
+    }
+    delete parent[key];
+    return;
   }
   let value=op[type];
   if(type==='text'&&schema.type==='string'&&shortText(value))validString(schema,value);
@@ -337,7 +348,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
         issues.push({code:'DRAFT_PACKET',...(batch?{packet:i}:{}),message:(batch?'packets['+i+'] ':'')+error.message});
       }
     });
-    if(issues.length)throw new DraftFieldError(issues,batch,packets.some(p=>p?.fields?.length>draftPacketLimits.fields));
+    if(issues.length)throw new DraftFieldError(issues,batch,issues.some(i=>i.code==='DRAFT_LIMIT')||packets.some(p=>p?.fields?.length>draftPacketLimits.fields));
     const guidance=d.compact?draftGuide.guide(source,d.source):{};
     const view=d.compact?linkedView(source):source;
     if(d.compact){
@@ -353,6 +364,17 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
         const chars=Array.from(source.creative.treatment.coreMessage);
         guidance.progressSummary=chars.slice(0,160).join('')+(chars.length>160?'…':'');
         guidance.progressHint='核心信息、开场和结尾已暂存。简述创意后继续分镜，不等确认。';
+      }else{
+        const stage=s=>{
+          const shots=s.storyboard.shots;
+          if(!shots.length)return 0;
+          const complete=shots.every(x=>x.action&&x.camera?.composition&&x.beat?.subjectMotion);
+          return complete&&shots.some(x=>x.endMs===s.creative.request.durationSeconds*1000)?2:1;
+        };
+        const next=stage(source);
+        if(next>stage(d.source)){
+          guidance.progressSummary=next===2?'已暂存 '+source.storyboard.shots.length+' 个镜头的动作与构图，接下来核对衔接和高潮。':'分镜已开始暂存，正在安排商品动作、构图和镜头节奏。';
+        }
       }
     }
     commit(d,source,fragments);
@@ -365,17 +387,29 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
   const batch=(input,owner)=>write(input,owner,true);
   function applyPacket(source,fragments,input,issues,packet){
     const fields=[];
-    const size=draftPacketLimits.chunkFields;
-    for(let i=0;i<input.fields.length;i+=size){
-      fields.push(...applyFields(source,fragments,{...input,fields:input.fields.slice(i,i+size)},issues,packet));
+    // Split on field boundaries only. All groups share the uncommitted clone.
+    let group=[],bytes=2;
+    const flush=()=>{
+      fields.push(...applyFields(source,fragments,{...input,fields:group},issues,packet,fields.length));
+      group=[];bytes=2;
+    };
+    for(const op of input.fields){
+      const size=Buffer.byteLength(JSON.stringify(op)??'null');
+      if(size+2>draftBatchLimits.groupBytes){
+        issues.push({code:'DRAFT_LIMIT',section:input.section,message:'单字段超过'+draftBatchLimits.groupBytes+'字节，文本请分段，数组请逐项写入。'});
+        return fields;
+      }
+      if(group.length&&(group.length>=draftPacketLimits.chunkFields||bytes+size+1>draftBatchLimits.groupBytes))flush();
+      bytes+=size+(group.length?1:0);group.push(op);
     }
+    if(group.length)flush();
     if(input.section==='motionEvent'&&fields.some(f=>f?.path==='kind')&&!fields.some(f=>f?.path==='turnMs'&&own(f,'number'))){
       const [root,key]=sectionTarget(source,input.section,input.entryId);
       if(root[key].kind==='hold')delete root[key].turnMs;
     }
     return fields;
   }
-  function applyFields(source,fragments,input,issues,packet){
+  function applyFields(source,fragments,input,issues,packet,offset){
     const [root,key]=sectionTarget(source,input.section,input.entryId);
     const identity=listSections[input.section]?.[0];
     const fields=input.fields.map(op=>{
@@ -408,7 +442,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
         writeField(target,op,fragments,JSON.stringify([input.section,input.entryId??'',op.path]));
       }catch(error){
         const hint=target?'。'+fieldHint(target.schema,path?null:identity):'';
-        issues.push({field,code:!target?'DRAFT_PATH':target.schema.enum?'DRAFT_ENUM':own(op,'chunk')?'DRAFT_CHUNK':'DRAFT_VALUE',...(packet===undefined?{}:{packet}),section:input.section,path,message:label+' '+error.message+hint});
+        issues.push({field:offset+field,...(input.entryId?{entryId:input.entryId}:{}),code:!target?'DRAFT_PATH':target.schema.enum?'DRAFT_ENUM':own(op,'chunk')?'DRAFT_CHUNK':'DRAFT_VALUE',...(packet===undefined?{}:{packet}),section:input.section,path,message:label+' '+error.message+hint});
       }
     }
     return fields;

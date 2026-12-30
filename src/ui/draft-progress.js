@@ -5,7 +5,7 @@ function fromEvent(event){
   if(event?.type!=='tool/result'||!Number.isSafeInteger(event.seq)||event.seq<0||
     !Number.isSafeInteger(d?.turn)||d.turn<0||m?.role!=='tool'||m.source?.kind!=='tool'||m.isError||d.isError)return null;
   const name=d.name??d.call?.name??m.source.name;
-  if(name!==undefined&&!['cgi_director_draft_patch','cgi_director_draft_batch'].includes(name))return null;
+  if(name!==undefined&&!['cgi_director_draft_patch','cgi_director_draft_batch','cgi_director_compile_draft'].includes(name))return null;
   return progressText(d.meta?.metaonticCgiProgress);
 }
 export const progressDefinition={
@@ -26,7 +26,7 @@ export function mountDraftProgress(scope,conversation,React){
   },({node})=>{
     const text=progressText(node?.data?.summary);
     return text?React.createElement('section',{role:'status',style:{borderLeft:'3px solid currentColor',padding:'4px 12px',overflowWrap:'anywhere'}},
-      React.createElement('strong',null,'创意已暂存 · 尚未生成视频'),
+      React.createElement('strong',null,'方案进度 · 尚未生成视频'),
       React.createElement('div',{style:{marginTop:4}},text)):null;
   })),'metaontic-cgi: draft progress card');
 }

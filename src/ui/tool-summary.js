@@ -22,6 +22,9 @@ export const toolTitles=Object.freeze({
 });
 
 const errorLabels=new Map([
+  ['SHOT_TIMELINE','正在核对相邻镜头的时间'],
+  ['SHOT_CONTINUITY','正在核对镜头间的场景与状态'],
+  ['CREATIVE_EFFECT_EVENT_MISMATCH','商品动作与高潮设计不一致'],
   ['CGI9_PLACEHOLDER','请移除未要求的分屏或占位'],
   ['CGI9_SWAPPABLE','创意缺少商品独有特征'],
   ['CGI9_NO_PROOF','请补充可见的商品卖点'],

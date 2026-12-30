@@ -186,3 +186,31 @@ test('同一错误第三次停止重试，成功后恢复，写入与编译分�
   time+=300001;
   assert.equal(fail().attempts,1);
 });
+
+test('第三镜错误不受其他镜头、警告和报错顺序变化影响，修复后计数清零',async()=>{
+  const {createDraftRecovery}=await import('../src/platform/draft-recovery.js');
+  const tracker=createDraftRecovery();
+  const issue=(id,code='CREATIVE_EFFECT_EVENT_MISMATCH')=>({code,shotIds:[id],severity:'error'});
+  const run=(...issues)=>tracker.track('owner','draft','compile',{status:'needs_revision',quality:{issues}}).recovery;
+  const warning={code:'MISSING',severity:'warning'};
+  const a=issue('shot_3');
+  assert.equal(run(a,warning,issue('shot_2')).attempts,1);
+  assert.equal(run(warning,{...a,message:'载体已变化'},a).redesignShotId,'shot_3');
+  assert.equal(run(issue('shot_3','MOTION_HERO_UNSTABLE'),a).stopRetry,true);
+  assert.equal(run(warning,issue('shot_2')).attempts,1);
+  assert.equal(run(a).attempts,1);
+});
+test('一次指出所有连续镜头断点，明确相邻镜头和字段',async()=>{
+  const {checkHandoffs}=await import('../src/platform/draft-recovery.js');
+  const shots=[{id:'a',locationId:'x',exitState:'落下'},{id:'b',transitionIn:'continuous',locationId:'y',entryState:'悬浮'}];
+  const result=checkHandoffs({storyboard:{shots}});
+  assert.deepEqual(result.quality.issues.map(i=>i.path),['locationId','entryState']);
+  assert.match(result.quality.issues[1].message,/a 的 exitState/);
+});
+
+test('时间轴重叠和空隙同时给出镜号及相邻端点',async()=>{
+  const {checkHandoffs}=await import('../src/platform/draft-recovery.js');
+  const shots=[{id:'a',startMs:0,endMs:3000},{id:'b',startMs:2900,endMs:6000},{id:'c',startMs:6300}];
+  assert.deepEqual(checkHandoffs({storyboard:{shots}}).quality.issues.map(i=>[i.entryId,i.actual,i.expected]),
+    [['b',2900,3000],['c',6300,6000]]);
+});

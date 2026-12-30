@@ -93,3 +93,48 @@ test('导演工作流统一使用宿主弹窗，禁止文字追问回退',async(
     assert.doesNotMatch(text,/不可用则用文字|用文字询问|则文字询问|等待文字答复/);
   }
 });
+
+test('分镜进度随真实写入更新，允许清除可选停留说明及未完片段，必填字段不可删',()=>{
+  const {patch,read,status}=setup();
+  const shot=fields=>patch('shot',fields,{shotNo:1});
+  const first=shot([text('action','人参果的紫纹逐渐显露')]);
+  assert.match(first.progressSummary,/分镜/);
+  const finish=shot([{path:'endMs',number:15000},text('camera.composition','整果居中'),text('beat.subjectMotion','subject'),
+    {...text('beat.holdReason','等待'),chunk:0,more:true}]);
+  assert.match(finish.progressSummary,/1 个镜头/);
+  assert.equal(status().unfinishedCount,1);
+  assert.equal(shot([{path:'beat.holdReason',empty:true}]).progressSummary,undefined);
+  assert.equal(status().unfinishedCount,0);
+  assert(!Object.hasOwn(read().shots[0].beat,'holdReason'));
+  assert.throws(()=>shot([{path:'beat.subjectMotion',empty:true}]));
+  assert.equal(read().shots[0].beat.subjectMotion,'subject');
+});
+test('合镜高潮在写入时即可定位环境扫光与商品动作冲突',()=>{
+  const {patch,status}=setup();
+  patch('visualDesign',[text('approach','cgi_tvc'),text('climaxShotId','shot_1'),text('heroShotId','shot_1'),
+    text('creativeSelection.selectedRoute','micro_world'),text('creativeSelection.candidates.0.route','micro_world'),
+    text('creativeSelection.candidates.0.technique','surface_travel')]);
+  patch('shot',[text('beat.subjectMotion','environment'),{path:'endMs',number:15000}],{shotNo:1});
+  const event=patch('motionEvent',[text('kind','reveal'),text('carrier','product')],{shotNo:1});
+  const conflict=event.creativeWarnings.find(w=>w.code==='CREATIVE_EFFECT_EVENT_MISMATCH');
+  assert.match(conflict.message,/beat.subjectMotion.*environment.*subject/);
+  assert.match(conflict.message,/reveal/);
+  patch('shot',[text('beat.subjectMotion','subject'),text('action','果实倾转露出紫纹再平稳落定')],{shotNo:1});
+  assert(!codes(status()).includes('CREATIVE_EFFECT_EVENT_MISMATCH'));
+});
+
+test('编译卡仅在重构、暂停或真实预览通过时展示，保留原始工具数据',async()=>{
+  const {makeTools}=await import('../src/platform/dsh.js');
+  const name='cgi_director_compile_draft';
+  const output=makeTools({}, {},{productionTools:true}).find(t=>t.name===name).output;
+  const show=value=>{
+    const meta=output.presentationMeta({},value);
+    assert.deepEqual(JSON.parse(output.render({},value)[0].text),value);
+    const event={type:'tool/result',seq:5,data:{turn:1,name,meta,message:{role:'tool',source:{kind:'tool'}}}};
+    return progressDefinition.start(null,{event}).summary;
+  };
+  assert.equal(show({quality:{readyForReview:true}}),null);
+  assert.match(show({quality:{readyForReview:true},previewDigest:'test'}),/待展示和确认/);
+  assert.match(show({recovery:{redesignShotId:'shot_3'}}),/重新设计/);
+  assert.match(show({recovery:{stopRetry:true}}),/暂停/);
+});

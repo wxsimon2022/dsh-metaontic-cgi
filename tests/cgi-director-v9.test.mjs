@@ -120,6 +120,7 @@ test('人参果滚动时背景换焦、否定细节和镜头标签均不能作�
     assert(codes.includes('CGI9_NO_PROOF'),text);
     assert.equal(metrics.proofMs,0);assert.equal(metrics.travelMs,3000);
   }
+  assert.equal(assess('人参果滚动，墨紫纵纹随果身旋转依次进入光束，每条纹路由暗到亮').metrics.proofMs,3000);
   assert.equal(assess('果实沿沙坡滚动，露出果皮上的紫色纵纹').metrics.proofMs,3000);
   for(const text of ['背景逐渐清晰','紫色纵纹的果实沿沙坡滚动','人参果沿沙坡滚动时背景纹理清晰'])
     assert.equal(assess(text).metrics.proofMs,0,text);
@@ -129,6 +130,7 @@ test('人参果尾镜渐变占位被拦截，自然留白保留满幅保护，�
   for(const goal of ['不要水滴但要分屏','不要水滴，左右分栏','split-screen'])assert(layoutRequested({goal}),goal);
   const s=source();
   s.creative.request.constraints=['右侧留白供后期排字'];
+  s.storyboard.visualDesign.motionDesign.art.graphicSpace='纯摄影暗场，满幅纹理逐渐让位于居中整果的大面积留白。';
   s.storyboard.shots[3].camera.composition='右侧自然留白，沙丘延伸至画面边缘';
   const {spec}=compile(s);
   assert(spec.quality.readyForReview);

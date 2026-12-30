@@ -118,10 +118,9 @@ export function assessCreativeSelection(story,brief,add){
   const peakEvent=events.find(e=>e.shotId===d.climaxShotId);
   if(peakEvent&&d.productionDesign&&compact(peakEvent.midState)!==compact(d.productionDesign.peak.turn))
     add('CREATIVE_PEAK_TURN_MISMATCH','error','动态事件的中间状态与美术高潮转折不一致。','实际高潮必须只有一个关键转折，motionEvent.midState 原样使用 productionDesign.peak.turn。',[d.climaxShotId]);
-  const physical={gravity_motion:['gravity'],ordered_assembly:['assembly'],surface_travel:['material','reveal','flow']};
   const peakShot=story.shots.find(shot=>shot.id===d.climaxShotId);
-  if(selected&&physical[selected.technique]&&(!peakEvent||!physical[selected.technique].includes(peakEvent.kind)||!['product','feature','medium','use'].includes(peakEvent.carrier)||['gravity_motion','ordered_assembly'].includes(selected.technique)&&peakShot?.beat?.subjectMotion!=='subject'||selected.technique==='surface_travel'&&peakShot?.beat?.subjectMotion!=='subject'&&!(peakEvent.carrier==='medium'&&selected.feature.basis==='known_feature'&&['material','interior'].includes(selected.feature.aspect))))
-    add('CREATIVE_EFFECT_EVENT_MISMATCH','error','选中本体动态的高潮，实际事件类型/载体却未对应。','重设高潮主事件为该效果的真实商品运动、结构汇聚或表面行进；不能以纯背景动效替代。',[d.climaxShotId]);
+  const conflict=peakConflict(story,selected);
+  if(conflict)add('CREATIVE_EFFECT_EVENT_MISMATCH','error',conflict.message,conflict.recommendation,[d.climaxShotId]);
   // Route-specific design evidence. This does not classify pixels or prove
   // an advert is aesthetically original. Keep slow/minimal user intent.
   if(selected?.route==='micro_world'&&!story.shots.some(sh=>['macro','extreme_close'].includes(sh.camera.size))&&!events.some(e=>e.kind==='scale'))
@@ -148,4 +147,32 @@ export function assessCreativeSelection(story,brief,add){
   };
   return {designed:true,creativeProof:proofPlan,selectedRoute:s.selectedRoute,label:CGI_ROUTES[s.selectedRoute].label,candidateCount:s.candidates.length,
     selectedConcept:selected?.concept??null,notice:'候选去重、事实锚点和实际镜头绑定为确定性检查；路线优劣由单 Agent 定性选择，不是实际视频评分。'};
+}
+
+// Shared by draft guidance and final validation. A combined climax/hero
+// needs an active event that can also finish in a recognizable pose.
+const physical=new Map([['gravity_motion',['gravity']],['ordered_assembly',['assembly']],['surface_travel',['material','reveal','flow']]]);
+export function peakConflict(story,selected){
+  const kinds=physical.get(selected?.technique);
+  if(!kinds)return;
+  const d=story.visualDesign,id=d.climaxShotId;
+  const shot=story.shots.find(s=>s.id===id),event=d.motionDesign?.events?.find(e=>e.shotId===id);
+  const motion=shot?.beat?.subjectMotion;
+  const medium=selected.technique==='surface_travel'&&event?.carrier==='medium'&&
+    selected.feature?.basis==='known_feature'&&['material','interior'].includes(selected.feature.aspect);
+  const conflicts=[];
+  if(!kinds.includes(event?.kind))conflicts.push('motionEvent.kind 需为 '+kinds.join('、'));
+  if(!['product','feature','medium','use'].includes(event?.carrier))conflicts.push('motionEvent.carrier 需对应商品、特征、介质或使用反馈');
+  if(!medium&&motion!=='subject')conflicts.push('beat.subjectMotion 当前为 '+(motion??'未填')+'，本体动态需要 subject 和实际商品动作');
+  if(!conflicts.length)return;
+  const combined=id===d.heroShotId&&story.shots.at(-1)?.id===id;
+  const landing=combined?combinedPeakAdvice(selected.technique):'';
+  return {message:'高潮 '+selected.technique+' 与镜头冲突。'+conflicts.join('。'),
+    recommendation:landing+'联动修改 shot.action、beat.visibleChange、beat.subjectMotion、effect 和 motionEvent，写清商品变化。仅有扫光时重构主事件，不能只改枚举。'};
+}
+export function combinedPeakAdvice(technique){
+  if(technique==='gravity_motion')return '重力运动无法同时稳定收尾，将高潮提前一镜，末镜单独展示落定结果。';
+  if(technique==='ordered_assembly')return '合镜用 assembly 展示有依据的汇聚并稳定落定，或提前高潮。';
+  if(technique==='surface_travel')return '合镜用 reveal 让商品运动揭示表面特征后稳定收尾，或提前高潮。';
+  return '将动态高潮提前一镜，末镜稳定展示结果，或用 reveal 展现真实特征变化后落定。';
 }

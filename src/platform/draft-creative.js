@@ -1,3 +1,4 @@
+import {peakConflict,combinedPeakAdvice} from '../businesses/director/cgi-creative-lab.js';
 import {matchesProductName,revealSupported} from '../businesses/director/product-idea.js';
 import {allowedPeakTargets} from '../businesses/director/cgi-production-design.js';
 import {activeMotions,flatRhythm,stableHeroKind} from '../businesses/director/motion-design.js';
@@ -35,8 +36,13 @@ export function creativeWarnings({storyboard:s,creative,title}){
   const heroId=v?.heroShotId??s.campaign?.heroShotId;
   const hero=events.find(e=>e.shotId===heroId);
   const end=creative.request.durationSeconds*1000;
+  const peak=s.shots.find(shot=>shot.id===v?.climaxShotId);
+  if(peak?.beat?.subjectMotion&&selected&&events.some(e=>e.shotId===peak.id&&e.kind&&e.carrier)){
+    const conflict=peakConflict(s,selected);
+    if(conflict)add('CREATIVE_EFFECT_EVENT_MISMATCH','shot.'+peak.id+'.beat.subjectMotion',conflict.message+'。'+conflict.recommendation);
+  }
   if(commercial&&hero?.kind&&!stableHeroKind(hero.kind)&&s.shots.some(shot=>shot.id===heroId&&shot.endMs===end))
-    add('MOTION_HERO_UNSTABLE','motionEvent.'+heroId+'.kind','末镜主视觉需要稳定落点，可用 pose、hold、assembly 或 reveal，勿靠改末镜凑节奏。');
+    add('MOTION_HERO_UNSTABLE','motionEvent.'+heroId+'.kind',peak?.id===heroId?combinedPeakAdvice(selected?.technique):'末镜主视觉需要稳定落点，可用 pose、hold、assembly 或 reveal，勿靠改末镜凑节奏。');
   if(commercial&&s.shots.length>=3&&
     events.length===s.shots.length&&events.every(e=>e.kind&&e.tempo)&&s.shots.every(shot=>events.some(e=>e.shotId===shot.id))){
     const active=activeMotions(events);
