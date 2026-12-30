@@ -3,21 +3,26 @@ import {handoffIssue} from '../businesses/director/motion-design.js';
 
 // Only deterministic handoff errors can short-circuit compilation. Material
 // availability and other external checks must always be evaluated afresh.
-export function checkHandoffs({storyboard:s}){
-  const events=s.visualDesign?.motionDesign?.events;
+export function shotLinks(shots,{partial=false}={}){
   const issues=[];
-  for(const [i,shot] of s.shots.entries()){
-    const prev=s.shots[i-1];
+  for(const [i,shot] of shots.entries()){
+    const prev=shots[i-1];
+    if(partial&&(!prev||/^shot_\d+$/.test(shot.id)&&/^shot_\d+$/.test(prev.id)&&Number(shot.id.slice(5))!==Number(prev.id.slice(5))+1))continue;
     const expected=prev?.endMs??(i===0?0:null);
     if(Number.isInteger(expected)&&Number.isInteger(shot.startMs)&&shot.startMs!==expected)
       issues.push({code:'SHOT_TIMELINE',severity:'error',section:'shot',entryId:shot.id,path:'startMs',
         actual:shot.startMs,expected,message:shot.id+' 起点 '+shot.startMs+' 毫秒，应衔接 '+expected+' 毫秒。核对相邻镜头的起止时间与转折时点。'});
-    if(!prev||shot.transitionIn!=='continuous')continue;
+    if(!prev||shot.transitionIn!=='continuous'||partial&&shot.startMs!==expected)continue;
     for(const [path,prior] of [['locationId','locationId'],['entryState','exitState']]){
-      if(prev[prior]!==shot[path])issues.push({code:'SHOT_CONTINUITY',severity:'error',section:'shot',entryId:shot.id,path,
+      if(prev[prior]!=null&&shot[path]!=null&&prev[prior]!==shot[path])issues.push({code:'SHOT_CONTINUITY',severity:'error',section:'shot',entryId:shot.id,path,expected:prev[prior],
         message:shot.id+' 的 '+path+' 要与 '+prev.id+' 的 '+prior+' 一致。请核对实际衔接，场景变化时选择合适的切镜。'});
     }
   }
+  return issues;
+}
+export function checkHandoffs({storyboard:s}){
+  const events=s.visualDesign?.motionDesign?.events;
+  const issues=shotLinks(s.shots);
   const aligned=events?.length===s.shots.length&&events.every((e,i)=>e.shotId===s.shots[i].id);
   for(const [i,event] of (aligned?events:[]).entries()){
     const message=handoffIssue(event,i===0);

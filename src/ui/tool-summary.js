@@ -87,7 +87,7 @@ export function summarizeTool(name,value){
     return errorLabels.get(first?.code)??(value.committed===false?'本次未写入，需调整内容':'方案需要修改');
   }
   if(value.reason)return '操作未继续';
-  if(value.status==='written')return value.creativeWarnings?.length||value.handoffWarnings?.length?'已暂存，有待核对项':'已暂存';
+  if(value.status==='written')return value.shotLinkIssues?.length?'已暂存，镜头衔接待调整':value.creativeWarnings?.length||value.handoffWarnings?.length?'已暂存，有待核对项':'已暂存';
   if(name==='cgi_director_brief'){
     if(value.blockers?.length)return '需求尚未确认完整';
     const {durationSeconds,ratio}=value.request??{};

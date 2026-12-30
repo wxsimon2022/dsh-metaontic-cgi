@@ -93,3 +93,18 @@ test('缺少宿主时间从简报起算，方案仅记录首次可审核结果',
   assert.deepEqual(tracker.report(sessionOwner(exec)).creations[creationId].timeline,
     {from:'brief',firstBriefMs:0,firstPlanMs:120});
 });
+
+test('首份脚本与首份时间轴分开计时，未提交写入不计入',()=>{
+  let now=0;
+  const creationId='b'.repeat(36),exec={agent:{session:{id:'script-timing'}}};
+  const tracker=createPerformanceTracker({clock:()=>now,creationIdFor:()=>creationId});
+  const call=(name,result)=>tracker.wrap({name,execute:()=>result}).execute({},exec);
+  call('cgi_director_brief',{creationId});
+  for(const [time,kind,committed] of [[5,'outline',false],[40,'outline',true],[166,'timeline',true],[180,'timeline',true]]){
+    now=time;call('cgi_director_draft_batch',{committed,scriptPreview:{kind}});
+  }
+  const {timeline}=tracker.report(sessionOwner(exec)).creations[creationId];
+  assert.equal(timeline.firstScriptMs,40);
+  assert.equal(timeline.firstTimelineMs,166);
+  assert.equal(timeline.firstPlanMs,undefined);
+});

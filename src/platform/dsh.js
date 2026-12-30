@@ -1,4 +1,4 @@
-import {progressText} from '../shared/draft-progress.js';
+import {progressText,scriptPreview} from '../shared/draft-progress.js';
 import {checkHandoffs,createDraftRecovery} from './draft-recovery.js';
 import {createReferenceVideoAnalysis,referenceVideoTools} from './reference-video.js';
 import {registerModelCheck} from './check-model.js';
@@ -60,13 +60,14 @@ function guard(exec,ctx){if(!isDirector(exec,ctx))throw new Error('请切换至 
 export const draftWriteOutput={
   schema:{type:'object'},
   render(_args,value){
-    const {progressSummary,...result}=value;
+    const {progressSummary,scriptPreview:preview,...result}=value;
     return [{type:'text',text:JSON.stringify(result)}];
   },
   presentationMeta(args,value){
     const summary=progressText(value?.progressSummary);
-    return summary&&value.status==='written'&&value.committed===true&&args?.draftId===value.draftId
-      ?{metaonticCgiProgress:summary}:{};
+    if(!summary||value.status!=='written'||value.committed!==true||!args?.draftId||args.draftId!==value.draftId)return {};
+    const script=scriptPreview(value.scriptPreview);
+    return {metaonticCgiProgress:summary,...(script?{metaonticCgiScript:script}:{})};
   }
 };
 export function makeTools(ctx,config={},dependencies={}) {

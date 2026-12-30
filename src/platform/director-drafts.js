@@ -1,3 +1,5 @@
+import {shotLinks} from './draft-recovery.js';
+import {draftScript} from './draft-script.js';
 import {creativeWarnings,primaryProduct} from './draft-creative.js';
 import {deriveDraftLinks} from './draft-links.js';
 import {handoffIssue} from '../businesses/director/motion-design.js';
@@ -229,7 +231,9 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
       }
       case 'status':{
         checkKeys(input,['action','draftId']);
-        const d=get(input.draftId,owner);return {...openSummary(d),unfinished:unfinished(d.fragments).slice(0,20),unfinishedCount:unfinished(d.fragments).length};
+        const d=get(input.draftId,owner);
+        const script=d.compact?draftScript(d.source,d.fragments):null;
+        return {...openSummary(d),...(script?{scriptPreview:script}:{}),unfinished:unfinished(d.fragments).slice(0,20),unfinishedCount:unfinished(d.fragments).length};
       }
       case 'write':{
         checkKeys(input,['action','draftId','part']);
@@ -374,6 +378,19 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
         const next=stage(source);
         if(next>stage(d.source)){
           guidance.progressSummary=next===2?'已暂存 '+source.storyboard.shots.length+' 个镜头的动作与构图，接下来核对衔接和高潮。':'分镜已开始暂存，正在安排商品动作、构图和镜头节奏。';
+        }
+      }
+      if(written.some(p=>p.section==='shot')){
+        const ordered=view.storyboard.shots.filter(s=>Number.isInteger(s.startMs)).sort((a,b)=>a.startMs-b.startMs);
+        const links=shotLinks(ordered,{partial:true});
+        if(links.length)guidance.shotLinkIssues=links.slice(0,6);
+      }
+      if(written.some(p=>p.section==='shot'||p.section==='treatment')){
+        const next=draftScript(source,fragments),prior=draftScript(d.source,d.fragments);
+        if(next&&(!prior||next.kind==='timeline'&&(prior.kind!=='timeline'||next.lines.length!==prior.lines.length))){
+          guidance.scriptPreview=next;
+          guidance.progressSummary??=next.kind==='timeline'?'分镜时间线已暂存。':'脚本初稿已暂存。';
+          guidance.progressHint=next.kind==='outline'?'脚本已暂存。现在用三句中文展示开场、展开和收尾，再继续分镜，不等确认。':'分镜脚本已暂存。按 shotLinkIssues 修正衔接，继续校验。';
         }
       }
     }

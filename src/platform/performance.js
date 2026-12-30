@@ -38,6 +38,10 @@ export function createPerformanceTracker({clock=()=>performance.now(),epoch=perf
     const elapsed=Math.max(0,Math.round(end-origins.get(trace)));
     const timeline=trace.timeline;
     if(name==='cgi_director_brief')timeline.firstBriefMs??=elapsed;
+    if(result?.committed&&result.scriptPreview){
+      timeline.firstScriptMs??=elapsed;
+      if(result.scriptPreview.kind==='timeline')timeline.firstTimelineMs??=elapsed;
+    }
     if(name.includes('compile')&&result?.quality?.readyForReview)timeline.firstPlanMs??=elapsed;
     if(result?.delivery)timeline.firstDeliveryMs??=elapsed;
   }

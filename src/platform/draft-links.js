@@ -25,6 +25,10 @@ export function deriveDraftLinks(source){
       const prev=ordered[i-1];
       fill(s,'startMs',prev.endMs);
       fill(prev,'endMs',s.startMs);
+      if(s.transitionIn==='continuous'){
+        fill(s,'entryState',prev.exitState);
+        fill(s,'locationId',prev.locationId);
+      }
     }
   }
   if(Number.isSafeInteger(total)&&total>0)fill(ordered.at(-1),'endMs',total);
