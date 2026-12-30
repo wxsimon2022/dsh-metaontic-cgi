@@ -1,3 +1,4 @@
+import {action,caption,row} from './chat-styles.js';
 // Use the host's keyed tool rows. Keep the original arguments and results
 // available through the host inspector, never interpolate them into chat.
 export const toolTitles=Object.freeze({
@@ -121,10 +122,10 @@ export function mountToolSummaries(scope,React){
     for(const [name,title] of Object.entries(toolTitles)){
       dispose.push(scope.slots.register({name:slot,key:name},function DirectorToolRow({phase,block,inspect}){
         const summary=toolSummary(name,phase,block);
-        return h('div',{'data-tool':name,style:{display:'flex',alignItems:'baseline',gap:8,flexWrap:'wrap',padding:'3px 0',fontSize:13}},
-          h('span',null,title),h('span',{style:{opacity:.8}},summary),
+        return h('div',{'data-tool':name,style:{...row,padding:'3px 0',lineHeight:1.6,fontSize:13,overflowWrap:'anywhere'}},
+          h('span',{style:{fontWeight:550}},title),h('span',{style:{...caption,flex:'1 1 8em'}},summary),
           typeof inspect==='function'&&phase==='result'?h('button',{type:'button',onClick:inspect,'aria-label':title+'，查看详情',
-            style:{color:'inherit',background:'none',border:0,padding:0,cursor:'pointer',textDecoration:'underline',fontSize:12}},'查看详情'):null);
+            style:action},'详情'):null);
       }));
     }
     return ()=>{for(const remove of dispose)if(typeof remove==='function')remove();};

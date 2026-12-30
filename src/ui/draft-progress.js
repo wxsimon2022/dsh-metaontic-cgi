@@ -1,3 +1,4 @@
+import {card,caption,divider,row,surface} from './chat-styles.js';
 import {DRAFT_PROGRESS_KIND,progressText,scriptPreview,scriptRows} from '../shared/draft-progress.js';
 
 function fromEvent(event){
@@ -26,16 +27,23 @@ export function mountDraftProgress(scope,conversation,React){
   },({node})=>{
     const text=progressText(node?.data?.summary);
     const script=scriptPreview(node?.data?.script);
-    if(text&&script){
-      const h=React.createElement;
-      return h('section',{style:{borderLeft:'3px solid currentColor',padding:'6px 12px',overflowWrap:'anywhere'}},
-        h('strong',null,script.durationSeconds+' 秒 · '+(script.kind==='timeline'?'分镜脚本草稿':'脚本初稿')),
-        ...scriptRows(script).map(({label,text},i)=>h('div',{key:i,style:{marginTop:8}},
-          h('strong',null,label+'　'),text)),
-        h('small',{style:{display:'block',marginTop:8}},'创意示意，待校验和确认，尚未生成视频'));
-    }
-    return text?React.createElement('section',{role:'status',style:{borderLeft:'3px solid currentColor',padding:'4px 12px',overflowWrap:'anywhere'}},
-      React.createElement('strong',null,'方案进度 · 尚未生成视频'),
-      React.createElement('div',{style:{marginTop:4}},text)):null;
+    if(!text)return null;
+    const h=React.createElement;
+    if(!script)return h('section',{role:'status',style:{...row,fontSize:13,lineHeight:1.65,padding:'5px 0',overflowWrap:'anywhere'}},
+      h('span',{style:{...caption,background:surface,borderRadius:6,padding:'1px 7px'}},'方案进度'),
+      h('span',{style:{flex:'1 1 12em'}},text),h('small',{style:caption},'尚未生成视频'));
+
+    const timed=script.kind==='timeline';
+    const title=timed?'分镜脚本草稿':'脚本初稿';
+    return h('section',{'aria-label':title,style:card},
+      h('header',{style:{...row,justifyContent:'space-between',padding:'11px 16px',background:surface}},
+        h('strong',{style:{fontSize:15}},title),
+        h('span',{style:caption},script.durationSeconds+' 秒'+(timed?' · '+script.lines.length+' 个镜头':''))),
+      h('dl',{style:{margin:0,padding:'0 16px'}},
+        ...scriptRows(script).map(({label,text},i)=>h('div',{key:i,style:{...row,padding:'11px 0',borderTop:i?divider:undefined}},
+          h('dt',{style:{margin:0,flex:timed?'0 0 8em':'0 0 3em',fontSize:13,fontWeight:600,
+            fontVariantNumeric:'tabular-nums',color:'var(--dsw-alias-brand,inherit)'}},label),
+          h('dd',{style:{margin:0,flex:'1 1 11em',minWidth:0,lineHeight:1.75,whiteSpace:'pre-wrap'}},text)))),
+      h('footer',{style:{...caption,borderTop:divider,padding:'9px 16px'}},'创意示意，待校验和确认，尚未生成视频'));
   })),'metaontic-cgi: draft progress card');
 }

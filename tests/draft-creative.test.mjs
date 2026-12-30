@@ -173,3 +173,22 @@ test('主视觉选项取决于图片配置和视频绑定能力，长片不推�
     assert(expected.includes(b.visualPreview.suggestedMode));
   }
 });
+
+test('聊天脚本卡区分三段初稿与时间线，保留声音、换行和未生成提示',async()=>{
+ const {mountDraftProgress}=await import('../src/ui/draft-progress.js');
+ let render;
+ const scope={effect:f=>f(),slots:{inject:(_,f)=>f(),register:(_,view)=>{render=view;}}};
+ mountDraftProgress(scope,{events:{register:()=>{}}},{createElement:(tag,props,...children)=>({tag,props,children})});
+ const view=script=>render({node:{data:{summary:'已暂存',script}}});
+ const outline=view({kind:'outline',durationSeconds:5,lines:['山间','晨光','定格'].map(text=>({text}))});
+ const labels=card=>card.children[1].children.map(r=>r.children[0].children[0]);
+ assert.deepEqual(labels(outline),['开场','展开','收尾']);
+ const script={kind:'timeline',durationSeconds:5,lines:[{startMs:0,endMs:1250,text:'晨雾\n散开'},{startMs:1250,endMs:5000,text:'定格'}],sound:'风声'};
+ const timeline=view(script);
+ assert.deepEqual(labels(timeline),['0–1.25 秒','1.25–5 秒','声音']);
+ assert.equal(timeline.children[0].children[1].children[0],'5 秒 · 2 个镜头');
+ assert.equal(timeline.children[1].children[0].children[1].children[0],'晨雾\n散开');
+ assert.match(timeline.children[2].children[0],/尚未生成视频/);
+ assert.equal(view({...script,durationSeconds:6}).props.role,'status');
+ assert.equal(render({node:{data:{summary:'Bearer hidden',script}}}),null);
+});
