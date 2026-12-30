@@ -76,7 +76,7 @@ export function createSeedreamClient(config,{fetcher=globalThis.fetch,download=d
       if(images.length!==1)throw new ImageReadError('IMAGE_AMBIGUOUS');
       if(!images[0].content_url)throw new ImageReadError('ARTIFACT_PENDING');
       if(typeof images[0].content_url!=='string')throw new ImageReadError('IMAGE_URL');
-      try{return Buffer.from(await download(images[0].content_url,{signal,limit:MAX_IMAGE_BYTES}));}
+      try{return Buffer.from(await download(images[0].content_url,{taskId:id,signal,limit:MAX_IMAGE_BYTES}));}
       catch(error){throw error instanceof ImageReadError?error:new ImageReadError('IMAGE_DOWNLOAD');}
     }
   };

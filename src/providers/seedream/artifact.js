@@ -1,3 +1,4 @@
+import {IMAGE_ROUTE} from './config.js';
 import {ImageReadError} from './errors.js';
 import {lookup} from 'node:dns/promises';
 import {get} from 'node:https';
@@ -17,23 +18,34 @@ export function publicIpv4(ip){
     !(a===172&&b>=16&&b<=31)&&!(a===192&&[0,88,168].includes(b))&&!(a===198&&(b===18||b===19||b===51&&c===100))&&
     !(a===203&&b===0&&c===113)&&ip!=='168.63.129.16';
 }
+// Only the provider's own task result can use a proxy virtual address.
+// User-supplied reference images never receive a task ID.
+function proxyArtifact(url,taskId,addresses){
+  return typeof taskId==='string'&&/^task_[a-zA-Z0-9_-]+$/.test(taskId)&&
+    url.origin===IMAGE_ROUTE.origin&&url.pathname===IMAGE_ROUTE.path+'/'+taskId+'/artifacts/image-1/content'&&
+    url.searchParams.size===1&&!!url.searchParams.get('access')?.trim()&&
+    addresses.every(({address})=>isIP(address)===4&&/^198\.1[89]\./.test(address));
+}
 // Pin the resolved IPv4 to the TLS connection; never forward a credential,
 // follow redirects, trust arbitrary local paths, or let DNS rebind.
-export async function downloadImageBytes(value,{signal,limit=MAX_IMAGE_BYTES,resolve=lookup,request=get}={}){
+export async function downloadImageBytes(value,{taskId,signal,limit=MAX_IMAGE_BYTES,resolve=lookup,request=get}={}){
   let url;
   try{url=validatePublicImageUrl(value);}catch{throw new ImageReadError('IMAGE_URL');}
   if(!Number.isSafeInteger(limit)||limit<1||limit>MAX_IMAGE_BYTES)throw Error('图片大小预算不合法');
   const budget=signal?AbortSignal.any([signal,AbortSignal.timeout(45000)]):AbortSignal.timeout(45000);
   budget.throwIfAborted();
-  const {address}=await resolve(url.hostname,{family:4});
+  const addresses=await resolve(url.hostname,{family:4,all:true});
   budget.throwIfAborted();
-  if(!publicIpv4(address))throw new ImageReadError('IMAGE_URL');
+  if(!Array.isArray(addresses)||!addresses.length)throw new ImageReadError('IMAGE_URL');
+  if(!addresses.every(x=>publicIpv4(x.address))&&!proxyArtifact(url,taskId,addresses))
+    throw new ImageReadError('IMAGE_DNS');
+  const {address}=addresses[0];
   return new Promise((resolve,reject)=>{
-    const req=request(url,{signal:budget,agent:false,family:4,lookup:(_host,options,done)=>options?.all?done(null,[{address,family:4}]):done(null,address,4)},res=>{
+    const req=request(url,{signal:budget,agent:false,family:4,rejectUnauthorized:true,servername:url.hostname,autoSelectFamily:false,lookup:(_host,options,done)=>options?.all?done(null,[{address,family:4}]):done(null,address,4)},res=>{
       const length=Number(res.headers['content-length']??0);
       if(res.statusCode!==200||length>limit){
         res.destroy();
-        reject(new ImageReadError(length>limit?'IMAGE_SIZE':res.statusCode>=300&&res.statusCode<400?'IMAGE_URL':'IMAGE_DOWNLOAD'));
+        reject(new ImageReadError(length>limit?'IMAGE_SIZE':res.statusCode>=300&&res.statusCode<400?'IMAGE_REDIRECT':'IMAGE_DOWNLOAD'));
         return;
       }
       const chunks=[];let total=0;

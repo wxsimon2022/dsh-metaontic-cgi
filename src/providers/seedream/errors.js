@@ -7,6 +7,8 @@ const messages=new Map([
   ['IMAGE_RESPONSE','图片渠道返回格式异常，请核对原任务'],
   ['IMAGE_AMBIGUOUS','原任务返回多张图片，无法唯一确定原图'],
   ['IMAGE_URL','原图地址为非公网或不符合 HTTPS 限制'],
+  ['IMAGE_DNS','原图域名解析到非公网地址，请检查代理或 DNS 后重取原图'],
+  ['IMAGE_REDIRECT','原图下载地址发生跳转，已停止下载并保留原任务'],
   ['IMAGE_SIZE','原图超过大小限制'],
   ['IMAGE_INVALID','图片格式或完整性校验失败'],
   ['IMAGE_CHANGED','取回的图片与已保存摘要不一致'],

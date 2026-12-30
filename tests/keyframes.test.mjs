@@ -130,7 +130,7 @@ test('Seedream SDK 使用核实的请求路径、单图请求、独立产物取�
 test('安全取件拒绝非公网与不合法图片，宿主未验证附件时不返回图片块',async()=>{
   for(const ip of ['10.0.0.1','127.0.0.1','169.254.169.254','172.16.1.1','192.168.1.1','100.64.0.1','::1'])assert.equal(publicIpv4(ip),false);
   assert.equal(publicIpv4('8.8.8.8'),true);
-  await assert.rejects(downloadImageBytes('https://example.com/a',{resolve:async()=>({address:'127.0.0.1'}),request:()=>{throw Error('network prohibited');}}),/非公网/);
+  await assert.rejects(downloadImageBytes('https://example.com/a',{resolve:async()=>[{address:'127.0.0.1'}],request:()=>{throw Error('network prohibited');}}),/非公网/);
   await assert.rejects(downloadImageBytes('http://example.com/a'),/HTTPS/);
   assert.throws(()=>inspectImageBytes(Buffer.from('<html>fake</html>')),/图片|格式/);
   assert.throws(()=>inspectImageBytes(png.subarray(0,-3)));
@@ -248,4 +248,36 @@ test('产物接口暂时无内容时按待就绪处理，不触发下载',async(
     const client=createSeedreamClient(icfg,{fetcher:async()=>new Response(null,{status}),download:()=>assert.fail()});
     await assert.rejects(client.artifact('existing'),{code:'ARTIFACT_PENDING'});
   }
+});
+
+test('代理虚拟地址仅用于同任务官方签名原图，拒绝参考图、混合解析及重定向',async()=>{
+  const taskId='task_demo',host='ai.bileego.com';
+  const url='https://'+host+'/v1/tasks/'+taskId+'/artifacts/image-1/content?access=fixture';
+  const resolve=async()=>[{address:'198.18.0.5'},{address:'198.19.0.7'}];
+  const deny=()=>assert.fail('禁止发起连接');
+  for(const value of [url.replace(host,'other.example.com'),url.replace(taskId,'task_other'),
+    url.replace('image-1','image-2'),url.split('?')[0],url.replace('fixture',''),url+'&access=other']){
+    await assert.rejects(downloadImageBytes(value,{taskId,resolve,request:deny}),{code:'IMAGE_DNS'});
+  }
+  await assert.rejects(downloadImageBytes(url,{resolve,request:deny}),{code:'IMAGE_DNS'});
+  for(const address of ['127.0.0.1','8.8.8.8','10.0.0.1']){
+    await assert.rejects(downloadImageBytes(url,{taskId,resolve:async()=>[...await resolve(),{address}],request:deny}),{code:'IMAGE_DNS'});
+  }
+  await assert.rejects(downloadImageBytes(url,{taskId,resolve,request:(_,opts,cb)=>{
+    assert.equal(opts.rejectUnauthorized,true);assert.equal(opts.servername,host);
+    assert.equal(opts.headers,undefined);
+    opts.lookup(host,{},(_,ip)=>assert.equal(ip,'198.18.0.5'));
+    cb({statusCode:302,headers:{},destroy(){}});return {on(){}};
+  }}),{code:'IMAGE_REDIRECT'});
+  const {Readable}=await import('node:stream');
+  const client=createSeedreamClient(icfg,{
+    fetcher:async(_,opts)=>{
+      assert.equal(opts.method,'GET');
+      return Response.json({task_id:taskId,artifacts:[{type:'image',content_url:url}]});
+    },
+    download:(value,opts)=>downloadImageBytes(value,{...opts,resolve,request:(_,options,cb)=>{
+      cb(Object.assign(Readable.from([png]),{statusCode:200,headers:{}}));return {on(){}};
+    }})
+  });
+  assert.deepEqual(await client.artifact(taskId),png);
 });
