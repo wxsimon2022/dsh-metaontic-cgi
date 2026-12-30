@@ -31,3 +31,11 @@ test('商业广告明确提示商品证据不足、尾镜分屏与修订状态',
   assert.match(summary('cgi_video_download',{delivery:{},segments:[{technicalReview:{layout:{status:'check_panel'}}}]}),/尾镜分屏/);
   assert.match(summary('cgi_video_acceptance',{commercialReview:{status:'rework'}}),/需修订/);
 });
+
+test('交付摘要同时提示当前段规格和尾镜问题',()=>{
+  const value={delivery:{segmentId:'seg1',technicalStatus:'mismatch'},segments:[{segmentId:'seg1',technicalReview:{layout:{status:'check_panel'}}}]};
+  const summary=()=>toolSummary('cgi_video_download','result',result(value));
+  assert.match(summary(),/规格存在偏差.*尾镜分屏/);
+  value.delivery.segmentId='seg2';
+  assert.doesNotMatch(summary(),/尾镜分屏/);
+});

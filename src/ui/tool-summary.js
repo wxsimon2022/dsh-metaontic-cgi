@@ -66,9 +66,16 @@ export function summarizeTool(name,value){
   if(error)return error;
   if(value.deliveryError)return '原片下载未完成，原任务已保留';
   if(value.commercialReview?.status==='rework')return '成片需修订，原片已保留';
-  if(value.delivery&&Array.isArray(value.segments)&&value.segments.some(s=>s?.technicalReview?.layout?.status==='check_panel'))
-    return '原片已取回，请复核尾镜分屏';
-  if(value.delivery)return value.delivery.technicalStatus==='mismatch'?'原片已取回，规格存在偏差':'已取回原片';
+  if(value.delivery){
+    const review=Array.isArray(value.segments)?value.segments.find(s=>s?.segmentId===value.delivery.segmentId)?.technicalReview:null;
+    const notes=[];
+    const status=value.delivery.technicalStatus??review?.status;
+    if(status==='mismatch')notes.push('规格存在偏差');
+    if(status==='inconclusive')notes.push('规格待核实');
+    if(review?.alignmentNotice)notes.push('请复核清晰度');
+    if(review?.layout?.status==='check_panel')notes.push('请复核尾镜分屏');
+    return notes.length?'原片已取回，'+notes.join('，'):'已取回原片';
+  }
   if(value.pendingConfirmation)return '尚未确认';
   if(value.recovery?.stopRetry)return '已暂停重复尝试，草稿已保留';
   if(value.status==='needs_revision'||value.committed===false){

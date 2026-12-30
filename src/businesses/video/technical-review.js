@@ -1,6 +1,7 @@
 // Bounded, dependency-free ISO BMFF metadata inspection. Never decodes media,
 // evaluates aesthetics, or opens a caller-supplied URL/path via a tool.
 import {open} from 'node:fs/promises';
+import {observedEncoding} from '../../providers/seedance/config.js';
 const VERSION='mp4-technical-v1';
 const MAX_FILE=512*1024*1024,MAX_MOOV=16*1024*1024,MAX_BOXES=8192;
 const FORMATS=new Set(['avc1','avc3','hvc1','hev1','av01','vp09','mp4v']);
@@ -131,8 +132,10 @@ export async function inspectTechnicalResult(file,expected,options={}){
   const [rw,rh]=expected.ratio.split(':').map(Number),aspect=metadata.displayWidth&&metadata.displayHeight?rounded(metadata.displayWidth/metadata.displayHeight):null;
   add('ASPECT_RATIO',aspect,expected.ratio,aspect!==null&&Math.abs(aspect/(rw/rh)-1)<=0.025,'轨道显示尺寸及标准旋转方向，允许2.5%比例偏差。');
   const edge=metadata.encodedWidth&&metadata.encodedHeight?Math.min(metadata.encodedWidth,metadata.encodedHeight):null;
-  add('RESOLUTION',edge,expected.resolution,edge!==null&&Math.abs(edge-Number.parseInt(expected.resolution,10))<=8,'编码样本的短边像素，允许8像素对齐差异；不是视觉清晰度评分。');
+  const alignmentNotice=observedEncoding(options.route,expected,metadata)
+    ?'实测 864×496，按该渠道与模型已观察到的 480p 编码尺寸兼容处理，请复核原片清晰度。':null;
+  add('RESOLUTION',edge,expected.resolution,Boolean(alignmentNotice)||edge!==null&&Math.abs(edge-Number.parseInt(expected.resolution,10))<=8,alignmentNotice??'编码样本的短边像素，允许8像素对齐差异；不是视觉清晰度评分。');
   const audio=metadata.audioTrackCount>0;
   add('AUDIO_TRACK',audio,expected.generateAudio,audio===expected.generateAudio,'是否存在启用的音轨，不判断音轨是否真的有声或正确发音。');
-  return {version:VERSION,status:checks.some(x=>x.status==='mismatch')?'mismatch':checks.some(x=>x.status==='unknown')?'inconclusive':'match',expected,metadata,checks,notice};
+  return {version:VERSION,status:checks.some(x=>x.status==='mismatch')?'mismatch':checks.some(x=>x.status==='unknown')?'inconclusive':'match',expected,metadata,checks,...(alignmentNotice?{alignmentNotice}:{}),notice};
 }

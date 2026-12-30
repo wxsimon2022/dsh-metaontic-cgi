@@ -4,6 +4,7 @@ import {mkdtemp,rm,mkdir,writeFile,readFile} from 'node:fs/promises';
 import {join,dirname} from 'node:path';
 import {tmpdir} from 'node:os';
 import {metadataMp4} from './fixtures/mp4-metadata.mjs';
+import {createAcceptanceService} from '../src/businesses/video/acceptance.js';
 import {inspectTechnicalResult} from '../src/businesses/video/technical-review.js';
 import {createStore,sessionOwner} from '../src/businesses/video/store.js';
 import {createVideoService} from '../src/businesses/video/service.js';
@@ -203,5 +204,27 @@ test('认证播放器只交付原项目文件：HEAD、部分读取、拖动、�
     const {symlink}=await import('node:fs/promises');const target=join(f.store.root,'outside.mp4');
     await writeFile(target,media);await symlink(target,v.delivery.localPath);
     assert.equal((await fetch()).status,404);
+  }
+});
+
+test('人参果实测编码仅兼容指定渠道、型号、横屏档位，其他异常照常报告',async t=>{
+  const media=metadataMp4({width:864,height:496});
+  const f=await fixture(t,{media}),{projectId}=await f.prepare();
+  await f.generate(projectId);
+  const view=await f.service.downloadResult(projectId,'seg1',owner,exec);
+  assert.match(view.deliveryAssessment,/864×496/);
+  assert.equal(view.delivery.technicalStatus,'match');
+  const report=await f.service.inspectResult(projectId,'seg1',owner);
+  assert.equal(report.status,'match');
+  const accept=createAcceptanceService({store:f.store,ask:()=>assert.fail()});
+  const read=await accept({action:'read',projectId,segmentId:'seg1'},owner,exec);
+  assert.equal(read.status,'review_pending');
+  assert(read.reviewPrompts.some(note=>note.includes('864×496')));
+  const file=view.delivery.localPath;
+  for(const route of [undefined,{...cfg.route,provider:'ark'},{...cfg.route,model:'another'}]){
+    assert.equal((await inspectTechnicalResult(file,expected,{route})).status,'mismatch');
+  }
+  for(const override of [{resolution:'720p'},{ratio:'9:16'},{generateAudio:true},{durationSeconds:10}]){
+    assert.equal((await inspectTechnicalResult(file,{...expected,...override},{route:cfg.route})).status,'mismatch');
   }
 });

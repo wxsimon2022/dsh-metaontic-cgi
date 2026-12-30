@@ -9,9 +9,10 @@ export async function turnContext(exec){
   try{
     const events=await exec?.agent?.session?.readEvents?.();
     const turn=events?.findLast(e=>e.type==='turn/start')?.seq;
+    const message=events?.findLast(e=>e.seq>turn&&e.type==='user/message'&&e.data?.source?.kind==='user');
     const reason=events?.findLast(e=>e.type==='turn/end')?.data?.reason;
     const unavailable=reason?.kind==='error'&&typeof reason.error?.message==='string'&&/\bmodel_not_found\b/.test(reason.error.message);
-    return {turn:Number.isSafeInteger(turn)?turn:null,unavailable};
+    return {turn:Number.isSafeInteger(turn)?turn:null,unavailable,requestTime:message?.time};
   }catch{return {turn:null,unavailable:false};}
 }
 export async function currentTurn(exec){

@@ -20,8 +20,27 @@ function recordDraft(group,result){
     reasons[code]=(reasons[code]??0)+1;
   }
 }
-export function createPerformanceTracker({clock=()=>performance.now(),capacity=48,creationIdFor=()=>null}={}){
+export function createPerformanceTracker({clock=()=>performance.now(),epoch=performance.timeOrigin,capacity=48,creationIdFor=()=>null}={}){
   const sessions=new Map(),creations=new Map();
+  // Keep host timestamps out of the tool response and the exported report.
+  const requests=new WeakMap(),origins=new WeakMap();
+  function markBrief(result,time){
+    if(Number.isSafeInteger(time)&&time>0)requests.set(result,time-epoch);
+  }
+  function milestone(trace,name,start,end,result){
+    if(name==='cgi_director_brief'&&!origins.has(trace)){
+      const request=requests.get(result);
+      const fromUser=request!==undefined&&request<=start;
+      origins.set(trace,fromUser?request:start);
+      trace.timeline={from:fromUser?'user_message':'brief'};
+    }
+    if(!origins.has(trace))return;
+    const elapsed=Math.max(0,Math.round(end-origins.get(trace)));
+    const timeline=trace.timeline;
+    if(name==='cgi_director_brief')timeline.firstBriefMs??=elapsed;
+    if(name.includes('compile')&&result?.quality?.readyForReview)timeline.firstPlanMs??=elapsed;
+    if(result?.delivery)timeline.firstDeliveryMs??=elapsed;
+  }
   function record(owner,name,start,args,result,failed,creationId){
     if(!owner)return;
     try{
@@ -29,7 +48,7 @@ export function createPerformanceTracker({clock=()=>performance.now(),capacity=4
       if(!groups){groups=new Map();if(sessions.size>=capacity)sessions.delete(sessions.keys().next().value);}
       sessions.delete(owner);sessions.set(owner,groups);
       const key=phase(name),g=groups.get(key)??{calls:0,failures:0,wallMs:0,maxMs:0,inputCharacters:0,inputBytes:0,outputCharacters:0,outputBytes:0};
-      const ms=Math.max(0,Math.round(clock()-start)),a=size(args),b=size(result);
+      const end=clock(),ms=Math.max(0,Math.round(end-start)),a=size(args),b=size(result);
       g.calls++;g.failures+=failed?1:0;g.wallMs+=ms;g.maxMs=Math.max(g.maxMs,ms);
       g.inputCharacters+=a.characters;g.inputBytes+=a.bytes;g.outputCharacters+=b.characters;g.outputBytes+=b.bytes;
       if(name==='cgi_director_rules'&&!failed&&['loaded','delta','already_loaded'].includes(result?.status)){
@@ -47,6 +66,7 @@ export function createPerformanceTracker({clock=()=>performance.now(),capacity=4
         let scoped=creations.get(owner);
         if(!scoped){if(creations.size>=capacity)creations.delete(creations.keys().next().value);scoped=new Map();creations.set(owner,scoped);}
         const trace=scoped.get(creationId)??{calls:0,wallMs:0,inputBytes:0,outputBytes:0,failures:0,businessBlocks:0,phases:{}};
+        if(!failed)milestone(trace,name,start,end,result);
         const stage=trace.phases[key]??{calls:0,wallMs:0};
         if(key==='draft')recordDraft(stage,result);
         stage.calls++;stage.wallMs+=ms;trace.phases[key]=stage;
@@ -60,7 +80,7 @@ export function createPerformanceTracker({clock=()=>performance.now(),capacity=4
     return {...tool,execute(args,exec){
       let owner;try{owner=sessionOwner(exec);}catch{}
       let creationId;try{creationId=creationIdFor(exec);}catch{}
-      const start=clock(),done=(result,failed)=>record(owner,tool.name,start,args,result,failed,tool.name==='cgi_director_brief'?result?.creationId:creationId);
+      const start=clock(),done=(result,failed)=>record(owner,tool.name,start,args,result,failed,tool.name==='cgi_director_brief'||result?.delivery?result?.creationId:creationId);
       try{
         const result=tool.execute.call(this,args,exec);
         if(result&&typeof result.then==='function')return result.then(value=>{done(value,false);return value;},error=>{done(null,true);throw error;});
@@ -68,6 +88,6 @@ export function createPerformanceTracker({clock=()=>performance.now(),capacity=4
       }catch(error){done(null,true);throw error;}
     }};
   }
-  return {wrap,report(owner){const phases=Object.fromEntries(sessions.get(owner)??[]);
-    return {phases:structuredClone(phases),creations:structuredClone(Object.fromEntries(creations.get(owner)??[])),scope:'当前会话、当前插件运行期；各工具耗时相加，含工具内等待；failures 仅统计抛出异常，不代表所有业务阻塞。不含模型思考、模型真实 tokens、后台执行或并行墙钟时间；字符和UTF-8字节是工具JSON体积代理指标。'};},clear:()=>{sessions.clear();creations.clear();}};
+  return {wrap,markBrief,report(owner){const phases=Object.fromEntries(sessions.get(owner)??[]);
+    return {phases:structuredClone(phases),creations:structuredClone(Object.fromEntries(creations.get(owner)??[])),scope:'当前会话、当前插件运行期。timeline 从首次简报所在轮的用户消息起算，缺少时间时从简报调用起算，依次记录首次简报、可审核方案和首次返回原片的实际间隔，含等待与工具间隔。wallMs 为工具耗时之和，并行会重复计时。failures 仅统计异常。字节与字符仅表示工具 JSON 体积，不代表模型 tokens。'};},clear:()=>{sessions.clear();creations.clear();}};
 }

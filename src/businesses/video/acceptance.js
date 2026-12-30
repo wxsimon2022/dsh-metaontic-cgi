@@ -30,7 +30,7 @@ export function createAcceptanceService({store,ask,fingerprint=videoFingerprint,
       const videoHash=await fingerprint(file,j.bytes,exec?.signal).catch(()=>null);
       if(!videoHash)return {status:'unavailable',notice:'无法验证原视频字节，不能验收。'};
       const expected={durationSeconds:(s.endMs-s.startMs)/1000,ratio:p.spec.ratio,resolution:p.spec.resolution,generateAudio:p.spec.generateAudio};
-      const technical=await inspect(file,expected,{expectedBytes:j.bytes});
+      const technical=await inspect(file,expected,{expectedBytes:j.bytes,route:p.route});
       const visual=verifiedVisual(j,p,s,videoHash);
       const script=collectVoice(p,s);
       const audioSignal=p.spec.generateAudio&&script.length&&technical.status==='match'?await audioInspector(file,{durationMs:s.endMs-s.startMs,signal:exec?.signal}):null;
@@ -51,6 +51,7 @@ export function createAcceptanceService({store,ask,fingerprint=videoFingerprint,
       const basisDigest=digest(basis);
       const blocked=technical.status!=='match'||issues.some(x=>x.severity==='major')||editorial?.status==='rework';
       const reviewPrompts=[];
+      if(technical.alignmentNotice)reviewPrompts.push(technical.alignmentNotice);
       if(panel)reviewPrompts.push(layout.suggestion);
       if(layout?.status==='unavailable')reviewPrompts.push('未能检测尾镜占位，请人工核对完整构图。');
       if(editorial)reviewPrompts.push(editorial.score===null?'抽样证据不足，不能给出商业总分。':'抽样编辑分 '+editorial.score+'/100，目标 85。');
@@ -65,7 +66,7 @@ export function createAcceptanceService({store,ask,fingerprint=videoFingerprint,
       }
       const existing=j.acceptance?.basisDigest===basisDigest&&j.acceptance?.source==='host_user_review'?j.acceptance:null;
       const result={...(layout?{layout}:{}),...(editorial?{commercialReview:editorial}:{}),projectId:p.id,segmentId:s.id,status:blocked?'quality_hold':existing?'user_reviewed':'review_pending',
-        ...(reviewPrompts.length?{reviewPrompts}:{}),technicalStatus:technical.status,visualStatus:visual?.status??'not_reviewed',visualIssues:basis.visualIssues,
+        ...(reviewPrompts.length?{reviewPrompts}:{}),technicalStatus:technical.status,technicalIssues:technical.checks?.filter(c=>c.status!=='match')??[],visualStatus:visual?.status??'not_reviewed',visualIssues:basis.visualIssues,
         identityStatus:illustration?'illustration_only':identityReferenceUnverified?'unverified':'no_known_identity_block',
         audioStatus:!p.spec.generateAudio?'no_audio_requested':existing?(script.length?'user_listened':'user_reviewed'):(script.length?'listening_required':'sound_review_pending'),
         script,...(script.length?{listeningChecklist:listening,audioSignal}:{}), ...(existing?{reviewedAt:existing.at}:{}),

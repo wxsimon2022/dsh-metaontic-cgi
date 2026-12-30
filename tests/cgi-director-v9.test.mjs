@@ -104,3 +104,36 @@ test('验收对多项轻微缺陷累积低于 85 分的原片返回 quality_hold
   const result=await accept({action:'review',projectId:'p',segmentId:'seg1'},'owner');
   assert.equal(result.commercialReview.score,82.5);assert.equal(result.status,'quality_hold');
 });
+
+test('人参果滚动时背景换焦、否定细节和镜头标签均不能作为商品证据',()=>{
+  const s=source().storyboard,shot=s.shots[1];
+  s.visualDesign.productIdea.feature.statement='黄底紫色纵纹';
+  s.shots[0].action='果实静置';
+  const assess=action=>{
+    shot.action=action;
+    const codes=[];
+    const {metrics}=assessCommercialGates(s,{request:{subject:'民勤人参果'}},'produce',code=>codes.push(code));
+    return {codes,metrics};
+  };
+  for(const text of ['背景逐渐清晰','对焦远处沙丘','不展示果皮纹理','背景纹理逐渐清晰','微距呈现']){
+    const {codes,metrics}=assess('果实沿沙坡滚动，'+text);
+    assert(codes.includes('CGI9_NO_PROOF'),text);
+    assert.equal(metrics.proofMs,0);assert.equal(metrics.travelMs,3000);
+  }
+  assert.equal(assess('果实沿沙坡滚动，露出果皮上的紫色纵纹').metrics.proofMs,3000);
+  for(const text of ['背景逐渐清晰','紫色纵纹的果实沿沙坡滚动','人参果沿沙坡滚动时背景纹理清晰'])
+    assert.equal(assess(text).metrics.proofMs,0,text);
+});
+test('人参果尾镜渐变占位被拦截，自然留白保留满幅保护，否定只作用于对应要求',()=>{
+  for(const goal of ['右侧留白供后期排字','避免分屏，右侧不要留白','不要分屏但要留白','禁止左右分屏','右侧模糊色块'])assert(!layoutRequested({goal}),goal);
+  for(const goal of ['不要水滴但要分屏','不要水滴，左右分栏','split-screen'])assert(layoutRequested({goal}),goal);
+  const s=source();
+  s.creative.request.constraints=['右侧留白供后期排字'];
+  s.storyboard.shots[3].camera.composition='右侧自然留白，沙丘延伸至画面边缘';
+  const {spec}=compile(s);
+  assert(spec.quality.readyForReview);
+  assert.match(spec.plan.segments[0].prompt,/全程满幅/);
+  s.storyboard.shots[3].camera.composition='右侧约38%为干净暖紫金渐变留白，远丘柔焦。';
+  const q=compile(s).spec.quality;
+  assert(!q.readyForReview);assert(q.issues.some(i=>i.code==='CGI9_PLACEHOLDER'));
+});

@@ -160,7 +160,7 @@ export function makeTools(ctx,config={},dependencies={}) {
         const {briefMode='auto',...request}=args;
         // Resolve against the current creative request, not the identity of a
         // transient host session wrapper or an exact wording of the brief.
-        const {turn,unavailable}=await turnContext(exec);
+        const {turn,unavailable,requestTime}=await turnContext(exec);
         let brief=recommendBrief(intent.inheritReferenceStyle(exec,request,briefMode),route??null);
         const {ratio:ratioSelection,durationSeconds:durationSelection}=await selections.resolve({owner:sessionOwner(exec),request:brief.request,
           ratioOptions:brief.ratioOptions,durationOptions:brief.durationOptions,durationSupported:n=>durationSupported(n,route??null),turn,mode:briefMode,exec,restored:intent.restoreSpecs?.(exec,brief.request,briefMode)});
@@ -191,12 +191,14 @@ export function makeTools(ctx,config={},dependencies={}) {
           ['cancelled','timed_out','unavailable','unconfirmed','superseded'].includes(choice.status));
         const nextStep=interrupted?'规格弹窗未取得有效选择。暂停相关步骤，不在正文追问，不立即再次弹窗。':
           brief.blockers.length?'先处理简报阻塞。需要用户选择时只用专用弹窗或 ask_user_question，不在正文提问。':null;
-        return {...summary,creationId,...(nextStep?{nextStep}:{}),
+        const result={...summary,creationId,...(nextStep?{nextStep}:{}),
           ...(continuing&&unavailable?{modelNotice:'上一轮对话模型不可用。请简述中断原因，按当前简报恢复。若再次发生，请在宿主检查对话模型名称和分组权限。勿重提视频。'}:{}),
           ...(previousDirection?{previousDirection}:{}),
           ...(resumableProject?{resumableProject}:{}),...(resumableDraft?{resumableDraft,
             resumeHint:'已找到同一创作的草稿。中断或切换对话模型后先查 status，沿用已确认规格和已写条目，不重开或重新提交。'}:{}),
           ...(referenceStyleProfile?{referenceStyleProfile}:{}),ratioSelection,durationSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
+        performance.markBrief?.(result,requestTime);
+        return result;
       },
     },
     {
@@ -310,7 +312,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     parameters:object({action:{type:'string',enum:['status']},draftId:str},['action','draftId']),
     execute(a,e){if(a?.action!=='status')throw Error('请使用新版短字段草稿入口');return t.execute(a,e);}
   }:t):toolList;
-  return [...exposed.map(t=>performance.wrap(t)),{name:'cgi_performance_report',description:'只读当前会话本地工具耗时与JSON字符/字节聚合指标；非模型token或供应商测速，不联网、不计费。',parameters:object({},[]),execute(_a,e){guard(e,ctx);return performance.report(sessionOwner(e));}}];
+  return [...exposed.map(t=>performance.wrap(t)),{name:'cgi_performance_report',description:'只读当前会话请求至首次原片交付、工具耗时与JSON字符/字节聚合指标；非模型token或供应商测速，不联网、不计费。',parameters:object({},[]),execute(_a,e){guard(e,ctx);return performance.report(sessionOwner(e));}}];
 }
 export function mount(ctx,config={},dependencies={}) {
   const cleanups=[];

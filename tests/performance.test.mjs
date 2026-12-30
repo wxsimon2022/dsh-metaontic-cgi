@@ -61,3 +61,35 @@ test('宿主提示词与按需模块统一使用 LF，Windows 检出不增加提
  assert.doesNotMatch(corePrompt(),/\r/);
  assert.doesNotMatch(rules.instructions,/\r/);
 });
+
+test('创作时间线从宿主用户消息计时，工具间等待和重复取件不会导致虚报',async()=>{
+  let now=100;
+  const epoch=1798553463000,tracker=createPerformanceTracker({clock:()=>now,epoch});
+  const exec={agent:{session:{id:'timeline',header:{agentPreset:'metaontic-cgi-director'},readEvents:async()=>[
+    {type:'turn/start',seq:2},{type:'user/message',seq:3,time:epoch+10,data:{source:{kind:'user'}}},
+    {type:'user/message',seq:4,time:epoch+80,data:{source:{kind:'runtime-context'}}}]}}};
+  const tools=makeTools({}, {},{performance:tracker});
+  const {creationId}=await tools.find(t=>t.name==='cgi_director_brief').execute({
+    scene:'agriculture',subject:'人参果',goal:'商品广告',ratio:'16:9',durationSeconds:15},exec);
+  const call=(name,result)=>tracker.wrap({name,execute:()=>result}).execute({},exec);
+  now=600;call('cgi_video_status',{creationId,segments:[]});
+  now=950;call('cgi_video_download',{creationId,delivery:{bytes:100}});
+  now=1200;call('cgi_video_download',{creationId,delivery:{bytes:100}});
+  const trace=tracker.report(sessionOwner(exec)).creations[creationId];
+  assert.deepEqual(trace.timeline,{from:'user_message',firstBriefMs:90,firstDeliveryMs:940});
+  assert.equal(trace.wallMs,0);
+});
+
+test('缺少宿主时间从简报起算，方案仅记录首次可审核结果',()=>{
+  let now=100;
+  const creationId='a'.repeat(36),tracker=createPerformanceTracker({clock:()=>now,creationIdFor:()=>creationId});
+  const exec={agent:{session:{id:'brief-only'}}};
+  const call=(name,result)=>tracker.wrap({name,execute:()=>result}).execute({},exec);
+  call('cgi_director_brief',{creationId});
+  for(const readyForReview of [false,true,true]){
+    now+=60;
+    call('cgi_director_compile_draft',{quality:{readyForReview}});
+  }
+  assert.deepEqual(tracker.report(sessionOwner(exec)).creations[creationId].timeline,
+    {from:'brief',firstBriefMs:0,firstPlanMs:120});
+});

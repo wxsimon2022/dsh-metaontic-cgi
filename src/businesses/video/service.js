@@ -254,7 +254,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     const file=store.outputPath(p.id,segmentId);
     if(j.state!=='succeeded'||!j.videoUrl||j.localPath!==file||!Number.isSafeInteger(j.bytes)||!await store.hasOutput(file,j.bytes))throw Error('当前生成段尚无已取件的 MP4 文件，请先下载原任务结果');
     const expected={durationSeconds:(segment.endMs-segment.startMs)/1000,ratio:p.spec.ratio,resolution:p.spec.resolution,generateAudio:p.spec.generateAudio};
-    const technical=await inspectTechnicalResult(file,expected,{expectedBytes:j.bytes});
+    const technical=await inspectTechnicalResult(file,expected,{expectedBytes:j.bytes,route:p.route});
     const layout=await probeCommercialLayout(file,p.spec.quality?.cgiDirector3?.commercial,{signal});
     return {...technical,...(layout?{layout}:{}),checkedAt:now(),projectId:p.id,segmentId};
   }
@@ -278,9 +278,14 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       technicalStatus:job.technicalReview?.status??'inconclusive',
       segmentCount:p.spec.plan.segments.length,segmentIndex:index+1,
       ratio:p.spec.ratio,resolution:p.spec.resolution});
-    return delivery?{...view,delivery,deliveryAssessment:job.technicalReview?.layout?.status==='check_panel'?
-      '取件成功，尾镜疑似异常分屏，需复核原片。'+job.technicalReview.layout.suggestion:
-      job.technicalReview?.status==='match'?'规格元数据匹配，原视频供观看；商品、创意和语音需实际验收（cgi_video_acceptance），不能仅凭音轨或静帧宣称合格':job.technicalReview?.status==='mismatch'?mismatchSummary(job.technicalReview):'取件成功，实际规格尚未核实；原文件供检查'}:view;
+    if(!delivery)return view;
+    const review=job.technicalReview;
+    const notes=[review?.status==='match'?'规格元数据匹配，原视频供观看，商品、创意和语音需实际验收（cgi_video_acceptance）。':
+      review?.status==='mismatch'?mismatchSummary(review):'取件成功，实际规格尚未核实，原文件供检查。'];
+    if(review?.alignmentNotice)notes.push(review.alignmentNotice);
+    if(review?.layout?.status==='check_panel')notes.push('尾镜疑似异常分屏，需复核原片。',review.layout.suggestion);
+    if(review?.layout?.status==='unavailable')notes.push('未能检测尾镜占位，请人工核对完整构图。');
+    return {...view,delivery,deliveryAssessment:notes.join(' ')};
   }
   async function downloadResult(id,segmentId,owner,exec){
     return store.lock(id,async()=>{

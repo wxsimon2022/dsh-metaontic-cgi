@@ -57,3 +57,11 @@ export function assertConfig(config,project){
   if(project&&(digest(config.route)!==digest(project.route)||config.binding!==project.binding))throw Error('渠道、模型、能力配置或密钥已经变化；恢复原配置后继续原项目，禁止换渠道重发');
 }
 export {defaultModel};
+
+// Observed in local outputs. Keep this tied to the exact model, not a moving default.
+export function observedEncoding(route,expected,metadata){
+  return route?.provider==='metaontic'&&route.model==='doubao-seedance-2-0-mini-260615'&&
+    expected.resolution==='480p'&&expected.ratio==='16:9'&&
+    metadata.encodedWidth===864&&metadata.encodedHeight===496&&
+    metadata.displayWidth===864&&metadata.displayHeight===496;
+}

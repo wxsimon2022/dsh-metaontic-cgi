@@ -6,15 +6,24 @@ const sensoryCues={
   automotive:/车身|轮胎|轮毂|车灯|接地|悬架|曲面|轮廓|乘舱|内饰|wheel|tire|bodywork/iu,
   beverage:/介质|液面|折射|杯壁|瓶身|包装|流动|水珠|光泽|liquid|glass|bottle/iu
 };
-const layout=/分屏|分栏|拼屏|左右分割|模糊(?:色块|占位|边栏|填充)|(?:半屏|大面积|[左右]侧.{0,6})(?:空白|留白|色块)|split[- ]?screen|blurred (?:panel|sidebar)/iu;
+const splitScreen=/分屏|分栏|拼屏|左右分割|split[- ]?screen/iu;
+const placeholder=/模糊(?:色块|占位|边栏|填充)|(?:半屏|大面积|渐变|纯色|[0-9]+[%％]).{0,24}(?:空白|留白|色块)|[左右]侧.{0,24}(?:色块|占位|空白)|blurred (?:panel|sidebar)/iu;
+const negative=/(?:禁止|不得|不要|避免|不允许|不可|不能|不做|无须|无需|不留|不分(?:屏|栏)|不想|不需要|不采用|不展示|不显示|不呈现|未露出|没有|without|\b(?:no|not|avoid)\b)/iu;
+function positiveClauses(text){
+  return String(text??'').split(/[，,。；;！!\n]|但是?|而是|改为|同时要求|\bbut\b/iu).filter(c=>!negative.test(c));
+}
 function affirmative(text,pattern){
-  return String(text??'').split(/[，,。；;\n]/).some(c=>pattern.test(c)&&!/(?:禁止|不得|不要|避免|不允许|不可|不能|不做|无须|无需|不留|不分屏|without|\bno\b)/iu.test(c));
+  return positiveClauses(text).some(c=>pattern.test(c));
+}
+function invalidLayout(text){
+  return affirmative(text,splitScreen)||affirmative(text,placeholder);
 }
 export function layoutRequested(request){
-  return [request.goal,request.style,...(request.constraints??[])].some(t=>affirmative(t,layout));
+  return [request.goal,request.style,...(request.constraints??[])].some(t=>affirmative(t,splitScreen));
 }
 const motion=/滚动|滚过|滚下|滚落|滑行|滑过|旋转|自转|漂浮|悬浮|飞过|环绕|绕圈|平移|roll(?:s|ing)?\b|spinning/iu;
 const reveal=/揭示|露出|显露|显现|呈现|展现|看清|看见|清晰|对焦|换焦|微距|展开|显出|分开|剖开|切开|折射|渗出|reveal|focus|unfold/iu;
+const feedback=/按下|亮起|回弹|弹起|咬合|闭合|打开|点亮|变亮|浮现|流出|涂开|铺展|贴合|转向镜头|扫过|映出|凸显|观察|特写|press|light up|spring back/iu;
 const texture=/纹理|表皮|果皮|果肉|切面|纤维|微孔|脉络|条纹|紫纹|质地|质感|肌理|组织|颗粒|光泽|起伏|汁液|细节|色差|绒毛|毛孔|texture|skin|pulp|grain/iu;
 const ornament=/飘带|丝带|光带|光环|光轨|粒子|烟花|彩带|ribbon|halo|particles/iu;
 const clean=t=>String(t??'').toLowerCase().replace(/未知[^，,。；;]*/gu,'').replace(/测试用户描述|用户描述|商品|产品|主体|真实|自然|完整|镜头|画面|展示|可见|实际|外观|轮廓|特征|表面|运动|移动|旋转|悬浮|滚动|背景|颜色|形状|材质|通过|进行|逐渐|结构|the |product|with /gu,' ');
@@ -32,16 +41,29 @@ export function assessCommercialGates(story,brief,industry,add){
   const reject=(code,message,fix,ids)=>add('CGI9_'+code,'error',message,fix,ids);
   const proof=shots.find(s=>s.id===idea.proofShotId),peak=shots.find(s=>s.id===d.climaxShotId);
   const hero=shots.find(s=>s.id===d.heroShotId);
-  if(!userLayout&&[d.motionDesign.art.graphicSpace,d.motionDesign.art.depth,d.productionDesign.art.space].some(t=>affirmative(t,layout)))
+  if(!userLayout&&[d.motionDesign.art.graphicSpace,d.motionDesign.art.depth,d.productionDesign.art.space].some(invalidLayout))
     reject('PLACEHOLDER','美术空间包含未经要求的画面分割。','清除分栏与占位指令，采用连续光景。',[d.heroShotId]);
+  // A focus label or an event carrier alone cannot establish what changes on screen.
+  const featureTerms=anchors(idea.feature.statement,request.subject);
+  const cue=sensoryCues[industry];
+  function productEvidence(action,terms=featureTerms){
+    return positiveClauses(action).filter(c=>{
+      const detail=texture.test(c)||cue?.test(c)||terms.some(term=>c.includes(term));
+      if(!detail)return false;
+      if(/(?:背景|远景|沙丘|远山|天空|布景|background)(?:的|上|中|\s)*(?:纹理|条纹|光泽|质感|肌理|细节|texture)/iu.test(c))return false;
+      const scenery=/背景|远景|沙丘|远山|天空|布景|background/iu.test(c);
+      return !scenery||c.includes(request.subject)||/商品|主体|果皮|果肉|瓶身|车身|机身/.test(c);
+    });
+  }
   const candidates=d.creativeSelection.candidates.map(c=>{
     const terms=anchors(c.feature.statement,request.subject);
     const selected=c.route===d.creativeSelection.selectedRoute;
-    const design=selected?[c.concept,idea.mechanism,idea.climaxResult].join(' '):c.concept;
-    const normalized=clean(design);
+    const design=selected?[c.concept,idea.mechanism,idea.climaxResult].join('，'):c.concept;
+    const evidence=productEvidence(design,terms);
+    const normalized=clean(evidence.join('，'));
     const matched=terms.filter(t=>normalized.includes(t)).slice(0,4);
     const interchangeable=!matched.length&&(motion.test(design)||ornament.test(design))&&
-      !(reveal.test(design)&&(texture.test(design)||sensoryCues[industry]?.test(design)));
+      !evidence.some(c=>reveal.test(c)||feedback.test(c));
     return {route:c.route,selected,matched,swapTest:interchangeable?'replaceable':matched.length?'linked':'review'};
   });
   if(candidates.some(c=>c.selected&&c.swapTest==='replaceable'))
@@ -50,14 +72,15 @@ export function assessCommercialGates(story,brief,industry,add){
   let run=[];
   for(const s of shots){
     const e=events.get(s.id),ms=s.endMs-s.startMs;
-    const travel=motion.test(s.action)&&!reveal.test(s.action)&&
-      !((texture.test(s.action)||sensoryCues[industry]?.test(s.action))&&e?.carrier==='feature');
+    const evidence=productEvidence(s.action);
+    const feature=evidence.some(c=>reveal.test(c)||feedback.test(c));
+    const travel=motion.test(s.action)&&!feature;
     const visible=s.subjectIds.includes(idea.subjectId)&&!travel;
-    const detail=visible&&texture.test(s.action+' '+(s.camera.focus??''));
+    const detail=visible&&evidence.some(c=>texture.test(c));
     if(travel)metrics.travelMs+=ms;
-    if(visible&&(e?.carrier==='feature'||reveal.test(s.action)))metrics.featureMs+=ms;
+    if(visible&&feature)metrics.featureMs+=ms;
     if(detail&&!['wide','extreme_wide'].includes(s.camera.size))metrics.textureMs+=ms;
-    if(visible&&s===proof&&(detail||reveal.test(s.action)||['feature','use'].includes(e?.carrier)))metrics.proofMs+=ms;
+    if(visible&&s===proof&&feature)metrics.proofMs+=ms;
     if(visible&&s===peak&&e?.turnMs!=null&&e.kind!=='hold')metrics.climaxMs+=ms;
     if(!travel)run=[];
     else if(paced){
@@ -65,7 +88,7 @@ export function assessCommercialGates(story,brief,industry,add){
       if(s.endMs-run[0].startMs>duration*.35&&s.startMs-run[0].startMs<=duration*.35)
         reject('TRAVEL_ONLY','连续位移超过 35% 片长，缺少新信息。','用近景揭示实物细节或使用结果，不能靠拆镜重复同一动作。',run.map(x=>x.id));
     }
-    if(!userLayout&&[s.camera.composition,s.action,s.exitState,s===hero?d.productionDesign.heroComposition:''].some(t=>affirmative(t,layout)))
+    if(!userLayout&&[s.camera.composition,s.action,s.exitState,s===hero?d.productionDesign.heroComposition:''].some(invalidLayout))
       reject('PLACEHOLDER','计划包含未经要求的分屏或占位。','保持场景满幅连续，排版区只交给后期。',[s.id]);
   }
   if(proof&&!metrics.proofMs)
@@ -73,7 +96,6 @@ export function assessCommercialGates(story,brief,industry,add){
   if(proof&&['produce','food'].includes(industry)&&(!metrics.textureMs||
     (['wide','extreme_wide','full'].includes(proof.camera.size)&&!reveal.test(proof.action))))
     reject('FOOD_DETAIL','缺少可读的食品质感。','用近景呈现有依据的表皮、组织或质地，未知切面时只拍完整外观。',[proof.id]);
-  const cue=sensoryCues[industry];
   if(cue&&proof&&!cue.test([proof.action,proof.camera.focus,proof.exitState,idea.feature.statement].join(' ')))
     add('CGI9_INDUSTRY_CUE','warning','证据镜头缺少常见行业感官线索。','核对具体商品的结构、表面或可见使用反馈，不补造未经确认的属性。',[proof.id]);
   const effects=d.effects.map(f=>{
