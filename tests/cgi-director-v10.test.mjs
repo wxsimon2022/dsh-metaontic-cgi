@@ -75,3 +75,26 @@ test('特征与变化分句时提示缩短锚点，修正后允许滚动作为�
   assert.match(decideAds(s,{}).winner.problems.join(''),/同一小句/);
   assert.deepEqual(decideAds(design('果实滚下沙丘，紫色纵纹接成河网'),{}).winner.problems,[]);
 });
+
+test('滚动后由同一紫纹形成中轴可复核，颜色冲突、否定结果和背景变化不能代替转折',()=>{
+  const s=design('紫色纵纹随整果滚动依次旋开，越脊落盘的回弹使最宽紫纹反向扫回并正对主光，在果肩亮带下形成清晰紫色中轴。');
+  const issues=[];
+  validateAds(s,{},(...args)=>issues.push(args));
+  assert.deepEqual(issues.map(i=>i.slice(0,2)),[['CGI10_FEATURE_REVIEW','warning']]);
+  for(const text of ['红纹形成中轴','紫纹无法形成中轴','背景变成紫纹','紫纹清晰可见']){
+    assert.ok(decideAds(design('紫色纵纹随整果滚动，'+text),{}).winner.problems.length,text);
+  }
+});
+
+test('人参果会话中的否定布局、视觉证据与商品名称',async()=>{
+  const {layoutRequested,travelOnly}=await import('../src/businesses/director/commercial-gates.js');
+  const {identityEvidence}=await import('../src/platform/draft-creative.js');
+  const request={subject:'民勤人参果',goal:'不使用分屏、光轨或装饰图形'};
+  assert.equal(layoutRequested(request),false);
+  assert.equal(layoutRequested({...request,goal:'不使用光轨，但改为分屏'}),true);
+  assert.equal(travelOnly('每道紫纹的宽窄、边缘细微色差与果肩弧面在旋转中清楚可辨','紫色纵向条纹',request,'produce'),false);
+  assert.equal(travelOnly('整果旋转，背景纹理清楚可辨','紫色纵向条纹',request,'produce'),true);
+  const evidence=statement=>identityEvidence({},request,{aspect:'identity',basis:'user',statement});
+  assert.equal(evidence('商品名称为民勤人参果。'),request.subject);
+  assert.equal(evidence('商品名称为民勤人参果，产自民勤。'),undefined);
+});

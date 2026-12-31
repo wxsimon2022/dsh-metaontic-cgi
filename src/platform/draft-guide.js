@@ -153,7 +153,7 @@ export function createGuideDelivery(guide,now=Date.now){
     // Before shooting, deliver later modules on the transition that needs
     // them. Querying modules one at a time must not bypass the stage limit.
     const later=entry.current.includes('subject')||entry.current.includes('treatment')?['editorial','campaign','visualDesign','motionArt','effect','shot','motionEvent','typographyPlan']:
-      entry.current.includes('editorial')?['visualDesign','motionArt','effect','shot','motionEvent','typographyPlan']:
+      entry.current.includes('editorial')&&!entry.current.includes('visualDesign')?['visualDesign','motionArt','effect','shot','motionEvent','typographyPlan']:
       entry.current.includes('visualDesign')?['effect','shot','motionEvent','typographyPlan']:[];
     const covered=requested.length>4&&entry.current.some(k=>requested.includes(k));
     const selected=refresh?pending.slice(0,4):pending.filter(k=>!later.includes(k)&&(!covered||entry.current.includes(k))).slice(0,4);

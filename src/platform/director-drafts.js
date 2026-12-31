@@ -2,7 +2,7 @@ import {shotLinks} from './draft-recovery.js';
 import {draftScript} from './draft-script.js';
 import {decisionLimits,decisionHelp,outlineAdvice} from '../businesses/director/ad-decision.js';
 import {creativeDepth} from '../businesses/director/cgi-creative-lab.js';
-import {creativeWarnings,primaryProduct,identityEvidence} from './draft-creative.js';
+import {conceptPreflight,creativeWarnings,primaryProduct,identityEvidence} from './draft-creative.js';
 import {deriveDraftLinks} from './draft-links.js';
 import {handoffIssue} from '../businesses/director/motion-design.js';
 import {createDraftGuide} from './draft-guide.js';
@@ -310,12 +310,23 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     }
     return warnings.length?{handoffWarnings:warnings}:{};
   }
+  function needsConcept(d){
+    if(!d.compact||!d.creationId||!d.source.creative.request.goal)return false;
+    const request=d.source.creative.request,direction=recommendVisualDirection(request,recommendCreativeDirection(request).type);
+    return direction.approach==='cgi_tvc'&&direction.commercialDesignRequired;
+  }
   function openSummary(d){
     const summary=summarize(d.id,d.source);
     if(!d.compact)return {...summary,...handoffWarnings(d.source)};
     const source=structuredClone(d.source);
     deriveExactFields(source);
-    return {...summary,...handoffWarnings(source),...creativeWarnings(source),preflight:preflight(source),...draftGuide.guide(source)};
+    const guide=draftGuide.guide(source);
+    if(source.storyboard.visualBible.subjects.length&&needsConcept(d)){
+      guide.conceptPreflight=conceptPreflight(source,unfinished(d.fragments));
+      if(!guide.conceptPreflight.ready&&!source.storyboard.shots.length)
+        guide.fieldGuide=draftGuide.lookup({sections:['visualDesign','motionArt']}).sections;
+    }
+    return {...summary,...handoffWarnings(source),...creativeWarnings(source),preflight:preflight(source),...guide};
   }
   function open(input,request,owner,creationId){
     checkKeys(input,['title','compact']);
@@ -397,6 +408,21 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     const guidance=d.compact?draftGuide.guide(source,d.source):{};
     const view=d.compact?linkedView(source):source;
     if(d.compact){
+      const addingShot=source.storyboard.shots.length>d.source.storyboard.shots.length;
+      if((addingShot||!source.storyboard.shots.length&&source.storyboard.visualBible.subjects.length)&&needsConcept(d)){
+        const check=conceptPreflight(view,unfinished(fragments));
+        if(addingShot&&!check.ready)return {draftId:input.draftId,status:'needs_revision',committed:false,
+          conceptPreflight:check,issues:[check],nextTool:'cgi_director_draft_batch',notice:'本次未写入。先补创意，再重发本镜。'};
+        if(!addingShot){
+          guidance.conceptPreflight=check;
+          if(guidance.fieldGuide?.editorial||!primaryProduct(d.source.storyboard)&&primaryProduct(source.storyboard))
+            guidance.fieldGuide={...guidance.fieldGuide,...draftGuide.lookup({sections:['visualDesign','motionArt']}).sections};
+          if(!check.ready&&guidance.fieldGuide?.shot)
+            guidance.fieldGuide=draftGuide.lookup({sections:['visualDesign','motionArt']}).sections;
+          if(check.ready&&!conceptPreflight(linkedView(d.source),unfinished(d.fragments)).ready)
+            guidance.fieldGuide={...guidance.fieldGuide,...draftGuide.lookup({sections:['shot','effect','motionEvent']}).sections};
+        }
+      }
       const warnings=creativeWarnings(view).creativeWarnings;
       if(warnings){
         const previous=creativeWarnings(linkedView(d.source)).creativeWarnings??[];

@@ -280,18 +280,21 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_draft_fields',
-      description:flat?'传单个 section 名称。已返回字段不重复，上下文丢失可 refresh=true。':'只查当前缺少的1–4个模块，已返回字段不重复。后续阶段自动提供。上下文丢失可 refresh=true 重取。禁止试写探测。',
-      parameters:flat?object({section:scalarPatch.properties.section,refresh:{type:'boolean'}},['section']):object({...draftGuide.parameters.properties,refresh:{type:'boolean'}},['sections']),
+      description:flat?'传单个 section。按阶段自动提供，恢复缺失定义才传 refresh=true 和 recoveryReason。':'只查当前缺少的1–4个模块，已返回字段不重复。后续阶段自动提供。上下文丢失可 refresh=true 重取。禁止试写探测。',
+      parameters:flat?object({section:scalarPatch.properties.section,refresh:{type:'boolean'},recoveryReason:{type:'string',enum:['context_compacted','result_missing','field_error']}},['section']):object({...draftGuide.parameters.properties,refresh:{type:'boolean'}},['sections']),
       execute(args,exec){
         guard(exec,ctx);
         let owner;
         try{owner=sessionOwner(exec);}catch{/* No identity: never share cached fields. */}
         if(flat&&args?.section!==undefined){
-          const {section,...rest}=args;
+          const {section,recoveryReason,...rest}=args;
           if(Object.hasOwn(rest,'sections'))throw Error('只传 section');
+          if(recoveryReason!==undefined&&!['context_compacted','result_missing','field_error'].includes(recoveryReason))throw Error('请指定有效的字段恢复原因');
+          if(rest.refresh===true&&!recoveryReason)rest.refresh=false;
           args={...rest,sections:[section]};
         }
         const result=guides.query(owner,args);
+        if(flat&&result.notice)result.notice='先写当前阶段，后续自动提供。定义丢失才传 refresh=true 和 recoveryReason=result_missing。';
         if(!flat||!result.example)return result;
         const {fields,...base}=result.example;
         const field=fields[0];

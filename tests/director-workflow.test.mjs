@@ -48,15 +48,16 @@ test('写完场景后不预读视觉及镜头定义，编辑阶段自动下发�
   assert.ok(physicalAdvice('果尖汇拢的清露使果实重心越过支撑点',request));
   assert.ok(physicalAdvice('果尖悬露压得果实越过支撑点',request));
   assert.equal(physicalAdvice('沙坡塌落使果实滚动，露珠沿表面滑落',request),undefined);
-  await call(exec,'director_draft_patch',{draftId,section:'subject',entryId:'fruit',path:'kind',text:'product'});
+  const product=await call(exec,'director_draft_patch',{draftId,section:'subject',entryId:'fruit',path:'kind',text:'product'});
+  assert.ok(product.fieldGuide.visualDesign&&product.fieldGuide.motionArt);
   await call(exec,'director_draft_patch',{draftId,section:'location',entryId:'studio',path:'name',text:'虚拟棚'});
   for(const section of ['visualDesign','motionArt','shot']){
-    const result=await call(exec,'director_draft_fields',{section});
-    assert.deepEqual(result.deferred,[section]);
+    const result=await call(exec,'director_draft_fields',{section,refresh:true});
+    assert.deepEqual(section==='shot'?result.deferred:result.alreadyProvided,[section]);
     assert.deepEqual(result.sections,{});
   }
   const result=await call(exec,'director_draft_patch',{draftId,section:'campaign',path:'concept',text:'果纹投影'});
-  assert.ok(result.fieldGuide.visualDesign&&result.fieldGuide.motionArt);
+  assert.deepEqual(result.alreadyProvided,['visualDesign','motionArt']);
 });
 test('初稿只保留固定标签，跨会话默认关闭，开启后独立新片可参考未审核初稿',async()=>{
   for(const enabled of [false,true]){

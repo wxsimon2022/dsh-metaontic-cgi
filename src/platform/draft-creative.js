@@ -5,7 +5,7 @@ import {checkEffect,missingOpeningEffect} from '../businesses/director/visual-di
 import {cleanEvidenceText} from '../businesses/director/product-knowledge.js';
 import {decideAds,decisionLimits,physicalAdvice} from '../businesses/director/ad-decision.js';
 import {parts} from './draft-contract.js';
-import {creativeDepth,fluidUnknown,peakConflict,combinedPeakAdvice} from '../businesses/director/cgi-creative-lab.js';
+import {checkCandidates,creativeDepth,fluidUnknown,peakConflict,combinedPeakAdvice} from '../businesses/director/cgi-creative-lab.js';
 import {effectOnly,matchesProductName,revealSupported} from '../businesses/director/product-idea.js';
 import {allowedPeakTargets} from '../businesses/director/cgi-production-design.js';
 import {activeMotions,flatRhythm,stableHeroKind} from '../businesses/director/motion-design.js';
@@ -25,7 +25,36 @@ export function identityEvidence(product,request,fact){
   const name=request.subject;
   if(!name||!product||(product.name!==undefined&&product.name!==name)||fact?.basis!=='user'||
     fact.aspect!=='identity'||Object.hasOwn(fact,'evidence'))return;
-  if([name,name+'（用户指定的商品名称）',name+'（用户指定）'].includes(fact.statement))return name;
+  if([name,name+'（用户指定的商品名称）',name+'（用户指定）','商品名称为'+name,'商品名称为'+name+'。'].includes(fact.statement))return name;
+}
+
+// Validate the choice with the same rules as compilation, before shots exist.
+export function conceptPreflight({storyboard:s,creative:{request}},pending){
+  const product=primaryProduct(s),selection=s.visualDesign?.creativeSelection;
+  const fail=(path,message,code='CGI_CONCEPT_REQUIRED')=>({ready:false,code,path,message});
+  if(!product)return fail('subject','先写核心商品 kind=product 和特征依据，多商品用 productIdea.subjectId 指定主角。');
+  const root='creativeSelection.',items=selection?.candidates??[];
+  const count=creativeDepth(request)==='professional'||items.length>1?3:1;
+  const open=pending.find(x=>x.section==='visualDesign'&&x.path.startsWith(root)||x.section==='subject'&&x.entryId===product.id&&/^(appearance|knowledge)/.test(x.path));
+  if(open)return fail(open.path,'先续完分块字段 '+open.section+'.'+open.path);
+  for(let i=0;i<count;i++){
+    const c=items[i];
+    const missing=['route','technique','feature.aspect','feature.basis','feature.statement','concept',...Object.keys(decisionLimits)]
+      .filter(key=>!key.split('.').reduce((v,k)=>v?.[k],c)?.trim());
+    const path=root+'candidates.'+i+'.';
+    if(missing.length)return fail(path+missing[0],'在 visualDesign 补 '+path+' 下的 '+missing.join('、')+'。用商品特征设计转折，说明换品会破坏什么。');
+  }
+  const selectedRoute=selection.selectedRoute??(count===1?items[0].route:undefined);
+  if(!items.some(c=>c.route===selectedRoute))return fail(root+'selectedRoute','指定胜出候选的路线。');
+  let first;
+  checkCandidates(selection,product,request,(code,severity,message,repair)=>{
+    if(severity==='error')first??=fail(root+'candidates',message+repair,code);
+  });
+  if(first)return first;
+  const {duplicate,winner}=decideAds({...s,shots:[],visualDesign:{...s.visualDesign,creativeSelection:{...selection,selectedRoute}}},request);
+  if(duplicate)return fail(root+'candidates','三案须有不同的转折和换品理由。','CGI10_REPEAT');
+  if(winner.problems.length)return fail(root+'candidates.'+items.findIndex(c=>c.route===winner.route),winner.problems.join('。'),'CGI10_DECISION');
+  return {ready:true,...(winner.warnings.length?{warning:winner.warnings[0]}:{})};
 }
 
 // Advisory only. Partial drafts can be written out of order.

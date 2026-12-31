@@ -139,7 +139,6 @@ function microStage(send,id,source){
  module('style',s.visualBible.style);
  for(const v of s.visualBible.subjects)module('subject',v,v.id,'id');
  for(const v of s.visualBible.locations)module('location',v,v.id,'id');
- for(const v of [...s.shots].reverse())module('shot',v,v.id,'id');
  for(const v of s.references??[])module('reference',v,v.id,'id');
  for(const v of s.groups??[])module('group',v,v.id,'id');
  if(s.editorial)module('editorial',s.editorial);
@@ -154,6 +153,7 @@ function microStage(send,id,source){
      for(const k of ['typographyPlan','referenceTransfer'])if(motionDesign[k])module(k,motionDesign[k]);
    }
  }
+ for(const v of [...s.shots].reverse())module('shot',v,v.id,'id');
  return packets;
 }
 
@@ -579,7 +579,7 @@ test('生产参数全链路无数组，扁平分镜从简报写入到冻结正�
  }
  await send('brief',indexed(source.creative.request));
  const {draftId}=send('draft_open',{title:source.title});
- const hint=send('draft_fields',{section:'shot',refresh:true});
+ const hint=send('draft_fields',{section:'shot',refresh:true,recoveryReason:'field_error'});
  scalarOnly(hint.example);
  microStage(({fields,...base})=>{
    let values={};
@@ -639,10 +639,14 @@ test('快速一案可真实编译并提供自愿开启的跨会话提示，专�
  assert.equal(pro.cgiCreativeRoutes.candidateCount,3);
  const proId=use('draft_open',{title:source.title,compact:true},other).draftId;
  selection.selectedRoute=selection.candidates[0].route;
- microStage(a=>use('draft_patch',a,other),proId,source);
- const rejected=await use('compile_draft',{draftId:proId},other);
- assert.notEqual(rejected.quality?.readyForReview,true);
- assert.match(JSON.stringify(rejected),/CREATIVE_PRO_REQUIRED|专业创作需要/);
+ microStage(a=>{
+   const result=use('draft_patch',a,other);
+   if(a.section==='shot'){
+     assert.equal(result.committed,false);
+     assert.match(result.conceptPreflight.path,/candidates\.1/);
+   }
+ },proId,source);
+ assert.equal(drafts.read(proId,sessionOwner(other)).storyboard.shots.length,0);
  delete selection.candidates[0].swapLoss;
  const id=drafts.open({title:'缺失换品理由',compact:true},req,'missing').draftId;
  microStage(a=>drafts.patch(a,'missing'),id,source);

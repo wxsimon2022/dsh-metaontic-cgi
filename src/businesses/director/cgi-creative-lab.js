@@ -64,7 +64,7 @@ export function recommendCgiRoutes(request,direction){
   const ids=[...ranking.filter(id=>!excluded.includes(id)),...excluded];
   const depth=creativeDepth(request);
   return {depth,candidateCount:depth==='quick'?1:3,subject:request.subject,industry,mechanisms:productMechanisms(industry,request),shortlist:ids.slice(0,3),routes:ids.map(id=>({id,...CGI_ROUTES[id]})),
-    brief:depth==='quick'?'快速创作只写 candidates.0，单案仍须通过商品证据、换品、动作与高潮检查。'+decisionHelp:decisionHelp+'逐案换品、去特效、复述记忆点。换品仍成立且没有独有表现就淘汰，去特效后仍须有可见证据。候选分别尝试材质揭示、动作反馈、尺度反转。用同一商品特征串联开场伏笔、感官证据、高潮变化和末镜呼应。10秒优先一个主创意、2–3个必要视觉阶段（可合镜），不按固定四镜模板。',
+    brief:depth==='quick'?'快速创作只写 candidates.0，先用商品特征设计开场伏笔和高潮揭晓，预检通过再分镜。单案仍须通过商品证据、换品、动作与高潮检查。'+decisionHelp:decisionHelp+'逐案换品、去特效、复述记忆点。换品仍成立且没有独有表现就淘汰，去特效后仍须有可见证据。候选分别尝试材质揭示、动作反馈、尺度反转。用同一商品特征串联开场伏笔、感官证据、高潮变化和末镜呼应。10秒优先一个主创意、2–3个必要视觉阶段（可合镜），不按固定四镜模板。',
     notice:'仅为创意启发，不表示已知商品属性、产地或用户已选风格。不把摄影机运动、反复悬浮或更换布景当成商品创意。未知内部、液体及真实地理禁止猜测。'};
 }
 const compact=v=>String(v??'').replace(/[\s，。！？、；：,.!?:;“”"'']/gu,'').toLowerCase();
@@ -85,11 +85,28 @@ export function normalizeCreativeSelection(v,{object,text,choice,arr}){
     artLock:Object.fromEntries(lockFields.map(k=>[k,text(v.artLock[k],180,'统一美术 '+k)]))};
 }
 const sameFeature=(a,b)=>a?.aspect===b?.aspect&&a?.basis===b?.basis&&a?.statement===b?.statement;
-const isKnown=(subject,feature)=>feature.basis==='known_feature'?(subject?.knowledge?.facts??[]).some(f=>f.aspect===feature.aspect&&f.statement===feature.statement):
+const isKnown=(subject,feature)=>feature.basis==='known_feature'?(subject?.knowledge?.facts??[]).some(f=>f?.aspect===feature.aspect&&f.statement===feature.statement):
   subject?.knowledge?.status==='illustrative'&&['exterior','material'].includes(feature.aspect)&&feature.statement===subject.appearance;
 export function selectedCreative(story){
   const design=story.visualDesign,selection=design?.creativeSelection;
   return selection?.candidates.find(c=>c.route===selection.selectedRoute);
+}
+export function checkCandidates(s,subject,request,add){
+  if(s.candidates.length===1){
+    if(creativeDepth(request)!=='quick')add('CREATIVE_PRO_REQUIRED','error','专业创作需要三个不同方案。','补齐三个候选，至少两种主效果。');
+    if(Object.keys(decisionLimits).some(key=>!s.candidates[0][key]))add('CGI10_REQUIRED','error','快速创作缺少商品创意依据。',decisionHelp);
+  }else if(new Set(s.candidates.map(c=>c.route)).size!==3||new Set(s.candidates.map(c=>compact(c.concept))).size!==3||new Set(s.candidates.map(c=>c.technique)).size<2)
+    add('CREATIVE_CANDIDATES_DUPLICATE','error','三个候选不是不同的商业创意，或都套用同一种主效果。','用同一真实商品的特征构思三条不同路线，至少两种主效果，不以更换色名冒充创意差异。');
+  for(const [index,c] of s.candidates.entries()){
+    if(!isKnown(subject,c.feature))add('CREATIVE_CANDIDATE_UNGROUNDED','error','候选「'+CGI_ROUTES[c.route].label+'」引用了当前商品未确认的特征。','修改 creativeSelection.candidates.'+index+'.feature，原样复制同一条 knowledge.facts 的 aspect 和 statement，或使用已声明示意的 appearance 原文。');
+    if(!CGI_ROUTES[c.route].techniques.includes(c.technique)||!concrete(c.concept))
+      add('CREATIVE_CANDIDATE_GENERIC','error','候选「'+CGI_ROUTES[c.route].label+'」缺少可画出的创意，或主效果与路线不匹配。','在 visualDesign 修改 creativeSelection.candidates.'+index+(!CGI_ROUTES[c.route].techniques.includes(c.technique)?'.technique，当前 '+c.technique+' 与路线不匹配，可选 '+CGI_ROUTES[c.route].techniques.join('、'):'.concept，写清商品特征如何变成具体可见事件，至少六个有效字符。'));
+    if(c.route==='origin_metaphor'&&!request.origin)add('CREATIVE_ORIGIN_UNKNOWN','error','产地意象缺少用户已明确的产地。','先取得真实来源；否则采用不声称产地的几何或微观创意。');
+    if(c.technique==='controlled_disassembly'&&!(c.feature.basis==='known_feature'&&['interior','usage'].includes(c.feature.aspect)))
+      add('CREATIVE_CANDIDATE_STRUCTURE_UNKNOWN','error','候选主效果拆解商品，却没有相应已知内部或使用依据。','保留完整商品，以真实外观、表面或尺度变化替代未知结构拆解。');
+    if(fluidUnknown(c))
+      add('CREATIVE_CANDIDATE_FLUID_UNKNOWN','error','候选液体效果没有已知内容物/材料，也未明确为外部创意介质。','核对 creativeSelection.candidates.'+index+'.concept。仅实际使用外部创意介质时明确写出外部来源，否则改用有依据的效果。');
+  }
 }
 export function assessCreativeSelection(story,brief,add){
   const d=story.visualDesign,s=d?.creativeSelection;
@@ -99,21 +116,7 @@ export function assessCreativeSelection(story,brief,add){
   if(d.approach!=='cgi_tvc'||!brief.visualDirection.commercialDesignRequired||!subject||!idea){
     add('CREATIVE_ROUTE_SCOPE','error','CGI 创意筛选只适用于当前核心商品商业 CGI。','保留实际视觉方向和商品身份；非商品或实拍方案不强制此契约。');return {designed:false};
   }
-  if(s.candidates.length===1){
-    if(creativeDepth(brief.request)!=='quick')add('CREATIVE_PRO_REQUIRED','error','专业创作需要三个不同方案。','补齐三个候选，至少两种主效果。');
-    if(Object.keys(decisionLimits).some(key=>!s.candidates[0][key]))add('CGI10_REQUIRED','error','快速创作缺少商品创意依据。',decisionHelp);
-  }else if(new Set(s.candidates.map(c=>c.route)).size!==3||new Set(s.candidates.map(c=>compact(c.concept))).size!==3||new Set(s.candidates.map(c=>c.technique)).size<2)
-    add('CREATIVE_CANDIDATES_DUPLICATE','error','三个候选不是不同的商业创意，或都套用同一种主效果。','用同一真实商品的特征构思三条不同路线，至少两种主效果，不以更换色名冒充创意差异。');
-  for(const [index,c] of s.candidates.entries()){
-    if(!isKnown(subject,c.feature))add('CREATIVE_CANDIDATE_UNGROUNDED','error','候选「'+CGI_ROUTES[c.route].label+'」引用了当前商品未确认的特征。','修改 creativeSelection.candidates.'+index+'.feature，原样复制同一条 knowledge.facts 的 aspect 和 statement，或使用已声明示意的 appearance 原文。');
-    if(!CGI_ROUTES[c.route].techniques.includes(c.technique)||!concrete(c.concept))
-      add('CREATIVE_CANDIDATE_GENERIC','error','候选「'+CGI_ROUTES[c.route].label+'」缺少可画出的创意，或主效果与路线不匹配。','在 visualDesign 修改 creativeSelection.candidates.'+index+(!CGI_ROUTES[c.route].techniques.includes(c.technique)?'.technique，当前 '+c.technique+' 与路线不匹配，可选 '+CGI_ROUTES[c.route].techniques.join('、'):'.concept，写清商品特征如何变成具体可见事件，至少六个有效字符。'));
-    if(c.route==='origin_metaphor'&&!brief.request.origin)add('CREATIVE_ORIGIN_UNKNOWN','error','产地意象缺少用户已明确的产地。','先取得真实来源；否则采用不声称产地的几何或微观创意。');
-    if(c.technique==='controlled_disassembly'&&!(c.feature.basis==='known_feature'&&['interior','usage'].includes(c.feature.aspect)))
-      add('CREATIVE_CANDIDATE_STRUCTURE_UNKNOWN','error','候选主效果拆解商品，却没有相应已知内部或使用依据。','保留完整商品，以真实外观、表面或尺度变化替代未知结构拆解。');
-    if(fluidUnknown(c))
-      add('CREATIVE_CANDIDATE_FLUID_UNKNOWN','error','候选液体效果没有已知内容物/材料，也未明确为外部创意介质。','核对 creativeSelection.candidates.'+index+'.concept。仅实际使用外部创意介质时明确写出外部来源，否则改用有依据的效果。');
-  }
+  checkCandidates(s,subject,brief.request,add);
   const mismatches=[];
   if(!selected)mismatches.push('selectedRoute 必须匹配候选路线');
   else{

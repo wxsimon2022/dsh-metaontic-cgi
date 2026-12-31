@@ -1,3 +1,4 @@
+import {seedConcept} from './fixtures/seed-concept.mjs';
 import {createHash} from 'node:crypto';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +20,7 @@ test('DSH 草稿：有效中文数组、长文本、整批回滚、纠正与重�
   const {run,drafts,owner}=host();
   await run('brief',{scene:'food',subject:'车厘子',goal:'商品广告',durationSeconds:15,ratio:'16:9'});
   const {draftId}=run('draft_open',{title:'车厘子'});
+  seedConcept(drafts,owner,draftId);
   const texts=Array.from({length:7},(_,i)=>i+'甲'.repeat(90));
   const input={draftId,section:'subject',entryId:'prod',fields:[{path:'knowledge.unknowns',texts}]};
   assert.equal(Buffer.byteLength(JSON.stringify(input)),2056);
@@ -35,9 +37,10 @@ test('DSH 草稿：有效中文数组、长文本、整批回滚、纠正与重�
   for(let i=0;i<2;i++)assert.equal(run('draft_batch',batch).status,'written');
   assert.equal(read().shots.length,1);assert.equal(read().shots[0].action,long);
   assert.equal(read().visualBible.style.mood,'暖调');
+  const prior=read().visualBible.subjects[0].appearance;
   const overflow=run('draft_patch',{...input,fields:Array(30).fill({path:'appearance',text:'果'.repeat(240)})});
   assert.equal(overflow.retry,'split_request');assert.equal(overflow.committed,false);
-  assert.equal(read().visualBible.subjects[0].appearance,undefined);
+  assert.equal(read().visualBible.subjects[0].appearance,prior);
 });
 test('指令否定作用域：无缝不否定水滴，露珠同义，禁止水花不误伤水滴',()=>{
   for(const [ban,action,blocked] of [
@@ -58,6 +61,7 @@ test('镜号自动关联、乱序写入、相邻边界推导、重新编辑与�
   const {run,drafts,owner,tools}=host();
   await run('brief',{scene:'food',subject:'车厘子',goal:'商品广告',durationSeconds:15,ratio:'16:9'});
   const {draftId}=run('draft_open',{title:'车厘子'});
+  seedConcept(drafts,owner,draftId);
   const update=(shotNo,path,number)=>run('draft_patch',{draftId,section:'shot',shotNo,fields:[{path,number}]});
   const view=()=>drafts.read(draftId,owner).storyboard;
   const patch={draftId,packets:[
@@ -114,6 +118,7 @@ test('按镜号乱序写入时根据推导时间识别首镜，删除衔接不�
   const {run,drafts,owner}=host();
   await run('brief',{scene:'food',subject:'樱桃',goal:'商品广告',durationSeconds:15,ratio:'16:9'});
   const {draftId}=run('draft_open',{title:'红润瞬间'});
+  seedConcept(drafts,owner,draftId);
   const fields=[{path:'handoff.via',text:'cause'},{path:'handoff.connection',text:'承接上一镜滚落的水滴'}];
   const batch=shotNo=>run('draft_batch',{draftId,packets:[
     {section:'motionEvent',shotNo,fields},
@@ -176,6 +181,7 @@ test('宿主 JSON 截断不会进入插件，查进度后逐字段恢复，完�
   const {run,drafts,owner}=host();
   await run('brief',{scene:'food',subject:'人参果',goal:'广告',durationSeconds:15,ratio:'16:9',facts:{0:'金黄色果皮'}});
   const {draftId}=run('draft_open',{title:'人参果'});
+  seedConcept(drafts,owner,draftId);
   const base={draftId,section:'shot',shotNo:1};
   const write=values=>run('draft_batch',{...base,values});
   const read=()=>drafts.read(draftId,owner).storyboard.shots;
@@ -262,6 +268,7 @@ test('生产写稿只公开单层标量，重复、缺项、越界和混合格�
   }
   await run('brief',{scene:'food',subject:'人参果',goal:'广告',durationSeconds:15,ratio:'16:9'});
   const {draftId}=run('draft_open',{title:'果纹'});
+  seedConcept(drafts,owner,draftId);
   const base={draftId,section:'shot',shotNo:1};
   const status=()=>run('draft',{draftId,action:'status'});
   const write=args=>run('draft_batch',JSON.parse(JSON.stringify({...base,...args})));

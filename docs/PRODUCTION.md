@@ -4,7 +4,7 @@
 
 ## 商品 CGI 创意引擎（新短字段方案）
 
-- 初稿后先写主体和场景，后续字段随写入阶段下发。未明确说明实际产地的商品名称不作为产地证据。识别到露珠推动整果等可能违反受力条件的描述时，先核对支撑和失衡原因。确需提前编辑可指定模块并传 refresh=true。默认 15 秒节奏建议以商品特征触发开场，主视觉留 1–2 秒。节奏提示不阻断编译。
+- 初稿后先写主体和场景，后续字段随写入阶段下发。未明确说明实际产地的商品名称不作为产地证据。识别到露珠推动整果等可能违反受力条件的描述时，先核对支撑和失衡原因。缺失定义可按 section 传 refresh=true 和 recoveryReason（context_compacted、result_missing 或 field_error）。默认 15 秒节奏建议以商品特征触发开场，主视觉留 1–2 秒。节奏提示不阻断编译。
 - 开场校验失败时按照 recovery.openingRepair 指定的时间范围选一镜，同步修改画面、动作和效果。连续第二次失败要求重新设计该镜，开场仍无有效效果时第三次直接暂停，保留草稿。暂停时简述原因，不重复整段脚本，不要求用户在正文回复。
 
 - 简报的 cgiCreativeRoutes.depth 和 candidateCount 指明模式及候选数。快速模式仍须写明商品依据、可见转折、换品失效原因，并通过完整分镜校验。费用与方案分别弹窗确认。
@@ -13,7 +13,7 @@
 - 检索异常时可用 cgi_product_research 的 checkOnly=true 查看渠道本地配置，不发送查询。就绪不保证有余额。备用检索仍需弹窗确认。
 
 - 导演简报返回按品类与已确认产地过滤的扩展路线建议，仅作题材参考，不进行实物鉴定。普通任务默认快速模式，只写一个候选。用户在目标、风格或约束中指定专业模式、多方案，或要求严格还原、参考风格时，单一 Agent 比较三条路线及至少两种主效果。各候选使用当前商品真实事实或已授权外观示意。选择理由定性比较商品相关性、视觉冲击、原创性、连续性与可执行性，无需让用户另选风格。
-- 新草稿 visualDesign.creativeSelection 由短字段工具写入 candidates、selectedRoute、selectionReason、artLock。选中 feature 必须等于 productIdea.feature，主效果等于实际高潮 effect，存在 campaign 时 concept 等于 campaign.concept。未知内部不可作为拆解候选；美术锁保持实际商品色、轮廓母题、布光、深度及材质反差。未通过门禁不可准备；旧完整输入/历史项目保持兼容。
+- 商品商业 CGI 的紧凑草稿先写商品与候选，conceptPreflight.ready 后再新增镜头。预检失败整批回滚，既有镜头仍可修订。预检不代替全片编译和示意商品复核。新草稿 visualDesign.creativeSelection 由短字段工具写入 candidates、selectedRoute、selectionReason、artLock。选中 feature 必须等于 productIdea.feature，主效果等于实际高潮 effect，存在 campaign 时 concept 等于 campaign.concept。未知内部不可作为拆解候选；美术锁保持实际商品色、轮廓母题、布光、深度及材质反差。未通过门禁不可准备；旧完整输入/历史项目保持兼容。
 - 新增 gravity_motion、ordered_assembly、surface_travel；非 hold motionEvent 写入 turnMs（绝对毫秒，严格在镜内）及 causality.driver/response。高潮 turn 状态一致；编译和关键帧使用实际计划时点，成片抽样优先其前/中/后。仅选中概念与艺术锁进入编译，不发送备选或选择理由；不截断原始台词、事实、素材绑定。
 - 成片抽样报告增加七组整改优先级（权重不是质量总分），商品外观/身份重大错误优先完整整改，声音未审、身份无参考不确定。实际种类、完整动作、艺术质量仍需实际成片和人工核对；不自动发起新付费请求。默认480p、用户选画幅及现有渠道不变。
 

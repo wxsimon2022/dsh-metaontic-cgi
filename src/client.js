@@ -93,7 +93,7 @@ window.__ModuleLoader__.load({
                 advanced?labeled('provider','服务渠道',h('select',{id:uid+'provider',className:'mcgi-control',value:draft.provider,disabled,onChange:e=>{setStatus(null);setDirty(true);setDraft(old=>editProvider(old,e.target.value));}},
                   h('option',{value:'metaontic'},'MetaOntic AI（默认）'),h('option',{value:'ark'},'火山方舟直连'))):null,
                 advanced?labeled('searchChannel','商品检索渠道',h('select',{id:uid+'searchChannel',className:'mcgi-control',value:draft.searchChannel,disabled,onChange:e=>edit('searchChannel',e.target.value)},
-                  ...Object.entries(searchLabels).map(([value,label])=>h('option',{key:value,value},label))),'使用宿主已配置的联网服务，可能计费。搜索凭据与视频密钥分开管理。',true):null,
+                  ...Object.entries(searchLabels).map(([value,label])=>h('option',{key:value,value},label))),'当前渠道就绪状态和余额未验证。可在会话中请求检查搜索配置，不发起检索。实际搜索可能计费，遇到 HTTP 402 请检查搜索账户额度或切换渠道。搜索凭据与视频密钥分开管理。',true):null,
                 advanced?labeled('searchFallback','备用检索',h('select',{id:uid+'searchFallback',className:'mcgi-control',value:draft.searchFallback?'ask':'off',disabled,onChange:e=>edit('searchFallback',e.target.value==='ask')},
                   h('option',{value:'ask'},'主渠道失败时弹窗询问'),h('option',{value:'off'},'关闭备用检索')),'仅当另一个搜索渠道可用且你同意时，追加一次检索。',true):null,
                 advanced?labeled('shareCreativeHistory','跨会话创意避重',h('select',{id:uid+'shareCreativeHistory',className:'mcgi-control',value:draft.shareCreativeHistory?'on':'off',disabled,onChange:e=>edit('shareCreativeHistory',e.target.value==='on')},

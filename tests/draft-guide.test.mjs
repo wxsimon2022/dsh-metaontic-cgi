@@ -225,7 +225,8 @@ test('初稿后的六个提前查询不载入后续定义，显式刷新和进�
     assert.deepEqual(result.sections,{});
     assert.deepEqual(result.deferred,[section]);
   }
-  assert.ok(run('fields',{section:'effect',refresh:true}).sections.effect);
+  assert.deepEqual(run('fields',{section:'effect',refresh:true}).deferred,['effect']);
+  assert.ok(run('fields',{section:'effect',refresh:true,recoveryReason:'context_compacted'}).sections.effect);
   const subject=run('patch',{draftId,section:'subject',entryId:'fruit',path:'kind',text:'product'});
   assert.ok(subject.fieldGuide.editorial);
   assert.ok(subject.fieldGuide.campaign);

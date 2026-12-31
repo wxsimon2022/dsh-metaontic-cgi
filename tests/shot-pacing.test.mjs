@@ -1,3 +1,4 @@
+import {seedConcept} from './fixtures/seed-concept.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {recommendBrief} from '../src/businesses/director/brief.js';
@@ -70,6 +71,18 @@ test('生产工具单镜单层写入七次，事件无效整镜回滚，允许�
   assert.equal(brief.visualDirection.shotPacing.preferred,7);
   const {draftId}=run('draft_open',{title:'七镜'});
   const read=()=>drafts.read(draftId,owner).storyboard;
+  const blocked=run('draft_patch',{draftId,section:'shot',shotNo:1,path:'action',text:'正在旋转'});
+  assert.equal(blocked.committed,false);
+  assert.equal(blocked.conceptPreflight.path,'subject');
+  assert.equal(read().shots.length,0);
+  seedConcept(drafts,owner,draftId);
+  const feature=text=>run('draft_patch',{draftId,section:'visualDesign',path:'creativeSelection.candidates.0.feature.statement',text});
+  assert.equal(feature('未经确认的透明棱线').conceptPreflight.code,'CREATIVE_CANDIDATE_UNGROUNDED');
+  const rejected=run('draft_patch',{draftId,section:'shot',shotNo:1,path:'action',text:'整果转动'});
+  assert.equal(rejected.committed,false);
+  assert.equal(read().shots.length,0);
+  assert.equal(feature('果皮带红色棱线').conceptPreflight.ready,true);
+  assert.equal(run('draft',{draftId,action:'status'}).conceptPreflight.ready,true);
   for(const [i,shot] of b.shots.entries()){
     const {id,startMs,subjectIds,beat,camera,...rest}=shot;
     const {roles,...details}=beat;
@@ -117,6 +130,7 @@ test('合写效果任一字段出错整镜回滚，合法写入即时提示效�
   const source=sevenShots();
   await run('brief',source.creative.request);
   const {draftId}=run('draft_open',{title:'镜头与效果'});
+  seedConcept(drafts,sessionOwner(exec),draftId);
   const read=()=>drafts.read(draftId,sessionOwner(exec)).storyboard;
   const {id,startMs,subjectIds,beat,camera,...rest}=source.storyboard.shots[0];
   const {roles,...details}=beat;

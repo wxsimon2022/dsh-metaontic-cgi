@@ -8,7 +8,7 @@ const sensoryCues={
 };
 const splitScreen=/分屏|分栏|拼屏|左右分割|split[- ]?screen/iu;
 const placeholder=/模糊(?:色块|占位|边栏|填充)|(?:半屏|[左右]侧大面积|渐变|纯色|[0-9]+[%％]).{0,24}(?:空白|留白|色块)|(?:模糊|独立|硬边|分割).{0,8}(?:空白|留白)|[左右]侧.{0,24}(?:色块|占位|空白)|blurred (?:panel|sidebar)/iu;
-const negative=/(?:禁止|不得|不要|避免|不允许|不可|不能|不做|无须|无需|不留|不分(?:屏|栏)|不想|不需要|不采用|不展示|不显示|不呈现|未露出|没有|without|\b(?:no|not|avoid)\b)/iu;
+const negative=/(?:禁止|不得|不要|避免|不使用|不设置|不允许|不可|不能|不做|无须|无需|不留|不分(?:屏|栏)|不想|不需要|不采用|不展示|不显示|不呈现|未露出|没有|without|\b(?:no|not|avoid)\b)/iu;
 function positiveClauses(text){
   return String(text??'').split(/[，,。；;！!\n]|但是?|而是|改为|同时要求|\bbut\b/iu).filter(c=>!negative.test(c));
 }
@@ -22,8 +22,8 @@ export function layoutRequested(request){
   return [request.goal,request.style,...(request.constraints??[])].some(t=>affirmative(t,splitScreen));
 }
 const motion=/滚动|滚过|滚下|滚落|滑行|滑过|旋转|自转|漂浮|悬浮|飞过|环绕|绕圈|平移|roll(?:s|ing)?\b|spinning/iu;
-const reveal=/揭示|露出|显露|显现|呈现|展现|看清|看见|清晰|对焦|换焦|微距|展开|显出|分开|剖开|切开|折射|渗出|reveal|focus|unfold/iu;
-const feedback=/(?:纵纹|条纹|纹路|果皮|棱线|曲面).{0,22}(?:进入光束|由暗到亮|依次亮起|从暗处转出)|按下|亮起|回弹|弹起|咬合|闭合|打开|点亮|变亮|浮现|流出|涂开|铺展|贴合|转向镜头|扫过|映出|凸显|观察|特写|press|light up|spring back/iu;
+const reveal=/揭示|露出|显露|显现|呈现|展现|看清|看见|清晰|清楚可辨|清楚可见|分明可辨|可清楚辨认|对焦|换焦|微距|展开|显出|分开|剖开|切开|折射|渗出|reveal|focus|unfold/iu;
+const feedback=/(?:纵纹|条纹|紫纹|纹带|纹路|果皮|棱线|曲面).{0,22}(?:进入光束|由暗到亮|依次亮起|从暗处转出|反向扫回|正对主光|旋回正向|对齐)|按下|亮起|回弹|弹起|咬合|闭合|打开|点亮|变亮|浮现|流出|涂开|铺展|贴合|转向镜头|扫过|映出|凸显|观察|特写|press|light up|spring back/iu;
 const texture=/纹路|纵纹|纹理|表皮|果皮|果肉|切面|纤维|微孔|脉络|条纹|紫纹|质地|质感|肌理|组织|颗粒|光泽|起伏|汁液|细节|色差|绒毛|毛孔|texture|skin|pulp|grain/iu;
 const ornament=/飘带|丝带|光带|光环|光轨|粒子|烟花|彩带|ribbon|halo|particles/iu;
 const clean=t=>String(t??'').toLowerCase().replace(/未知[^，,。；;]*/gu,'').replace(/测试用户描述|用户描述|商品|产品|主体|真实|自然|完整|镜头|画面|展示|可见|实际|外观|轮廓|特征|表面|运动|移动|旋转|悬浮|滚动|背景|颜色|形状|材质|通过|进行|逐渐|结构|the |product|with /gu,' ');
