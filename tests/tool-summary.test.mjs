@@ -39,3 +39,10 @@ test('交付摘要同时提示当前段规格和尾镜问题',()=>{
   value.delivery.segmentId='seg2';
   assert.doesNotMatch(summary(),/尾镜分屏/);
 });
+
+test('方案、审核与费用暂停时显示各自保留状态',()=>{
+  const show=pendingConfirmation=>toolSummary('cgi_video_review','result',result({pendingConfirmation}));
+  assert.match(show('plan'),/保留草稿/);
+  assert.match(show('review'),/已保留方案/);
+  assert.match(show('cost'),/未提交生成/);
+});

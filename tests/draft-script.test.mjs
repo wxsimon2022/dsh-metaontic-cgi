@@ -64,3 +64,42 @@ test('镜头数相同，时间、动作或声音更新后同步卡片，幂等�
   assert.equal(shot(2,7800,15000,'紫纹清晰').scriptPreview.lines[1].startMs,7800);
   assert.equal(patch('treatment',[{path:'soundDesign',text:'陶盘轻响'}]).scriptPreview.sound,'陶盘轻响');
 });
+
+test('确认卡仅展示成功编译的公开字段，支持真实宿主省略工具名称的回放',async()=>{
+  const {makeTools}=await import('../src/platform/dsh.js');
+  const {mountDraftProgress}=await import('../src/ui/draft-progress.js');
+  const output=makeTools({}, {},{productionTools:true}).find(t=>t.name==='cgi_director_compile_draft').output;
+  const value={title:'沙纹凝果',ratio:'16:9',resolution:'480p',generateAudio:false,
+    totalDurationMs:15000,previewDigest:'a'.repeat(64),
+    quality:{readyForReview:true,issues:[{code:'PRODUCT_ILLUSTRATION_REVIEW_REQUIRED'}]},
+    storyboard:{shots:Array.from({length:15},(_,i)=>({startMs:i*1000,endMs:(i+1)*1000,action:'镜头动作'+i,private:'隐藏内容'}))},
+    creative:{treatment:{soundDesign:'静音不显示'}},segments:[{prompt:'私密提示词'}]};
+  const meta=output.presentationMeta({},value);
+  assert.equal(meta.metaonticCgiPlan.script.lines.length,15);
+  assert.doesNotMatch(JSON.stringify(meta),/隐藏内容|静音不显示|私密提示词|previewDigest/);
+  const event={type:'tool/result',seq:33,data:{turn:1,meta,message:{role:'tool',source:{kind:'tool',callId:'call_01'}}}};
+  const project=()=>progressDefinition.buildViewNode({...progressDefinition.match(event),state:progressDefinition.start(null,{event})});
+  let view;
+  const scope={effect:f=>f(),slots:{inject:(_,f)=>f(),register:(_,render)=>{view=render;}}};
+  mountDraftProgress(scope,{events:{register:()=>{}}},{createElement:(tag,props,...children)=>({tag,props,children})});
+  const plan=view({node:project()});
+  assert.equal(plan.tag,'section');
+  assert.equal(plan.children[1].children.length,15);
+  assert.match(JSON.stringify(plan),/待确认/);
+  assert.match(JSON.stringify(plan),/创意示意/);
+  assert.match(JSON.stringify(plan),/无原生音频/);
+  event.data.name='cgi_director_draft_patch';
+  assert.equal(project().data.plan,null);
+  for(const change of [{title:'token=private'},{totalDurationMs:14000},{previewDigest:null},{quality:{readyForReview:false}}])
+    assert.equal(output.presentationMeta({},{...value,...change}).metaonticCgiPlan,undefined);
+});
+
+test('中间修订不重复发布分镜卡，状态查询仍能看到最新内容',()=>{
+  const {patch,status,draftId}=setup();
+  const write=text=>patch('shot',[{path:'startMs',number:0},{path:'endMs',number:15000},{path:'action',text}],1);
+  assert.equal(draftWriteOutput.presentationMeta({draftId},write('第一稿')).metaonticCgiScript.kind,'timeline');
+  const revised=write('最新稿');
+  assert.deepEqual(draftWriteOutput.presentationMeta({draftId},revised),{});
+  assert.equal(status().scriptPreview.lines[0].text,'最新稿');
+  assert.doesNotMatch(draftWriteOutput.render({},revised)[0].text,/timelineRevision|最新稿/);
+});

@@ -1,5 +1,5 @@
 import {describeSearchFailure} from '../shared/search.js';
-import {action,caption,row} from './chat-styles.js';
+import {accent,action,caption,dot,row} from './chat-styles.js';
 // Use the host's keyed tool rows. Keep the original arguments and results
 // available through the host inspector, never interpolate them into chat.
 export const toolTitles=Object.freeze({
@@ -98,7 +98,11 @@ export function summarizeTool(name,value){
     return notes.length?'原片已取回，'+notes.join('，'):'已取回原片';
   }
   if(value.pendingConfirmation==='plan')return '方案与模式未确认，已保留草稿';
+  if(value.pendingConfirmation==='review')return '审核未确认，已保留方案';
+  if(value.pendingConfirmation==='cost')return '费用未确认，未提交生成';
   if(value.pendingConfirmation)return '尚未确认';
+  if(value.stopRetry&&name==='cgi_video_review')return '审核已暂停，已保留方案';
+  if(value.stopRetry&&name==='cgi_video_submit')return '未获费用授权，未提交生成';
   if(value.recovery?.stopRetry)return '已暂停重复尝试，草稿已保留';
   if(value.status==='needs_revision'||value.committed===false){
     const issues=value.quality?.issues??value.issues;
@@ -133,10 +137,15 @@ export function mountToolSummaries(scope,React){
     for(const [name,title] of Object.entries(toolTitles)){
       dispose.push(scope.slots.register({name:slot,key:name},function DirectorToolRow({phase,block,inspect}){
         const summary=toolSummary(name,phase,block);
-        return h('div',{'data-tool':name,style:{...row,padding:'3px 0',lineHeight:1.6,fontSize:13,overflowWrap:'anywhere'}},
-          h('span',{style:{fontWeight:550}},title),h('span',{style:{...caption,flex:'1 1 8em'}},summary),
+        const attention=block?.isError||block?.error||/暂停|失败|未确认|未取得|待调整|未获|遇到问题|需要修改|无法|未核实|未能/.test(summary);
+        const color=attention?'color-mix(in srgb,#cc801f 64%, currentColor)':phase==='result'?'currentColor':accent;
+        return h('div',{'data-tool':name,style:{...row,alignItems:'center',padding:'2px 0',gap:'2px 9px',
+          lineHeight:1.65,fontSize:13,overflowWrap:'anywhere'}},
+          h('span',{style:{...row,alignItems:'center',gap:7,fontWeight:550}},
+            h('i',{'aria-hidden':true,style:{...dot,color,opacity:attention||phase!=='result'?1:.42}}),title),
+          h('span',{style:{...caption,flex:'1 1 8em',color,opacity:attention?1:.76}},summary),
           typeof inspect==='function'&&phase==='result'?h('button',{type:'button',onClick:inspect,'aria-label':title+'，查看详情',
-            style:action},'详情'):null);
+            style:{...action,background:'transparent',padding:'3px 5px',opacity:.76}},'详情',h('span',{'aria-hidden':true,style:{marginLeft:5}},'›')):null);
       }));
     }
     return ()=>{for(const remove of dispose)if(typeof remove==='function')remove();};

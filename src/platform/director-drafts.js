@@ -427,6 +427,9 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
         const next=draftScript(source,fragments),prior=draftScript(d.source,d.fragments);
         if(next&&!isDeepStrictEqual(next,prior)&&(!prior||next.kind==='timeline')){
           guidance.scriptPreview=next;
+          // Keep the latest version available to status, without adding one
+          // full chat card per field correction. Compilation shows the final cut.
+          if(prior?.kind==='timeline')guidance.timelineRevision=true;
           guidance.progressSummary??=next.kind==='timeline'?'分镜时间线已暂存。':'脚本初稿已暂存。';
           guidance.progressHint=next.kind==='outline'?'三段初稿已暂存，继续分镜，不重复卡片内容。':'分镜脚本已暂存。按 shotLinkIssues 修正衔接，继续校验。';
         }

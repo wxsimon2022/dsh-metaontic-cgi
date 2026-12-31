@@ -3,7 +3,7 @@ import {productionInput} from './tool-input.js';
 import {withArgumentStats} from './argument-stats.js';
 import {flatInput,flatBatch,scalarPatch,flatDescription,scalarDescription,flatUsage} from './draft-wire.js';
 import {availablePreview} from './plan-choice.js';
-import {progressText,scriptPreview} from '../shared/draft-progress.js';
+import {progressText,scriptPreview,compiledPlan} from '../shared/draft-progress.js';
 import {checkHandoffs,createDraftRecovery} from './draft-recovery.js';
 import {createReferenceVideoAnalysis,referenceVideoTools} from './reference-video.js';
 import {registerModelCheck} from './check-model.js';
@@ -65,12 +65,12 @@ function guard(exec,ctx){if(!isDirector(exec,ctx))throw new Error('请切换至 
 export const draftWriteOutput={
   schema:{type:'object'},
   render(_args,value){
-    const {progressSummary,scriptPreview:preview,...result}=value;
+    const {progressSummary,scriptPreview:preview,timelineRevision,...result}=value;
     return [{type:'text',text:JSON.stringify(result)}];
   },
   presentationMeta(args,value){
     const summary=progressText(value?.progressSummary);
-    if(!summary||value.status!=='written'||value.committed!==true||!args?.draftId||args.draftId!==value.draftId)return {};
+    if(!summary||value.timelineRevision||value.status!=='written'||value.committed!==true||!args?.draftId||args.draftId!==value.draftId)return {};
     const script=scriptPreview(value.scriptPreview);
     return {metaonticCgiProgress:summary,...(script?{metaonticCgiScript:script}:{})};
   }
@@ -306,8 +306,10 @@ export function makeTools(ctx,config={},dependencies={}) {
         schema:{type:'object'},
         render:(_args,value)=>[{type:'text',text:JSON.stringify(value)}],
         presentationMeta(_args,value){
-          if(value?.quality?.readyForReview&&value.previewDigest)
-            return {metaonticCgiProgress:'分镜已通过方案校验，待展示和确认。'};
+          if(value?.quality?.readyForReview&&value.previewDigest){
+            const plan=compiledPlan(value);
+            return {metaonticCgiProgress:'分镜已通过方案校验，待展示和确认。',...(plan?{metaonticCgiPlan:plan}:{})};
+          }
           if(value?.recovery?.stopRetry)
             return {metaonticCgiProgress:'同一问题仍未解决，已暂停自动重试，保留当前草稿。'};
           if(value?.recovery?.redesignShotId)

@@ -1,5 +1,5 @@
-import {card,caption,divider,row,surface} from './chat-styles.js';
-import {DRAFT_PROGRESS_KIND,progressText,scriptPreview,scriptRows} from '../shared/draft-progress.js';
+import {accent,badge,card,caption,divider,dot,row,surface,wash} from './chat-styles.js';
+import {DRAFT_PROGRESS_KIND,progressText,scriptPreview,scriptRows,planPreview} from '../shared/draft-progress.js';
 
 function fromEvent(event){
   const d=event?.data,m=d?.message;
@@ -12,38 +12,74 @@ function fromEvent(event){
 export const progressDefinition={
   kind:DRAFT_PROGRESS_KIND,target:'chat',
   match(event){return fromEvent(event)?{id:'draft-progress:'+event.seq,role:'start'}:null;},
-  start(_context,{event}){return {seq:event.seq,turn:event.data.turn,summary:fromEvent(event),script:scriptPreview(event.data.meta?.metaonticCgiScript)};},
+  start(_context,{event}){
+    const d=event.data,meta=d.meta;
+    // DSH replay can omit the name and retain only the call ID and plugin metadata.
+    const name=d.name??d.call?.name??d.message?.source?.name;
+    const plan=name===undefined||name==='cgi_director_compile_draft'?planPreview(meta?.metaonticCgiPlan):null;
+    return {seq:event.seq,turn:d.turn,summary:fromEvent(event),script:scriptPreview(meta?.metaonticCgiScript),plan};
+  },
   update(context){return context.state;},
   buildViewNode({key,id,state}){
     if(!progressText(state?.summary))return null;
     return {key,id,kind:DRAFT_PROGRESS_KIND,target:'chat',anchorSeq:state.seq,
-      location:{kind:'session'},visibility:'visible',data:{turn:state.turn,summary:state.summary,script:scriptPreview(state.script)}};
+      location:{kind:'session'},visibility:'visible',data:{turn:state.turn,summary:state.summary,script:scriptPreview(state.script),plan:planPreview(state.plan)}};
   },
 };
+
+function durationStrip(h,script){
+  return h('div',{'aria-hidden':true,style:{display:'flex',gap:3,marginTop:14}},
+    ...script.lines.map(({startMs,endMs},i)=>h('span',{key:i,style:{
+      flex:(endMs-startMs)+' 1 0%',height:4,minWidth:2,borderRadius:3,background:accent,opacity:i%2?.46:.9
+    }})));
+}
+
+function renderScript(h,script,plan){
+  const timed=script.kind==='timeline';
+  const title=plan?.title??(timed?'分镜草稿':'脚本初稿');
+  const total=script.durationSeconds+' 秒'+(timed?' · '+script.lines.length+' 个镜头':'');
+  const summary=plan?[total,plan.ratio,plan.resolution,plan.generateAudio?'原生音效':'无原生音频'].join('  ·  '):total;
+  const heading=h('header',{style:{padding:'14px 17px 12px',background:plan?wash:surface,borderBottom:divider}},
+    h('div',{style:{...row,alignItems:'center',justifyContent:'space-between'}},
+      h('strong',{style:{fontSize:plan?17:15,letterSpacing:'.02em',fontWeight:650,minWidth:0}},title),
+      plan?h('span',{style:badge},h('i',{style:dot,'aria-hidden':true}),'待确认'):null),
+    h('div',{style:{...caption,marginTop:4}},summary),
+    timed?durationStrip(h,script):null);
+  const list=h('dl',{style:{margin:0,padding:'1px 17px'}},
+    ...scriptRows(script).map(({label,text},i)=>{
+      const shot=timed&&i<script.lines.length;
+      return h('div',{key:i,style:{...row,alignItems:'flex-start',padding:'11px 0',borderTop:i?divider:undefined,gap:'5px 16px'}},
+        h('dt',{style:{...row,margin:0,alignItems:'center',flex:timed?'0 1 7.7rem':'0 0 2.5em',
+          fontSize:shot?12:13,fontWeight:600,fontVariantNumeric:'tabular-nums',color:accent}},
+          shot?h('span',{'aria-label':'镜头 '+(i+1),style:{...badge,fontSize:12,borderRadius:5,padding:'1px 6px',fontVariantNumeric:'tabular-nums'}},
+            String(i+1).padStart(2,'0')):null,
+          h('span',{style:{fontVariantNumeric:'tabular-nums'}},label)),
+        h('dd',{style:{margin:0,flex:'1 1 14em',minWidth:0,lineHeight:1.78,whiteSpace:'pre-wrap'}},text));
+    }));
+  const footer=h('footer',{style:{borderTop:divider,padding:'10px 17px',fontSize:12,lineHeight:1.7}},
+    plan?.illustrative?h('div',{style:{fontWeight:600,marginBottom:3}},'商品外观为创意示意，尚未核实实物。'):null,
+    h('span',{style:caption},plan?'分镜已通过校验，待确认方案与制作模式。尚未生成视频。':'草稿待校验，尚未生成视频。'));
+  if(timed&&!plan)return h('details',{'aria-label':title,style:card},
+    h('summary',{style:{cursor:'pointer',padding:'10px 16px',fontSize:13,background:surface}},
+      h('strong',{style:{marginRight:12}},title),h('span',{style:caption},total)),
+    list,footer);
+  return h('section',{'aria-label':title,style:card},heading,list,footer);
+}
+
 export function mountDraftProgress(scope,conversation,React){
   scope.effect(()=>conversation.events.register(progressDefinition),'metaontic-cgi: draft progress');
   scope.effect(()=>scope.slots.inject('conversation.chat.node',()=>scope.slots.register({
     name:'conversation.chat.node',key:DRAFT_PROGRESS_KIND
   },({node})=>{
     const text=progressText(node?.data?.summary);
-    const script=scriptPreview(node?.data?.script);
     if(!text)return null;
+    const plan=planPreview(node.data.plan);
+    const script=plan?.script??scriptPreview(node.data.script);
     const h=React.createElement;
-    if(!script)return h('section',{role:'status',style:{...row,fontSize:13,lineHeight:1.65,padding:'5px 0',overflowWrap:'anywhere'}},
-      h('span',{style:{...caption,background:surface,borderRadius:6,padding:'1px 7px'}},'方案进度'),
-      h('span',{style:{flex:'1 1 12em'}},text),h('small',{style:caption},'尚未生成视频'));
-
-    const timed=script.kind==='timeline';
-    const title=timed?'分镜脚本草稿':'脚本初稿';
-    return h('section',{'aria-label':title,style:card},
-      h('header',{style:{...row,justifyContent:'space-between',padding:'11px 16px',background:surface}},
-        h('strong',{style:{fontSize:15}},title),
-        h('span',{style:caption},script.durationSeconds+' 秒'+(timed?' · '+script.lines.length+' 个镜头':''))),
-      h('dl',{style:{margin:0,padding:'0 16px'}},
-        ...scriptRows(script).map(({label,text},i)=>h('div',{key:i,style:{...row,padding:'11px 0',borderTop:i?divider:undefined}},
-          h('dt',{style:{margin:0,flex:timed?'0 0 8em':'0 0 3em',fontSize:13,fontWeight:600,
-            fontVariantNumeric:'tabular-nums',color:'var(--dsw-alias-brand,inherit)'}},label),
-          h('dd',{style:{margin:0,flex:'1 1 11em',minWidth:0,lineHeight:1.75,whiteSpace:'pre-wrap'}},text)))),
-      h('footer',{style:{...caption,borderTop:divider,padding:'9px 16px'}},'创意示意，待校验和确认，尚未生成视频'));
+    if(script)return renderScript(h,script,plan);
+    return h('section',{role:'status',style:{...row,alignItems:'center',gap:10,fontSize:13,lineHeight:1.7,
+      margin:'6px 0',padding:'7px 12px',borderLeft:'3px solid '+accent,background:wash,borderRadius:'0 8px 8px 0',overflowWrap:'anywhere'}},
+      h('span',{style:{...caption,fontWeight:600}},'方案进度'),
+      h('span',{style:{flex:'1 1 12em'}},text));
   })),'metaontic-cgi: draft progress card');
 }

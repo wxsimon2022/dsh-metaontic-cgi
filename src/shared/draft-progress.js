@@ -1,18 +1,19 @@
 export const DRAFT_PROGRESS_KIND='metaontic-cgi-draft-progress';
+const privateText=/https?:\/\/|Bearer\s|(?:api[_ -]?key|token|password)\s*[:=]|\bsk-[a-z0-9_-]{10,}|[\x00-\x08]/iu;
 export function progressText(value){
-  if(typeof value!=='string'||!value.trim()||value.length>360||/https?:\/\/|Bearer\s|[\x00-\x08]/i.test(value))return null;
+  if(typeof value!=='string'||!value.trim()||value.length>360||privateText.test(value))return null;
   return value.trim();
 }
 
 // Only authored script text and real time ranges cross the chat presentation boundary.
-const cleanLine=value=>typeof value==='string'&&value.length<=500&&!/https?:\/\/|Bearer\s|[\x00-\x08]/iu.test(value)
+const cleanLine=value=>typeof value==='string'&&value.length<=500&&!privateText.test(value)
   ?value.trim():null;
 export function scriptPreview(value){
   const timed=value?.kind==='timeline';
   if(!timed&&value?.kind!=='outline')return null;
   const {durationSeconds,lines}=value;
   if(!Number.isSafeInteger(durationSeconds)||durationSeconds<=0||!Array.isArray(lines)||
-    (timed?(!lines.length||lines.length>12):lines.length!==3))return null;
+    (timed?(!lines.length||lines.length>15):lines.length!==3))return null;
   const rows=[];
   let start=0;
   for(const line of lines){
@@ -36,4 +37,27 @@ export function scriptRows(preview){
   }));
   if(preview.sound)rows.push({label:'声音',text:preview.sound});
   return rows;
+}
+
+// Project only the public editorial fields. A compiled plan is not a render or an approval.
+export function planPreview(value){
+  const script=scriptPreview(value?.script);
+  const title=cleanLine(value?.title);
+  if(script?.kind!=='timeline'||!title||title.length>160||
+    typeof value.ratio!=='string'||!/^\d{1,2}:\d{1,2}$/.test(value.ratio)||
+    typeof value.resolution!=='string'||!/^\d{3,4}p$/.test(value.resolution)||
+    typeof value.generateAudio!=='boolean')return null;
+  if(!value.generateAudio)delete script.sound;
+  return {title,script,ratio:value.ratio,resolution:value.resolution,generateAudio:value.generateAudio,
+    illustrative:value.illustrative===true};
+}
+
+export function compiledPlan(value){
+  if(value?.quality?.readyForReview!==true||!value.previewDigest||!Array.isArray(value.storyboard?.shots))return null;
+  const {title,totalDurationMs,ratio,resolution,generateAudio}=value;
+  return planPreview({title,ratio,resolution,generateAudio,
+    illustrative:value.quality.issues?.some(i=>i.code==='PRODUCT_ILLUSTRATION_REVIEW_REQUIRED'||i.code==='PRODUCT_KNOWLEDGE_ILLUSTRATION'),
+    script:{kind:'timeline',durationSeconds:totalDurationMs/1000,
+      lines:value.storyboard.shots.map(({startMs,endMs,action})=>({startMs,endMs,text:action})),
+      ...(generateAudio?{sound:value.creative?.treatment?.soundDesign}:{})}});
 }

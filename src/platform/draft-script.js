@@ -8,7 +8,7 @@ export function draftScript(source,fragments){
   const durationSeconds=request.durationSeconds;
   const sound=request.generateAudio!==false&&complete('treatment','','soundDesign')?treatment.soundDesign:undefined;
   const shots=source.storyboard.shots;
-  if(shots.length&&shots.length<=12&&shots.every(s=>complete('shot',s.id,'action'))){
+  if(shots.length&&shots.length<=15&&shots.every(s=>complete('shot',s.id,'action'))){
     const lines=[...shots].sort((a,b)=>a.startMs-b.startMs)
       .map(s=>({startMs:s.startMs,endMs:s.endMs,text:s.action}));
     const preview=scriptPreview({kind:'timeline',durationSeconds,lines,sound});
