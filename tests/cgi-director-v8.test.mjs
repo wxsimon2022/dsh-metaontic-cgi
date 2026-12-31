@@ -40,7 +40,7 @@ test('商品特征影响创意排序与感官拍法，禁止液体时不优先�
 });
 test('V20 生成正文含商品材质、首尾呼应、高潮声画同步，旧编译对照保留',()=>{
   const s=source();s.creative.request.generateAudio=true;s.creative.treatment.soundDesign='环境声与动作同步';
-  const spec=compile(s,'previous'),p=buildBody(spec,'seg1',cfg.route).content[0].text;
+  const spec=compile(s,'v20'),p=buildBody(spec,'seg1',cfg.route).content[0].text;
   assert.equal(spec.compilerVersion,'seedance-storyboard-v20');
   assert(spec.quality.readyForReview);
   assert.match(p,/母题初现.*\n.*材质：.*蜡塑感/s);

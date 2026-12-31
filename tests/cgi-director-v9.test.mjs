@@ -39,7 +39,7 @@ test('V21 排版与生成分离，V20 保持旧输出。真实质量门禁阻止
   assert.equal(spec.quality.readyForReview,true);
   assert.match(text,/全程满幅/);assert.match(text,/从果实外缘换焦/);
   assert(!text.includes(d.motionDesign.art.typographyZone));
-  assert(compile(s,'previous').spec.plan.segments[0].prompt.includes(d.motionDesign.art.typographyZone));
+  assert(compile(s,'v20').spec.plan.segments[0].prompt.includes(d.motionDesign.art.typographyZone));
   assert.equal(spec.quality.cgiDirector3.commercial.direction.candidates.find(c=>c.selected).swapTest,'linked');
   s.storyboard.shots[3].camera.composition='左侧果实，右侧模糊占位';
   s.storyboard.shots[1].action='商品沿斜面滚动';

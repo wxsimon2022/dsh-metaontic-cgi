@@ -101,7 +101,7 @@ test('V16–V20 首段提示词与 master 4dc4633 基线一致',()=>{
     v17: 'fd884ab3f6fd878859cb115510f64f1754c61a8d3d9af1247fbd75becd33c7ce',
     v18: 'dce0972a008fbd6a4cd6349bd227544ada35503f26b9fde250d2941e81d5393f',
     v19: 'a9c5f7dfce73f77727ea6ca0102e0ce1bda7e5b30f257d078e98d112bbdba162',
-    previous: '01c07e40d747dbca0d0f4b304611c469eef6587b56da19dccaeb3a80eae22aed',
+    v20: '01c07e40d747dbca0d0f4b304611c469eef6587b56da19dccaeb3a80eae22aed',
   };
   const {route}=resolveConfig({apiKey:'fixture'},{});
   for(const [compilerMode,expected] of Object.entries(baseline)){
