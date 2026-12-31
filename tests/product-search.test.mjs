@@ -1,0 +1,62 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createProductResearch} from '../src/businesses/director/product-research.js';
+import {makeTools} from '../src/platform/dsh.js';
+const args={subject:'民勤人参果',origin:'民勤',variety:'测试品种',scene:'agriculture'};
+const exec={agent:{session:{id:'search-test',header:{agentPreset:'metaontic-cgi-director'}}}};
+const official='deepseek-official',quote='这是测试样品的外观描述';
+function mock(calls){
+  const provider={id:official,available:()=>true,ready:()=>true,search:({query})=>{
+    calls.push(query);return {sources:[{url:'https://example.org/item',summary:quote}]};
+  }};
+  return {selectSearchProvider:()=>({id:'deepseek-search-api'}),listProviders:()=>({search:[provider]}),
+    searchProviders:new Map([[official,provider]]),search:()=>{calls.push('primary');throw Error('DeepSeek API error (HTTP 403) secret-data');}};
+}
+test('并发检索只弹窗一次，授权后按去重的商品和品种检索，错误脱敏',async()=>{
+  const calls=[],service=mock(calls);
+  const ctx={get:name=>name==='userQuestions'?{ask:async({questions:[q]})=>{
+    calls.push(q.id);assert.doesNotMatch(q.question,/secret-data/);
+    return {answers:[{id:q.id,selected:[q.options[0].label]}]};
+  }}:undefined};
+  const tool=makeTools(ctx,{},{getWebService:()=>service}).find(t=>t.name==='cgi_product_research');
+  const [a,b]=await Promise.all([tool.execute(args,exec),tool.execute(args,exec)]);
+  assert.deepEqual(calls,['primary','cgi_search_fallback','民勤人参果 测试品种 品种 外观']);
+  assert.equal(a.status,'found');assert.equal(a.receiptId,b.receiptId);
+  assert.equal(a.primaryFailure.httpStatus,403);assert.doesNotMatch(JSON.stringify(a),/secret-data/);
+});
+test('拒绝、禁用、取消、未就绪、空结果或来源不可引用均不追加检索',async()=>{
+  for(const mode of ['decline','off','cancel','unready','empty','filtered']){
+    const calls=[],service=mock(calls),controller=new AbortController();
+    if(mode==='unready')service.searchProviders.get(official).ready=()=>false;
+    if(['empty','filtered'].includes(mode))service.search=()=>({sources:mode==='empty'?[]:[{url:'invalid'}]});
+    const research=createProductResearch(()=>service,{config:{searchFallback:mode!=='off'},ask:()=>{
+      calls.push('ask');if(mode==='cancel')controller.abort();return {approved:mode==='cancel'};
+    }});
+    const r=await research.search(args,'owner',{signal:controller.signal});
+    assert.deepEqual(calls,['empty','filtered'].includes(mode)?[]:['decline','cancel'].includes(mode)?['primary','ask']:['primary']);
+    assert.equal(r.diagnosis?.reason,mode==='cancel'?undefined:['empty','filtered'].includes(mode)?mode:'permission');
+    if(mode==='cancel')assert.equal(r.status,'cancelled');
+    assert.doesNotMatch(JSON.stringify(r),/secret-data/);
+  }
+});
+test('指定渠道只复用本会话同商品同品种已引用的原文',async()=>{
+  const calls=[],service=mock(calls);
+  const r=createProductResearch(()=>service,{config:{searchChannel:official}});
+  const a=await r.search(args,'owner',exec);
+  r.remember('owner',[{name:args.subject,knowledge:{researchId:a.receiptId,facts:[quote,'虚构的测试描述'].map(evidence=>({basis:'research',sourceId:'s1',evidence}))}}]);
+  const b=await r.search({...args,scene:'food'},'owner',exec);
+  assert.deepEqual(b.citations,[{sourceId:'s1',quote}]);assert.equal(b.receiptId,a.receiptId);
+  await r.search({...args,variety:'另一品种'},'owner',exec);
+  await r.search(args,'different',exec);
+  assert.equal(calls.length,3);assert(!calls.includes('primary'));
+});
+test('嵌套限流错误只保留状态码，宿主中止不触发备用搜索',async()=>{
+  for(const abort of [false,true]){
+    const service=mock([]);let prompts=0;
+    service.search=()=>{throw abort?new DOMException('stop','AbortError'):Error('secret',{cause:{status:429}});};
+    const r=await createProductResearch(()=>service,{ask:()=>{prompts++;}}).search(args,'owner',exec);
+    assert.equal(prompts,abort?0:1);
+    if(abort)assert.equal(r.status,'cancelled');
+    else {assert.equal(r.diagnosis.reason,'limit');assert.match(r.notice,/429/);assert.doesNotMatch(JSON.stringify(r),/secret/);}
+  }
+});

@@ -8,6 +8,8 @@ const obj=(v,keys)=>{if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v
 const compact=v=>String(v??'').replace(/[\s，。！？、；：,.!?:;]/gu,'');
 const generic=/^(?:高级感|大片感|自然转场|流畅衔接|动态特效|商品展示|产品展示|视觉冲击|悬浮旋转|光效|高级背景|保持一致)$/u;
 const concrete=v=>compact(v).length>=6&&!generic.test(compact(v));
+const namedElement=v=>concrete(v)||(/^[\p{Script=Han}]{2,5}$/u.test(compact(v))&&!generic.test(compact(v))&&
+  !/^(?:商品|产品|主体|元素|物体|粒子|特效|光线|背景|镜头|画面|动态|变化|运动|效果|待定|占位符)$/u.test(compact(v)));
 const text=(v,max=300)=>{if(typeof v!=='string'||!v.trim()||v.length>max||/(?:@\s*)?(?:图片|视频|音频)\s*\d+|https?:\/\/|Bearer\s+/iu.test(v))throw Error('motionDesign 文本无效');return v;};
 const choice=(v,values)=>{if(!values.includes(v))throw Error('motionDesign 枚举无效');return v;};
 const str={type:'string',maxLength:300},en=values=>({type:'string',enum:values}),schema=(properties,required=Object.keys(properties))=>({type:'object',additionalProperties:false,properties,required});
@@ -88,7 +90,12 @@ export function assessMotionDesign(story,brief,add,referenceProfile){
     add('MOTION_RHYTHM_FLAT','error','动态事件或运动节奏重复。','仅统计排除 hold、pose、material 的 motionEvent。当前 '+active.map(e=>e.shotId+'='+e.kind+'/'+e.tempo).join('、')+'。至少两种 kind 和两种 tempo，按实际动作调整，勿只改留停镜头。');
   for(let i=0;i<events.length;i++){
     const e=events[i],s=shots[i],prev=events[i-1];
-    if(![e.element,e.trajectory,e.midState,...(e.handoff?[e.handoff.connection]:[])].every(concrete))add('MOTION_EVENT_GENERIC','error','动态事件缺少可画出的变化、轨迹或交接。','明确谁如何移动，途中看到什么，什么元素跨镜连接。',[s.id]);
+    const missing=[];
+    if(!namedElement(e.element))missing.push('元素名称（写明具体物体）');
+    if(!concrete(e.trajectory))missing.push('运动轨迹（至少六字）');
+    if(!concrete(e.midState))missing.push('中间状态（至少六字）');
+    if(e.handoff&&!concrete(e.handoff.connection))missing.push('跨镜连接（至少六字）');
+    if(missing.length)add('MOTION_EVENT_GENERIC','error','动态事件缺少具体描述。','请补充'+missing.join('、')+'。',[s.id]);
     if((e.kind==='hold')!==(e.tempo==='hold'))add('MOTION_TEMPO_CONFLICT','error','停留事件和运动速度标记冲突。','留停时 motionEvent 的 kind 和 tempo 均填 hold，清除 turnMs；运动时 tempo 选 accelerate、burst_release、decelerate 或 steady。',[s.id]);
     if(e.kind!=='hold'&&compact(s.entryState)===compact(s.exitState)&&compact(e.midState)===compact(s.entryState))add('MOTION_STATE_FLAT','error','事件没有可见的前、中、后变化。','给出真实中间状态与新的视觉信息。',[s.id]);
     if(prev&&e.kind!=='hold'&&prev.kind===e.kind&&compact(e.trajectory)===compact(prev.trajectory))add('MOTION_REPEATED','error','连续事件重复同一运动。','用商品语义变化或不同尺度组织下一镜。',[shots[i-1].id,s.id]);

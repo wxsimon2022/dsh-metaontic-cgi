@@ -1,5 +1,7 @@
 import z from '@deepseek-ai/schemastery';
 export const Config=z.object({
+  searchChannel:z.union(['host','deepseek-search-api','deepseek-official']).default('host').volatile().description('商品检索渠道，使用宿主独立的联网配置'),
+  searchFallback:z.boolean().default(true).volatile().description('搜索失败时弹窗询问是否使用另一已配置搜索渠道一次'),
   // Empty/undefined means environment fallback unless the UI has explicitly bound a credential.
   apiKey:z.string().default('').volatile().description('视频 API 密钥，请在插件设置页输入'),
   credentialProvider:z.union(['','metaontic','ark']).default('').volatile().description('密钥绑定渠道（由设置页维护）'),

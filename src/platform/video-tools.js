@@ -1,3 +1,5 @@
+import {isDeepStrictEqual} from 'node:util';
+import {choosePlan,createConfirmationGuard} from './plan-choice.js';
 import {createAcceptanceService} from '../businesses/video/acceptance.js';
 import {waitForAnswer} from './question-wait.js';
 import {resolveConfig} from '../providers/seedance/config.js';
@@ -33,13 +35,19 @@ export function createQuestionAdapter(ctx){
     try{
       const result=await waitForAnswer(questions,{agent:exec.agent,signal:exec.signal,...(exec.callId?{wait:{callId:exec.callId}}:{}),questions:[{
         id:question.id,header:question.header,question:question.question,multiSelect:false,
-        options:[{label:question.approveLabel},{label:question.rejectLabel}]
+        options:[...(question.choices??[{label:question.approveLabel}]).map(({label,description})=>({label,...(description?{description}:{})})),{label:question.rejectLabel}]
       }]});
       if(result?.timedOut)return {approved:false,timedOut:true};
       const answer=result?.answers?.find(a=>a.id===question.id);
+      if(question.choices&&result?.answers?.length!==1)return {approved:false};
       if(exec?.signal?.aborted||!answer)return {approved:false};
       if(typeof answer.custom==='string'&&answer.custom.trim())return {approved:false,feedback:answer.custom.trim()};
-      return {approved:!answer.custom&&Array.isArray(answer.selected)&&answer.selected.length===1&&answer.selected[0]===question.approveLabel};
+      if(answer.custom||!Array.isArray(answer.selected)||answer.selected.length!==1)return {approved:false};
+      if(question.choices){
+        const match=question.choices.find(o=>o.label===answer.selected[0]);
+        return match?{choice:match.id}:{approved:false};
+      }
+      return {approved:answer.selected[0]===question.approveLabel};
     }catch{return {approved:false};}
   };
 }
@@ -48,11 +56,12 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
   const store=dependencies.store??createStore();
   const visual=createVisualReviewService({store,host:dependencies.visualHost,materials:dependencies.materials,...dependencies.visualSampler});
   const acceptance=createAcceptanceService({store,ask:createQuestionAdapter(ctx),...dependencies.acceptanceSampler});
+  const ask=createConfirmationGuard(createQuestionAdapter(ctx));
   const service=createVideoService({
     store,
     configSource,
     clientFactory:dependencies.clientFactory,
-    ask:createQuestionAdapter(ctx),
+    ask,
     download:dependencies.download,
     pause:dependencies.pause,
     referenceLookup:dependencies.referenceLookup,researchLookup:dependencies.researchLookup,materials:dependencies.materials,compiler:dependencies.compiler,freezeMaterials:dependencies.productionTools===true,
@@ -75,14 +84,25 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
   return [
     tool('cgi_video_config','只读查看本插件当前 Seedance 渠道、模型和制作能力。绝不返回密钥或发送请求。',object({},[]),()=>service.config()),
     tool('cgi_video_plan','只读计算目标时长的合法生成段，尽量减少请求数并优先匹配用户给定的切点；不生成、不计费。',object({durationSeconds:{type:'integer',minimum:4,maximum:300},preferredCutsSeconds:{type:'array',items:{type:'integer'}}},['durationSeconds']),(a)=>planDurations(a.durationSeconds,{...configSource().route,preferredCutsSeconds:a.preferredCutsSeconds??[]})),
-    ...(dependencies.drafts?[tool('cgi_video_prepare_draft','用户已确认方案或明确要求保存后才调用。编译通过不代表用户已确认。只传当前会话 draftId 和 cgi_director_compile_draft 返回的 previewDigest；本地复核暂存分镜、素材和质量摘要；相同输入复用编译结果，不重发大 JSON。不审核、不提交、不扣费。',{...draftPrepareSchema,properties:{...draftPrepareSchema.properties,includeDetails:bool}},async(a,e)=>{
+    ...(dependencies.drafts?[tool('cgi_video_prepare_draft','先展示编译通过的方案，制作时由本工具单选确认方案与模式，禁止提前另问。仅用户明确只保存时传 saveOnly=true。只传当前会话 draftId 和 cgi_director_compile_draft 返回的 previewDigest；本地复核暂存分镜、素材和质量摘要；相同输入复用编译结果，不重发大 JSON。不审核、不提交、不扣费。',{...draftPrepareSchema,properties:{...draftPrepareSchema.properties,includeDetails:bool,saveOnly:bool}},async(a,e)=>{
       const id=owner(e);dependencies.drafts.assertCreation?.(a.draftId,id,dependencies.intent?.creationId?.(e));const source=dependencies.drafts.read(a.draftId,id,{production:true});
       dependencies.intent?.assertSource(e,source,configSource().route);
       const creationId=dependencies.intent?.creationId?.(e)??null;
-      const result=await service.prepare({...source,previewDigest:a.previewDigest},id,[],e,null,creationId);
+      if(dependencies.productionTools&&a.saveOnly===true&&await ask.paused(e))
+        return {status:'paused',pendingConfirmation:'plan',stopRetry:true,reason:'本轮确认未完成，保留草稿，不另行保存。'};
+      const confirm=dependencies.productionTools&&a.saveOnly!==true?async(spec,cfg)=>{
+        const decision=await choosePlan(ask,e,spec,cfg,dependencies.imageConfigSource);
+        if(!decision.productionMode)return decision;
+        dependencies.drafts.assertCreation?.(a.draftId,id,dependencies.intent?.creationId?.(e));
+        if(!isDeepStrictEqual(source,dependencies.drafts.read(a.draftId,id,{production:true})))
+          throw Error('确认期间草稿已变化，请重新编译预览');
+        return decision;
+      }:null;
+      const result=await service.prepare({...source,previewDigest:a.previewDigest},id,[],e,null,creationId,confirm);
+      if(result.pendingConfirmation)return result;
       dependencies.intent?.attachProject?.(e,result);
       return dependencies.drafts.compactMode?.(a.draftId,id)===true&&a.includeDetails!==true?summarizeProduction(result):result;
-    })]:[]),
+    },300000)]:[]),
     tool('cgi_video_prepare','仅兼容短小完整分镜；长方案用 cgi_video_prepare_draft。用户已确认方案或明确要求保存后才保存专业分镜制作计划，必须先 cgi_director_compile，然后使用同一 title、creative、storyboard 和 previewDigest。服务端重新编译并强制通过导演质量规则，拒绝自行传入提示词、质量结果或规格覆盖；未审核不提交、不扣费。',directorPrepareSchema,(a,e)=>{
       if(!a.creative||!a.storyboard)throw Error('新方案需要导演简报及专业分镜，请先调用 cgi_director_compile');
       dependencies.intent?.assertSource(e,a,configSource().route);

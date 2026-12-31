@@ -1,3 +1,4 @@
+import {searchLabels} from './shared/search.js';
 import {PLUGIN_PACKAGE,PLUGIN_ID,DEFAULT_MODEL} from './settings/constants.js';
 import {viewOf,draftOf,editProvider,persistForm} from './settings/form.js';
 import {settingsStyles} from './settings/styles.js';
@@ -87,10 +88,14 @@ window.__ModuleLoader__.load({
                 h('label',{htmlFor:uid+'clear'},'清除已保存的密钥（不回退环境配置）')):null),
             h('div',{className:'mcgi-advanced'},
               h('button',{type:'button',className:'mcgi-toggle',onClick:()=>setAdvanced(x=>!x),'aria-expanded':advanced,'aria-controls':uid+'advanced'},
-                icon(icons.sliders,17),'高级设置',h('span',{className:'mcgi-toggle-note'},'渠道与模型'),icon(icons.chevron,16)),
+                icon(icons.sliders,17),'高级设置',h('span',{className:'mcgi-toggle-note'},'渠道、模型与检索'),icon(icons.chevron,16)),
               h('section',{id:uid+'advanced','aria-label':'高级设置',hidden:!advanced,className:'mcgi-fields',style:advanced?undefined:{display:'none'}},
                 advanced?labeled('provider','服务渠道',h('select',{id:uid+'provider',className:'mcgi-control',value:draft.provider,disabled,onChange:e=>{setStatus(null);setDirty(true);setDraft(old=>editProvider(old,e.target.value));}},
                   h('option',{value:'metaontic'},'MetaOntic AI（默认）'),h('option',{value:'ark'},'火山方舟直连'))):null,
+                advanced?labeled('searchChannel','商品检索渠道',h('select',{id:uid+'searchChannel',className:'mcgi-control',value:draft.searchChannel,disabled,onChange:e=>edit('searchChannel',e.target.value)},
+                  ...Object.entries(searchLabels).map(([value,label])=>h('option',{key:value,value},label))),'使用宿主已配置的联网服务，可能计费。搜索凭据与视频密钥分开管理。',true):null,
+                advanced?labeled('searchFallback','备用检索',h('select',{id:uid+'searchFallback',className:'mcgi-control',value:draft.searchFallback?'ask':'off',disabled,onChange:e=>edit('searchFallback',e.target.value==='ask')},
+                  h('option',{value:'ask'},'主渠道失败时弹窗询问'),h('option',{value:'off'},'关闭备用检索')),'仅当另一个搜索渠道可用且你同意时，追加一次检索。',true):null,
                 advanced?labeled('family','模型系列',h('select',{id:uid+'family',className:'mcgi-control',value:draft.modelFamily,disabled,'aria-describedby':uid+'family-help',onChange:e=>edit('modelFamily',e.target.value)},
                   h('option',{value:''},'自动识别'),h('option',{value:'seedance-2.0'},'Seedance 2.0'),h('option',{value:'seedance-2.5'},'Seedance 2.5')),'ep- 接入点需要明确系列。'):null,
                 advanced?labeled('model','模型 ID',h('input',{id:uid+'model',className:'mcgi-control',value:draft.model,disabled,'aria-describedby':uid+'model-help',placeholder:draft.provider==='metaontic'?DEFAULT_MODEL:'实际模型 ID 或 ep- 接入点',onChange:e=>edit('model',e.target.value)}),

@@ -139,3 +139,25 @@ test('人参果尾镜渐变占位被拦截，自然留白保留满幅保护，�
   const q=compile(s).spec.quality;
   assert(!q.readyForReview);assert(q.issues.some(i=>i.code==='CGI9_PLACEHOLDER'));
 });
+
+test('具体元素允许短名称，通用占位和模糊轨迹仍拦截',()=>{
+  const s=source(),e=s.storyboard.visualDesign.motionDesign.events[0];
+  const invalid=()=>compile(s).spec.quality.issues.some(i=>i.code==='MOTION_EVENT_GENERIC');
+  e.element='金沙绸带';assert(!invalid());
+  e.element='光效';assert(invalid());
+  e.element='金沙绸带';e.trajectory='飘动';assert(invalid());
+});
+test('五秒尾镜含商品揭晓时按实际留停检查，纯后撤和超长留停仍拦截',()=>{
+  const s=source().storyboard,d=s.visualDesign,h=s.shots.at(-1),e=d.motionDesign.events.at(-1);
+  h.startMs=s.shots.at(-2).endMs=10000;h.endMs=15000;h.camera.movement='pull_out';
+  h.entryState='绸带遮挡果身';h.exitState='果身清晰可见';
+  d.climaxShotId=h.id;d.heroHoldMs=2200;
+  Object.assign(e,{kind:'reveal',tempo:'burst_release',turnMs:11700,causality:{driver:'绸带掀起',response:h.exitState}});
+  const blocked=()=>{
+    const errors=[];
+    assessCommercialGates(s,{request:{subject:'民勤人参果',constraints:[],goal:'15秒广告'}},'produce',code=>errors.push(code));
+    return errors.includes('CGI9_LONG_END');
+  };
+  assert(!blocked());d.heroHoldMs=3700;assert(blocked());
+  d.heroHoldMs=2200;e.kind='hold';assert(blocked());
+});

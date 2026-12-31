@@ -57,6 +57,9 @@ test('同一商品实际来源进入冻结证据；不编译网页摘录、URL�
   const receipt=await invoke('cgi_product_research',{subject:'测试品牌X1',scene:'product'});
   const s=specific(receipt),preview=invoke('cgi_director_compile',{...s,includePrompts:true});
   assert.equal(preview.quality.readyForReview,true);
+  const reuse=await invoke('cgi_product_research',{subject:'测试品牌X1',scene:'commercial'});
+  assert.equal(reuse.receiptId,receipt.receiptId);
+  assert.ok(reuse.citations?.length);
   assert.equal(preview.quality.productKnowledge.products[0].sources[0].url,receipt.sources[0].url);
   assert.match(preview.segments[0].prompt,/测试样品的壳体呈银灰色/);assert.match(preview.segments[0].prompt,/内部结构未知/);
   assert.doesNotMatch(preview.segments[0].prompt,/https:\/\/|虚拟测试资料|UNTRUSTED_PROVIDER/);

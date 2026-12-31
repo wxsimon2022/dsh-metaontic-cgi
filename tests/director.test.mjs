@@ -51,7 +51,7 @@ test('DSH 模拟宿主：作用域、导演与制作工具、卸载清理',async
   const director={agent:{session:{header:{agentPreset:'metaontic-cgi-director'}}}};
   const ordinary={agent:{session:{header:{agentPreset:'ordinary'}}}};
   const dispose=apply(ctx);
-  assert.equal(tools.size,48);assert.ok(tools.has('cgi_director_draft_outline'));
+  assert.equal(tools.size,49);assert.ok(tools.has('cgi_director_draft_shot'));assert.ok(tools.has('cgi_director_draft_outline'));
   const fields=tools.get('cgi_director_draft_fields');
   assert.throws(()=>fields.execute({sections:['subject']},ordinary),/预设/);
   const guide=fields.execute({sections:['subject','campaign']},director);
@@ -64,7 +64,7 @@ test('DSH 模拟宿主：作用域、导演与制作工具、卸载清理',async
   const ruleTool=tools.get('cgi_director_rules');
   assert.throws(()=>ruleTool.execute({},ordinary));assert.ok(ruleTool.execute({scene:'food',task:'prompt',modelFamily:'seedance-2.0'},director).instructions);
   assert.equal(tools.get('cgi_director_validate').execute(base(),director).valid,true);
-  dispose();dispose();assert.equal(disposeCount,49);assert.equal(tools.size,0);
+  dispose();dispose();assert.equal(disposeCount,50);assert.equal(tools.size,0);
 });
 
 test('超量规则去重并限制可选项，超限部分也必须来自白名单',()=>{

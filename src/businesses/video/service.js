@@ -28,7 +28,7 @@ function projectStatus(p){
   return hasProductionReview(p)?'reviewed':'draft';
 }
 export function viewProject(p,{includePlan=false}={}){
-  return {projectId:p.id,...(p.creationId?{creationId:p.creationId}:{}),title:p.spec.title,subject:p.spec.creative?.request?.subject??null,status:projectStatus(p),model:p.route.model,modelFamily:p.route.family,
+  return {projectId:p.id,...(p.productionMode?{productionMode:p.productionMode}:{}),...(p.creationId?{creationId:p.creationId}:{}),title:p.spec.title,subject:p.spec.creative?.request?.subject??null,status:projectStatus(p),model:p.route.model,modelFamily:p.route.family,
     totalDurationMs:p.spec.plan.totalDurationMs,ratio:p.spec.ratio,resolution:p.spec.resolution,generateAudio:p.spec.generateAudio,
     reviewDigest:hasProductionReview(p)?p.review.digest:null,...(p.spec.keyframeBinding?{keyframeBinding:p.spec.keyframeBinding}:{}),updatedAt:p.updatedAt,...(p.take?{take:p.take}:{}),
     segments:p.spec.plan.segments.map(s=>{
@@ -57,7 +57,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
   }
   const lookupFor=(owner,frozen=[],attachmentLookup=()=>null,frozenProfile=null)=>({attachmentLookup,referenceLookup:id=>frozenProfile?.profileId===id?frozenProfile:referenceLookup(owner,id),researchLookup:(id,subject)=>frozen.find(r=>r.receiptId===id&&r.subject===subject)??researchLookup(owner,id,subject)});
   const materialLookup=async(references,exec)=>Array.isArray(references)&&references.some(r=>r?.attachmentId)?await (freezeMaterials&&materials?.freeze?materials.freeze:materials?.lookup)?.(exec,references.map(r=>r?.attachmentId).filter(Boolean)):undefined;
-  async function prepare(input,owner,frozen=[],exec,frozenProfile=null,creationId=null){
+  async function prepare(input,owner,frozen=[],exec,frozenProfile=null,creationId=null,confirmPlan=null){
     const cfg=getConfig();assertConfig(cfg);
     let spec,fingerprint;
     if(input&&Object.hasOwn(input,'storyboard')){
@@ -79,8 +79,22 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     const id=hash(owner+':'+fingerprint);
     return store.lock(id,async()=>{
       const existing=await store.read(id,owner);
-      if(existing){assertConfig(cfg,existing);return viewProject(existing,{includePlan:true});}
-      const p={schemaVersion:1,id,owner,...(creationId?{creationId}:{}),binding:cfg.binding,route:cfg.route,digest:fingerprint,spec,review:null,
+      if(existing){
+        assertConfig(cfg,existing);
+        if(!confirmPlan||existing.productionMode||hasProductionReview(existing))return viewProject(existing,{includePlan:true});
+      }
+      const choice=confirmPlan?await confirmPlan(spec,cfg):null;
+      if(confirmPlan&&!choice?.productionMode)return choice;
+      if(confirmPlan){
+        if(exec?.signal?.aborted)throw Error('确认已取消，未保存');
+        assertConfig(getConfig(),{route:cfg.route,binding:cfg.binding});
+      }
+      if(existing){
+        existing.productionMode=choice.productionMode;
+        await save(existing);
+        return viewProject(existing,{includePlan:true});
+      }
+      const p={schemaVersion:1,id,owner,...(choice?{productionMode:choice.productionMode}:{}),...(creationId?{creationId}:{}),binding:cfg.binding,route:cfg.route,digest:fingerprint,spec,review:null,
         jobs:Object.fromEntries(spec.plan.segments.map(s=>[s.id,{state:'draft',taskId:null}])),createdAt:now(),updatedAt:now()};
       await save(p);return viewProject(p,{includePlan:true});
     });
@@ -163,8 +177,8 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       const p=await get(id,owner);verifyProject(p);
       if(hasProductionReview(p))return viewProject(p,{includePlan:true});
       const result=await ask(exec,reviewQuestion(p));
-      if(result?.timedOut)return {...viewProject(p),pendingConfirmation:'review',reason:'方案审核超时，草案已保留。用户确认继续后重新发起审核。'};
-      if(!result?.approved||exec?.signal?.aborted)return {...viewProject(p),feedback:result?.feedback??null,reason:'未获得方案审核通过'};
+      if(result?.timedOut)return {...viewProject(p),pendingConfirmation:'review',stopRetry:true,reason:'方案审核超时，草案已保留。本轮停止，不再弹窗，等用户主动继续。'};
+      if(!result?.approved||exec?.signal?.aborted)return {...viewProject(p),feedback:result?.feedback??null,stopRetry:true,reason:'未获得方案审核通过，本轮停止，不再弹窗'};
       verifyProject(p);p.review={digest:p.digest,at:now(),...(requiresIllustrationApproval(p)?{illustrationAccepted:true}:{})};await save(p);
       return viewProject(p,{includePlan:true});
     });
@@ -180,8 +194,8 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       const summaryBody=buildBody(p.spec,segmentId,p.route,{validateOnly:true});
       const attachmentIds=p.spec.plan.segments[index].referenceIds.map(r=>p.spec.plan.references.find(x=>x.id===r)?.attachmentId).filter(Boolean);
       const approval=await ask(exec,costQuestion(p,summaryBody,index,new Set(attachmentIds).size));
-      if(approval?.timedOut)return {...viewProject(p),pendingConfirmation:'cost',reason:'费用确认超时，未提交。用户确认继续后重新请求本段费用授权。'};
-      if(!approval?.approved||exec?.signal?.aborted)return {...viewProject(p),reason:'未获得本段费用授权，未发送请求'};
+      if(approval?.timedOut)return {...viewProject(p),pendingConfirmation:'cost',stopRetry:true,reason:'费用确认超时，未提交。本轮停止，不再弹窗，等用户主动继续。'};
+      if(!approval?.approved||exec?.signal?.aborted)return {...viewProject(p),stopRetry:true,reason:'未获得本段费用授权，未发送请求，本轮停止'};
       // Do not use a stale config snapshot after the user has reviewed.
       verifyProject(p);
       if(exec?.signal?.aborted)return {...viewProject(p),reason:'已取消，未发送请求'};

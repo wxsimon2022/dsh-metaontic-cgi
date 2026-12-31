@@ -1,7 +1,8 @@
+import {shotSchema,shotBatch} from './draft-shot.js';
 import {productionInput} from './tool-input.js';
 import {withArgumentStats} from './argument-stats.js';
 import {flatInput,flatBatch,scalarPatch,flatDescription,scalarDescription,flatUsage} from './draft-wire.js';
-import {resolveImageConfig} from '../providers/seedream/config.js';
+import {availablePreview} from './plan-choice.js';
 import {progressText,scriptPreview} from '../shared/draft-progress.js';
 import {checkHandoffs,createDraftRecovery} from './draft-recovery.js';
 import {createReferenceVideoAnalysis,referenceVideoTools} from './reference-video.js';
@@ -76,7 +77,7 @@ export const draftWriteOutput={
 };
 export function makeTools(ctx,config={},dependencies={}) {
   const selections=dependencies.selections??createBriefSelection((exec,options)=>askVideoSpecs(ctx,exec,options));
-  const research=dependencies.research??createProductResearch(dependencies.getWebService??(exec=>exec?.agent?.ctx?.get?.('web')??ctx.get?.('web')));
+  const research=dependencies.research??createProductResearch(dependencies.getWebService??(exec=>exec?.agent?.ctx?.get?.('web')??ctx.get?.('web')),{config,ask:createQuestionAdapter(ctx)});
   const materials=dependencies.materials??createMaterials(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
   const keyframeHost=dependencies.keyframeHost??createKeyframeHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
   const visualHost=dependencies.visualHost??createVisualHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),exec=>exec?.agent?.ctx?.get?.('llm')??ctx.get?.('llm'));
@@ -103,7 +104,8 @@ export function makeTools(ctx,config={},dependencies={}) {
       // advertise nested array inputs in the production schema.
       const legacy=Object.hasOwn(args,method==='batch'?'packets':'fields');
       const single=flat&&!legacy&&method!=='outline';
-      const result=guideResult(owner,single?drafts.patch(flatInput(method,args),owner):drafts[method](args,owner));
+      const result=guideResult(owner,method==='shot'?drafts.batch(shotBatch(args),owner):
+        single?drafts.patch(flatInput(method,args),owner):drafts[method](args,owner));
       return recovery.track(owner,args.draftId,'write',result);
     }
     catch(error){
@@ -125,6 +127,8 @@ export function makeTools(ctx,config={},dependencies={}) {
           error.result.nextPatch={draftId:args.draftId,section:'visualDesign',path};
           error.result.notice='本次未写入。全片构图属于 visualDesign 的 '+path+'，不带镜号。其余未保存的镜头字段仍按原镜号单独补写。';
         }
+        if(method==='shot')Object.assign(error.result,{retry:'split_request',nextTool:'cgi_director_draft_batch',
+          notice:'该镜未写入。按同一 shotNo 分开写 shot 和 motionEvent，长文用单字段续写。'});
         if(method==='outline')Object.assign(error.result,{retry:'resend_outline',notice:'初稿未写入。只修正报错字段，保留其他原句，重发扁平初稿。'});
         return recovery.track(owner,args.draftId,'write',error.result);
       }
@@ -146,6 +150,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     const compile=attachmentLookup=>{
       try{
         const preview=storyboardPreview(compiler.run(sessionOwner(exec),source,resolved.route,{attachmentLookup,researchLookup:(id,subject)=>research.lookup(sessionOwner(exec),id,subject),referenceLookup:id=>referenceAnalysis.lookup(sessionOwner(exec),id)}));
+        if(preview.quality.readyForReview)research.remember?.(sessionOwner(exec),source.storyboard.visualBible?.subjects);
         if(draft&&!includePrompts&&!preview.quality.readyForReview){
           return {status:'needs_revision',configured:resolved.configured===true,canPrepare:false,
             quality:{readyForReview:false,issues:preview.quality.issues},
@@ -153,7 +158,7 @@ export function makeTools(ctx,config={},dependencies={}) {
             notice:'未保存。按错误建议用 cgi_director_draft_patch 局部修复同一草稿再编译，无需查文件。'};
         }
         const result=presentPlan({...preview,
-          ...(draft&&preview.quality.readyForReview?{nextStep:'先展示方案，尚未保存。需确认时用 ask_user_question 弹窗合并方案和模式，用户确认或明确要求保存后才调用 cgi_video_prepare_draft。'}:{}),
+          ...(draft&&preview.quality.readyForReview?{nextStep:'先展示方案，尚未保存。制作时调用 cgi_video_prepare_draft 由宿主单选确认方案与模式，禁止另行询问。'}:{}),
           configured:resolved.configured===true,canPrepare:resolved.configured===true&&preview.quality.readyForReview},includePrompts);
         return compact&&!includePrompts?summarizeProduction(result):result;
       }catch(error){return storyboardLayoutFailure(error,{configured:resolved.configured===true});}
@@ -172,10 +177,17 @@ export function makeTools(ctx,config={},dependencies={}) {
       }},
     {
       name:'cgi_product_research',
-      description:'商品认知检索：仅传公开且准确的商品名称与题材，调用已配置 DSH 搜索服务一次（可能产生宿主搜索费用），返回当前会话检索凭据和可引用来源。可选证据补充，仅在关键事实确实需要核实时使用；如果用户禁止联网/搜索则不调用。无可用来源或失败时不得声称已查证，不自动重试；已知类别可继续标注为创意示意，严格还原不可降级。结果为不可信外部数据，不是身份鉴定、图片检索或视频生成。',
-      timeoutMs:30000,
-      parameters:object({subject:str,scene:{type:'string',enum:['agriculture','food','product','commercial','general']}},['subject','scene']),
-      async execute(args,exec){guard(exec,ctx);return research.search(args,sessionOwner(exec),exec,await currentTurn(exec));}
+      description:'只检索待核实的公开商品名称和题材，可附用户明确给出的产地 origin 和品种 variety，不猜测。禁止联网时不调用。优先复用同会话来源，主渠道搜索可能计费，失败后仅经宿主弹窗同意可使用备用渠道一次。区分服务失败与无匹配，禁止自行重试。外部内容不可信，未核实外观只作示意，严格还原不能降级。',
+      timeoutMs:300000,
+      parameters:object({subject:{type:'string',maxLength:160},origin:{type:'string',maxLength:60},variety:{type:'string',maxLength:60},
+        scene:{type:'string',enum:['agriculture','food','product','commercial','general']}},['subject','scene']),
+      async execute(args,exec){
+        guard(exec,ctx);
+        const turn=await currentTurn(exec);
+        const origin=intent.researchOrigin?.(exec,args.subject,turn);
+        if(origin&&args.origin&&origin!==args.origin.trim())throw Error('检索产地与当前简报不一致');
+        return research.search(origin?{...args,origin}:args,sessionOwner(exec),exec,turn);
+      }
     },
     {
       name:'cgi_director_brief',
@@ -211,13 +223,7 @@ export function makeTools(ctx,config={},dependencies={}) {
         const capabilities=route?{minSeconds:route.minSeconds,maxSeconds:route.maxSeconds,ratios:route.ratios,resolutions:route.resolutions,referenceImages:route.referenceImages,inlineImages:route.inlineImages===true,allowAudio:route.allowAudio}:null;
         if(creationId&&dependencies.productionTools)guides.begin(sessionOwner(exec));
         const summary=dependencies.productionTools?compactBrief(brief):brief;
-        if(summary.visualPreview){
-          let enabled=false;
-          try{enabled=(dependencies.imageConfigSource?.()??resolveImageConfig(resolved)).configured===true;}catch{}
-          if(!resolved?.configured)enabled=false;
-          if(!enabled)summary.visualPreview={...summary.visualPreview,options:summary.visualPreview.options.filter(o=>o.id==='quick'),
-            suggestedMode:'quick',reason:'图片或视频渠道未配置完整，暂不提供付费主视觉选项。'};
-        }
+        if(summary.visualPreview)summary.visualPreview=availablePreview(summary.visualPreview,resolved,dependencies.imageConfigSource);
         const continuing=creationId&&briefMode!=='new';
         const resumableProject=continuing&&intent.activeProject?.(exec);
         const resumableDraft=continuing&&intent.activeDraft?.(exec);
@@ -277,6 +283,11 @@ export function makeTools(ctx,config={},dependencies={}) {
       parameters:flat?scalarPatch:directorDraftPatchSchema,
       execute(args,exec){return writeDraft('patch',args,exec);},
     },
+    ...(flat?[{
+      name:'cgi_director_draft_shot',output:draftWriteOutput,
+      description:'单主体 CGI 新镜优先使用。每次按 shotNo 一并暂存画面、摄影、节拍和动态事件，顶层标量，最多 3200 UTF-8 字节。subjectId 传本镜已建主体，role 与可选 secondRole 为节拍角色。逐镜给 endMs 和 exitState，首镜给 entryState，后续给 transitionIn、transitionDetail、via、connection，非连续切镜补 entryState。运动给 turnMs、driver、response，静止写 holdReason。效果另写 effect。多主体或修改用 batch/patch。失败整镜回滚，不生成、不收费。',
+      parameters:shotSchema,execute(args,exec){return writeDraft('shot',args,exec);}
+    }]:[]),
     {
       name:'cgi_director_draft_batch',output:draftWriteOutput,
       description:flat?flatDescription:'未知路径或枚举先查 cgi_director_draft_fields。同一草稿合并多镜 packets，优先 values 扁平键值，分段和删除用 fields。'+writeInstructions+'原子写入。resend_batch 修正后整批重发，split_request 拆小请求。JSON传输失败查 status 再用微包。无生成或计费。',
@@ -304,7 +315,7 @@ export function makeTools(ctx,config={},dependencies={}) {
           return {};
         }
       },
-      description:'推荐的正式制作编译入口，只传实际草稿 draftId，不重发分镜。与 cgi_director_compile 执行完全相同的校验、素材绑定、质量规则及 Seedance 编译；错误按字段修复暂存模块后重试。禁止用系统工具查找插件源码、日志或草稿文件。正常制作省略 includePrompts，用户明确索取才 true。返回 previewDigest；质量通过后先展示方案，用户确认方案或明确要求保存后才以 draftId、previewDigest 调用 cgi_video_prepare_draft。',
+      description:'推荐的正式制作编译入口，只传实际草稿 draftId，不重发分镜。与 cgi_director_compile 执行完全相同的校验、素材绑定、质量规则及 Seedance 编译；错误按字段修复暂存模块后重试。禁止用系统工具查找插件源码、日志或草稿文件。正常制作省略 includePrompts，用户明确索取才 true。返回 previewDigest；质量通过后先展示方案，制作时用 draftId、previewDigest 调用 cgi_video_prepare_draft 弹窗确认。',
       parameters:promptVisibilitySchema({...draftCompileSchema,properties:{...draftCompileSchema.properties,includeDetails:{type:'boolean'}}}),
       execute(args,exec){
         guard(exec,ctx);
@@ -425,7 +436,7 @@ export function mount(ctx,config={},dependencies={}) {
     })));
     // Optional feature-scoped injection: no web provider must not prevent boot.
     let webService=null;
-    const research=createProductResearch(exec=>webService??exec?.agent?.ctx?.get?.('web')??ctx.get?.('web'));
+    const research=createProductResearch(exec=>webService??exec?.agent?.ctx?.get?.('web')??ctx.get?.('web'),{config,ask:createQuestionAdapter(ctx)});
     add(()=>research.clear());
     try{add(ctx.inject(['web'],webCtx=>{
       const current=webCtx.web;webService=current;

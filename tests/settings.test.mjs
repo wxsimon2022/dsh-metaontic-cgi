@@ -207,3 +207,10 @@ test('只改图片开关时校验现有模型，仅写入图片开关',async()=>
   assert.deepEqual(payload,{provider:'ark',model:'ep-example',modelFamily:'seedance-2.0',key:''});
   assert.deepEqual(changes,[{op:'set',path:['inlineImages'],value:true}]);
 });
+
+test('单独切换检索渠道不校验或覆盖视频配置',async()=>{
+  const s=snapshot({provider:'ark'});let ops;
+  const form={getSnapshot:()=>s,mutate:changes=>{ops=changes;return true;}};
+  await persistForm(form,{...draftOf(s),searchChannel:'deepseek-official',searchFallback:false},()=>assert.fail());
+  assert.deepEqual(patch({},ops),{searchChannel:'deepseek-official',searchFallback:false});
+});

@@ -116,3 +116,17 @@ test('后台仅对真实查询的暂时错误退避，不重提，成功后取�
   await monitor.start('p','seg1','u',state());await new Promise(r=>setImmediate(r));
   assert.equal(calls,2);assert.equal(downloads,1);assert.ok(delays[1]>delays[0]);monitor.close();
 });
+
+test('校验未通过的同一输入只编译一次，改稿立即失效，不能污染原结果',()=>{
+  const cache=createCompilerCache();
+  const s=cgiStory(),event=s.storyboard.visualDesign.motionDesign.events[0],element=event.element;
+  event.element='光效';
+  const failed=cache.run('owner',s,cfg.route);
+  assert.equal(failed.spec.quality.readyForReview,false);
+  failed.spec.quality.readyForReview=true;
+  assert.equal(cache.run('owner',s,cfg.route).spec.quality.readyForReview,false);
+  assert.equal(cache.stats().misses,1);
+  event.element=element;
+  assert.equal(cache.run('owner',s,cfg.route).spec.quality.readyForReview,true);
+  assert.equal(cache.stats().misses,2);
+});

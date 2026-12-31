@@ -31,6 +31,13 @@ function anchors(statement,subject){
   const tokens=clean(statement).replaceAll(subject.toLowerCase(),' ').match(/[\p{Script=Han}]{2,}|[a-z]{4,}|\d+[a-z]+/gu)??[];
   return [...new Set(tokens.flatMap(t=>/^[a-z0-9]/.test(t)?[t]:Array.from({length:t.length-1},(_,i)=>t.slice(i,i+2))))];
 }
+// A combined reveal and hero shot only settles after the product changes.
+export function heroRetreatMs(hero,d,event){
+  const reveal=hero.id===d.climaxShotId&&event?.kind==='reveal'&&['product','feature'].includes(event.carrier)&&
+    event.causality?.driver&&event.causality.response&&hero.entryState!==hero.exitState&&
+    event.turnMs>hero.startMs&&event.turnMs<hero.endMs-d.heroHoldMs;
+  return reveal?d.heroHoldMs:hero.endMs-hero.startMs;
+}
 export function assessCommercialGates(story,brief,industry,add){
   const {shots,visualDesign:d}=story,idea=d.productIdea,request=brief.request;
   const duration=shots.at(-1).endMs,events=new Map(d.motionDesign.events.map(e=>[e.shotId,e]));
@@ -113,8 +120,8 @@ export function assessCommercialGates(story,brief,industry,add){
     reject('EMPTY_PEAK','高潮只改变装饰或位置。','让核心商品在转折前后呈现可核对的新信息。',[peak.id]);
   if(paced&&proof&&metrics.proofMs>0&&metrics.proofMs<Math.min(1000,duration*.08))
     reject('BRIEF_PROOF','卖点镜头过短，商品细节可能无法辨认。','从重复运动中分配时间给证据镜头。',[proof.id]);
-  if(paced&&hero&&(d.heroHoldMs>duration*.22||((events.get(hero.id)?.kind==='hold'||hero.camera.movement==='pull_out')&&hero.endMs-hero.startMs>duration*.25)))
-    reject('LONG_END','静态或后撤尾镜占比过大。','压缩空等时间，回到同一商品可辨的主视觉。',[hero.id]);
+  if(paced&&hero&&(d.heroHoldMs>duration*.22||((events.get(hero.id)?.kind==='hold'||hero.camera.movement==='pull_out')&&heroRetreatMs(hero,d,events.get(hero.id))>duration*.25)))
+    reject('LONG_END','静态或后撤尾镜占比过大。','留停不超过 '+Math.floor(duration*.22)+' 毫秒，纯静止或后撤镜头不超过 '+Math.floor(duration*.25)+' 毫秒。',[hero.id]);
   if(paced&&(events.get(shots[0].id)?.turnMs??shots[0].endMs)>Math.min(2000,duration*.25)&&!story.editorial?.openingReason)
     reject('LATE_HOOK','开场没有及时建立商品悬念。','前两秒安排与特征有关的第一个可见转折。',[shots[0].id]);
   return {candidates,metrics,effects,userLayout,paced};

@@ -69,16 +69,23 @@ export function createDraftRecovery(now=Date.now){
     const stopRetry=attempts>=3;
     const recovery={attempts,stopRetry,...(repeat?{repeat}:{})};
     if(attempts===1)return {...result,recovery};
+    if(stopRetry&&phase==='compile'){
+      const errors=issues.filter(i=>i.severity!=='warning');
+      return {status:'needs_revision',canPrepare:false,recovery,stopRetry:true,
+        quality:{readyForReview:false,issues:errors.slice(0,3)},remainingErrors:Math.max(0,errors.length-3),
+        notice:'同一问题连续出现三次。草稿已保留，本轮停止自动修改和重编，简述阻塞原因。'};
+    }
     if(stopRetry&&phase==='write'){
       const {retry,nextTool,nextPatch,...paused}=result;
       return {...paused,recovery,notice:'同一写入问题已连续出现三次。停止自动重试，保留当前草稿，简述阻塞原因。'};
     }
     const redesign=phase==='compile'&&repeat.entryId&&redesignCodes.has(repeat.code);
     if(redesign&&!stopRetry)recovery.redesignShotId=repeat.entryId;
-    return {...result,recovery,notice:stopRetry?
-      '同一问题已连续出现三次。停止自动重试，保留当前草稿，向用户简述阻塞原因。解决具体问题后再继续。':
-      redesign?'停止试换枚举。重新设计该镜头的商品动作、节拍、主效果和动态事件，一批写入后复核，仅同步必要的相邻衔接和落点。':
-      '同一问题再次出现。核对出错条目的当前值和预期要求，只改相关字段。不要重复刷新定义或原样重试。'};
+    return {...result,recovery,notice:repeatedNotice(redesign)};
+  }
+  function repeatedNotice(redesign){
+    return redesign?'停止试换枚举。重新设计该镜头的商品动作、节拍、主效果和动态事件，一批写入后复核，仅同步必要的相邻衔接和落点。':
+      '同一问题再次出现。核对出错条目的当前值和预期要求，只改相关字段。不要重复刷新定义或原样重试。';
   }
   return {track,clear:()=>recent.clear()};
 }

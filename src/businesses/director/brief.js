@@ -1,3 +1,4 @@
+import {recommendShotPacing} from './shot-pacing.js';
 import {soundBrief,soundPolicy} from './sound-direction.js';
 import {treatmentTextLimit} from './schema.js';
 import {recommendPreviewMode} from './product-visual-contract.js';
@@ -175,6 +176,8 @@ export function recommendBrief(input,route=null){
   if(!route&&decision.durationSeconds!==null&&!durationSupported(decision.durationSeconds))block('UNSUPPORTED_DURATION','片长超出当前制作层4–300秒范围。');
   const creativeDirection=recommendCreativeDirection(request);
   const visualDirection=recommendVisualDirection(request,creativeDirection.type),cgiCreativeRoutes=recommendCgiRoutes(request,visualDirection),qualityProfile=recommendCgiQualityProfile(request,visualDirection);
+  const shotPacing=recommendShotPacing(request,decision.durationSeconds,visualDirection);
+  if(shotPacing)visualDirection.shotPacing=shotPacing;
   const productCognition=recommendProductCognition(request);
   return {request,decision,sources,ratioOptions,durationOptions,creativeDirection,visualDirection,...(productCognition?{productCognition}:{}),...(visualDirection.approach==='cgi_tvc'?{industryVisualGuidance:recommendCgiIndustry(request)}:{}),...(cgiCreativeRoutes?{cgiCreativeRoutes}:{}),...(qualityProfile?{qualityProfile,...(decision.generateAudio?{soundDirection:soundBrief(request,qualityProfile.industry)}:{})}:{}),modelFamily:route?.family??'unknown',model:route?.model??null,
     ...(visualDirection.approach==='cgi_tvc'?{visualPreview:previewOptions(request,route,windows?.requestCount===1&&decision.durationSeconds<=15)}:{}),

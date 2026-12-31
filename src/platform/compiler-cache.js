@@ -21,7 +21,9 @@ export function createCompilerCache({capacity=12,compile=compileDirectorSource}=
     const result=compile(source,route,{...options,attachmentLookup:id=>attachments.find(([k])=>k===id)?.[1]??null,
       researchLookup:(id,name)=>research.find(([k,n])=>k===id&&n===name)?.[2]??null,
       referenceLookup:id=>id===refId?profile:null});
-    if(key&&result.spec.quality?.readyForReview){if(entries.size>=capacity)entries.delete(entries.keys().next().value);entries.set(key,structuredClone(result));}
+    // Quality failures are deterministic for the same complete inputs too.
+    // Never reuse exceptions, unverified attachments or partial results.
+    if(key&&typeof result.spec.quality?.readyForReview==='boolean'){if(entries.size>=capacity)entries.delete(entries.keys().next().value);entries.set(key,structuredClone(result));}
     return result;
   }
   return {run,stats:()=>({hits,misses,entries:entries.size}),clear:()=>entries.clear()};

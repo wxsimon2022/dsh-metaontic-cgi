@@ -1,5 +1,5 @@
 import {validateAds} from './ad-decision.js';
-import {assessCommercialGates} from './commercial-gates.js';
+import {assessCommercialGates,heroRetreatMs} from './commercial-gates.js';
 // Suggestions describe photography, never unverified product properties.
 const profiles={
   produce:['食欲与鲜果辨识','沿真实表面起伏收窄高光，保留细微色差，避免蜡塑感','从果实外缘换焦到已确认的表皮特征','能否看出果皮自然起伏，哪一帧让人想尝一口？'],
@@ -40,12 +40,17 @@ export function commercialPlan(story,brief,industry,add,v9=true){
     const reveal=events.get(first.id)?.turnMs??first.endMs;
     if(reveal>Math.min(2000,duration*.2))warn('CGI8_LATE_HOOK','开场首次转折在 '+seconds(reveal)+' 秒，商品悬念建立较迟。','前两秒展示特征局部的反差或运动起点，压缩等待。',[first.id]);
     const slow=shots.filter(s=>s.id!==d.heroShotId&&s.endMs-s.startMs>duration*.35);
-    if(slow.length)warn('CGI8_EVENT_DRAG','单一事件占据超过三分之一片长。','缩短重复跟拍，将时间交给商品细节和高潮后的可见反馈。',slow.map(s=>s.id));
+    if(slow.length){
+      const pacing=brief.visualDirection?.shotPacing;
+      const suggestion=pacing?.mode==='suggested'&&shots.length<pacing.min?
+        pacing.notice+' 可在动作转折处切换景别，避免重复跟拍。':'缩短重复跟拍，将时间交给商品细节和高潮后的可见反馈。';
+      warn('CGI8_EVENT_DRAG','单一事件占据超过三分之一片长。',suggestion,slow.map(s=>s.id));
+    }
     const tail=peak?.turnMs!=null?duration-peak.turnMs:0;
     if(tail>duration*.4||d.heroHoldMs>duration*.22)
       warn('CGI8_LONG_RELEASE','高潮后余量或静态留停偏长。','让高潮改变商品的可见状态，以同一母题收束，减少空拉远。',[d.climaxShotId,d.heroShotId]);
     const hero=shots.find(s=>s.id===d.heroShotId);
-    if(hero?.camera.movement==='pull_out'&&hero.endMs-hero.startMs>duration*.2)
+    if(hero?.camera.movement==='pull_out'&&heroRetreatMs(hero,d,events.get(hero.id))>duration*.2)
       warn('CGI8_HERO_RETREAT','长时间拉远可能削弱商品辨识。','提前结束拉远，让商品占据主视觉并呼应开场。',[hero.id]);
     const active=beats.filter(b=>events.get(b.shotId)?.kind!=='hold');
     if(active.length>=3&&new Set(active.map(b=>b.tempo)).size===1)

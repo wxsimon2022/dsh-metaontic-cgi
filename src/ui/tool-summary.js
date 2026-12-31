@@ -1,3 +1,4 @@
+import {describeSearchFailure} from '../shared/search.js';
 import {action,caption,row} from './chat-styles.js';
 // Use the host's keyed tool rows. Keep the original arguments and results
 // available through the host inspector, never interpolate them into chat.
@@ -6,7 +7,7 @@ export const toolTitles=Object.freeze({
   cgi_materials:'查看当前素材',cgi_product_assets:'核对商品资料',cgi_product_research:'检索商品资料',
   cgi_director_brief:'整理创作需求',cgi_director_rules:'加载导演规则',cgi_director_validate:'校验时间线',
   cgi_director_draft_open:'建立创意草稿',cgi_director_draft_fields:'核对分镜要求',cgi_director_draft:'查看草稿进度',
-  cgi_director_draft_outline:'编写脚本初稿',cgi_director_draft_batch:'编写分镜草稿',cgi_director_draft_patch:'调整分镜草稿',
+  cgi_director_draft_outline:'编写脚本初稿',cgi_director_draft_shot:'编写镜头与动作',cgi_director_draft_batch:'编写分镜草稿',cgi_director_draft_patch:'调整分镜草稿',
   cgi_director_compile_draft:'校验创作方案',cgi_director_compile:'校验完整方案',
   cgi_keyframes_config:'检查关键帧配置',cgi_keyframes_plan:'规划关键帧',cgi_keyframes_revise:'修改关键帧',
   cgi_keyframes_submit:'提交关键帧任务',cgi_keyframes_status:'查询关键帧进度',cgi_keyframes_get:'获取关键帧',
@@ -69,6 +70,10 @@ export function summarizeTool(name,value){
   if(name==='cgi_director_draft_outline'&&value.status==='retained')return '已保留原脚本，未重复写入';
   if(name==='cgi_director_draft_open'&&value.status==='staging')return value.resumed?'已恢复草稿':'已建稿，下一步编写三段脚本';
   if(name==='cgi_product_research'){
+    if(value.status==='cancelled')return '已取消检索';
+    if(value.status==='found'&&value.citations?.length)return '已复用本会话核对过的来源摘录';
+    if(value.status==='found'&&value.fallback==='used')return '备用渠道已找到候选资料，待核实';
+    if(value.diagnosis)return describeSearchFailure(value.diagnosis)+(value.fallback==='declined'?'，未使用备用搜索':value.fallback==='used'?'（备用检索）':'')+'，未核实的外观仅作示意';
     if(value.status==='found')return value.cached?'已复用本会话资料，待核实':'已找到候选资料，待核实';
     if(value.offline&&value.status!=='cancelled')return (errorLabels.get(value.code)??'未取得外部资料')+'，未核实的外观仅作示意';
   }
@@ -92,6 +97,7 @@ export function summarizeTool(name,value){
     if(review?.layout?.status==='check_panel')notes.push('请复核尾镜分屏');
     return notes.length?'原片已取回，'+notes.join('，'):'已取回原片';
   }
+  if(value.pendingConfirmation==='plan')return '方案与模式未确认，已保留草稿';
   if(value.pendingConfirmation)return '尚未确认';
   if(value.recovery?.stopRetry)return '已暂停重复尝试，草稿已保留';
   if(value.status==='needs_revision'||value.committed===false){

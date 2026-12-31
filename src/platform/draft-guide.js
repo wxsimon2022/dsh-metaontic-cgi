@@ -99,7 +99,7 @@ export function createDraftGuide(sections,lists){
     return {
       ...(previous&&next?.includes('visualDesign')?featureSources(source.storyboard):{}),
       ...(next?{fieldGuide:lookup({sections:next}).sections}:{}),
-      fieldHelp:'一次只写一个模块，visualDesign 按候选拆写，批量只用顶层 path1/value1、path2/value2 等成对标量，列表用 .0 等连续索引。高潮 effect.technique 沿用选中效果，motionEvent.element 可沿用同镜 effect.element。缺项用 cgi_director_draft_fields 定向查询，数组用数字索引，entryId 代替条目 ID；shot/effect/motionEvent 可改用同一 shotNo。'
+      fieldHelp:'单主体 CGI 新镜优先 cgi_director_draft_shot 合写 shot 与 motionEvent。其他批量每次一个模块，visualDesign 按候选拆写，批量只用顶层 path1/value1、path2/value2 等成对标量，列表用 .0 等连续索引。高潮 effect.technique 沿用选中效果，motionEvent.element 可沿用同镜 effect.element。缺项用 cgi_director_draft_fields 定向查询，数组用数字索引，entryId 代替条目 ID；shot/effect/motionEvent 可改用同一 shotNo。'
     };
   }
   return {parameters,validate,lookup,guide};

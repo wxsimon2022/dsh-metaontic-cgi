@@ -95,7 +95,12 @@ export function createDirectorIntent({checkpoints=null}={}){
     if(!active||active.blocked||turn===null||active.turn!==turn)throw Error('请先完成当前对话的商品简报及画幅确认，再选择历史商品资料');
     return structuredClone(active.request);
   }
-  return {capture,inheritReferenceStyle,assertSource,assertProject,draftRequest,assetRequest,creationId:exec=>current(sessionOwner(exec))?.creationId??null,
+  function researchOrigin(exec,subject,turn){
+    const active=current(sessionOwner(exec));
+    if(turn!==null&&active?.turn===turn&&!active.blocked&&text(active.request.subject)===text(subject))
+      return active.request.origin;
+  }
+  return {capture,inheritReferenceStyle,assertSource,assertProject,draftRequest,assetRequest,researchOrigin,creationId:exec=>current(sessionOwner(exec))?.creationId??null,
     restoreSpecs(exec,request,mode){
       const active=current(sessionOwner(exec));
       if(!checkpoints||!active||!['continue','reselect','reselect_duration','reselect_both'].includes(mode)||text(active.request.subject)!==text(request.subject)||text(active.request.origin)!==text(request.origin))return {};

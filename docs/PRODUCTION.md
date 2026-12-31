@@ -30,7 +30,7 @@ UI 未保存密钥时支持上述新的 CGI 环境变量和直接宿主配置；
 - 新商品必须使用新简报和新草稿。当前会话最新简报约束后续编译/保存中的商品名称、明确产地和制作规格；可核实同一宿主轮次时检查审核、提交、状态和取件项目是否匹配。历史项目仍可在另一个轮次显式取件。对单一、明确的目标原文片长（如“生成一个10S的车厘子宣传大片”）解析并保留，冲突不默认替换。此为结构约束，不是自然语言身份识别。
 - 8–15 秒默认产品 CGI：以商品独特特征设计主运动，商品事件预算不少于40%，长静止和过长显式末镜留停会阻止审核；明确慢节奏/极简/长镜头保留创作自由。实际效果仍需真实成片审查，不保证生成模型严格执行。
 - cgi_director_brief 为只读、无渠道网络/计费工具，输入同一个 Agent 从对话提取的主体、目标、题材、真实用户事实/硬约束、逐字台词和未决冲突。只传用户已经明确的制作规格；不把推断写成用户决策。
-- 所有提问统一使用宿主弹窗。方案和模式选择、参考素材歧义、改稿澄清等使用 ask_user_question。规格、审核、费用等使用对应的专用工具，普通选择不能代替独立授权。已明确的内容不重复询问。
+- 所有提问统一使用宿主弹窗。参考素材歧义、改稿澄清等使用 ask_user_question。生产工具 cgi_video_prepare_draft 在同一弹窗中单选确认方案和模式，空选、取消、超时或无效时保留草稿并暂停。仅明确要求只保存时传 saveOnly=true，不自动进入审核。规格、审核、费用等使用对应的专用工具，普通选择不能代替独立授权。已明确的内容不重复询问。
 - 视频时长和画幅均由用户明确选择；缺失时宿主弹窗询问，两个字段都缺失时合并为一次问答。时长优先提供5、10、15秒中当前单段支持的选项，实际可用范围和其他合法整秒以渠道为准。无法取得有效选择时返回 DURATION_CHOICE_REQUIRED / RATIO_CHOICE_REQUIRED，暂停相关步骤，禁止改用正文询问，不默认15秒或比例。480p及原生音频仍根据内容与能力推荐，明确要求优先；不支持规格集中返回 blockers，不静默替换。已保存项目使用原冻结规格；旧项目原始简报未记录时长，重新编译需要用户确认。无法读取合法渠道配置仍允许设计草案，不能提交制作。
 - 返回 request、decision、sources（user_stated / director_proposed / user_choice_required）、ratioOptions、durationOptions、ratioSelection、durationSelection、模型/能力、分段建议和警告。选择不等同于制作审核/费用授权。同一当前创作通过稳定会话标识记住实际选择，补资料、轮次变化、并发调用不重复询问。briefMode=new 独立新片；continue 当前创作；reselect 重新选择画幅、reselect_duration 重新选择时长、reselect_both 重新选择两者（各自在用户明确要求且未指定值时使用）。重新选择一个参数保留另一个已确认值。状态仅在当前插件会话进程中维护，不从历史作品推断新片规格。取消、无效答复或宿主不可用不自动代选，也不立即重复弹窗。缺少时长或画幅的方案无法编译或保存。canPrepare 仅说明配置与简报允许保存草案，不代表渠道已探活或用户已审核。
 - 新制作方案通过 cgi_director_draft_open 从当前导演简报建立草稿（仅传 title），先用 cgi_director_draft_outline 传 draftId、hook、development、ending，每段最多 160 字。重复调用保留已有脚本。再用 cgi_director_draft_batch 或 cgi_director_draft_patch 分字段写入 treatment 与完整 storyboard，cgi_director_compile_draft 返回 previewDigest，cgi_video_prepare_draft 只传同一 draftId 及 previewDigest（P3 编译预览摘要）；六项 treatment 为核心表达、开场、发展、结尾、视觉风格及声音设计。实际规格按当前 route 重新推荐并校验一致性；source 与 decision 由服务端计算。未决冲突不保存，台词按原文及顺序检查（说话人文本须明确出现在相应台词前；不等同于真实音色/口型审核）。台词时长仅作粗略提示。
@@ -45,6 +45,8 @@ UI 未保存密钥时支持上述新的 CGI 环境变量和直接宿主配置；
 ## P3 专业分镜与镜头编译
 - 同一 Agent 根据题材策略设计结构化 storyboard：统一视觉档案（风格、主体、场景）、完整时间轴，以及可选的真实图片素材、生成段分组。每镜明确叙事目的、主体与场景、动作、景别、机位、运镜路径、构图、焦点、光色、声音、入镜与出镜状态及转场。镜头语言由 Agent 选择，编译器执行结构与一致性校验，不是第二个 Agent。
 - 生产工具输入统一使用对象和标量。非草稿列表按连续数字键写入，如 `{"0":"第一项","1":"第二项"}`，插件按原 schema 恢复顺序后再校验。缺号或越界不会进入业务执行。工具输出与渠道请求仍使用原有类型。
+- 商品 CGI 广告按简报 visualDirection.shotPacing 排镜，15 秒优先 7 镜。用户指定镜数、长镜、慢节奏和参考优先。按渠道时长和真实切点合并生成段，不按镜数拆单。
+- 单主体新镜优先用 `cgi_director_draft_shot`，单层参数按 shotNo 原子写入 shot 与 motionEvent，最多 3200 UTF-8 字节。subjectId 为本镜主体，role 和可选 secondRole 指定节拍职能。多主体、超长内容和复杂对白继续分模块编写。特效单独写入 effect。失败不改变已存草稿。
 - `cgi_director_draft_batch` 每次只写同一草稿中的一个模块或条目，建议每次不超过 6 个字段，最多 8 个字段、整次 3200 UTF-8 字节。示例 `{"draftId":"实际ID","section":"shot","shotNo":1,"path1":"subjectIds.0","value1":"fruit","path2":"camera.size","value2":"macro","path3":"endMs","value3":2500}`。参数解析失败先查草稿状态。lastWrite 记录最近实际变更的条目与路径，存在未完成分段时 nextPatch 提供下一段定位信息，补入原文后续内容即可。若没有分段且初稿未齐，按开场、展开、收尾的顺序定位首个缺项。宿主解析失败的原文不进入插件，不推测或自动补齐。单字段修复使用 `cgi_director_draft_patch`，例如 `{"draftId":"实际ID","section":"shot","shotNo":1,"path":"action","text":"侧光下显出紫纹"}`。两种方式均禁止内嵌 JSON。长字段按 chunk:0、1… 与 more 标记无损分段，支持幂等重试、拒绝跳段与冲突，未完片段不得编译/准备。同一条目 ID 局部更新保留其他字段。motionEvent 改成 hold 时清除旧 turnMs，也可对 turnMs 单独传 empty:true 清除，整次调用原子保存。路径由既有导演 schema 约束，不接受任意 JSON 文本；cgi_director_draft status 查看条目与未完片段，失败仅补写更小字段。草稿限当前会话；内存空闲一小时，生产运行时最近一份现代草稿在24小时本地检查点内可恢复。删除条目、换商品或重构须新建草稿。旧 start/write 与完整编译/准备实现保留内部兼容；默认 DSH 仅暴露短字段流程，旧草稿入口只接受 status。宿主在工具执行前拒绝无效 JSON 时插件无法拦截，缩小参数旨在降低解析失败风险，仍需真实 DSH 回归。
 - cgi_director_compile_draft 按当前合法渠道能力校验时间轴、素材与原话，编译 Seedance 提示词。无参考时按合法镜头切点自动分组；有参考时显式绑定每段图片顺序和用途。连续镜头必须匹配场景与相邻状态，不能从连续动作中间跨请求切开；单镜超过时长上限时先调整分镜。
 - previewDigest 绑定实际规格、简报、视觉档案、分镜及生成提示词。正常对话和工具返回仅展示方案/分镜摘要，实际执行提示词留在编译和保存层；用户明确要求查看时，cgi_director_compile_draft（或兼容的 cgi_director_compile）、cgi_video_revise_shot(s) 或 cgi_video_projects read 可传 includePrompts=true，读取完整原文。展示开关不改变摘要、实际请求或审核。禁止用宿主不支持的 HTML 折叠标签包裹提示词。预览不请求生成、不保存制作项目，素材 URL 预览仅展示标识、角色及主机名。准备项目时重新编译完整源数据，拒绝旧摘要或自行修改的提示词。
@@ -86,7 +88,7 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 ## 工具
 - cgi_director_brief：只读需求简报、画幅及时长选择、规格推荐及冲突检查
 - cgi_director_rules / cgi_director_validate：本地导演知识、时间轴校验
-- cgi_director_draft_open / cgi_director_draft_outline / cgi_director_draft_batch / cgi_director_draft_patch / cgi_director_compile_draft：短字段暂存、短 ID 编译、创意质量报告及只读预览（cgi_director_draft status 核对状态，兼容旧编译入口）
+- cgi_director_draft_open / cgi_director_draft_outline / cgi_director_draft_shot / cgi_director_draft_batch / cgi_director_draft_patch / cgi_director_compile_draft：短字段暂存、短 ID 编译、创意质量报告及只读预览（cgi_director_draft status 核对状态，兼容旧编译入口）
 - cgi_video_config / cgi_video_plan：读取配置、计算合法生成段
 - cgi_video_prepare_draft / cgi_video_review（兼容 cgi_video_prepare）：重新编译校验摘要、保存与真实方案审核
 - cgi_video_revise_shot / cgi_video_revise_shots：单镜或多镜联合改稿预览与新草案
@@ -121,9 +123,9 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 
 
 ## 商品认知与 DSH 原生检索
-- DSH 原生接口依据 [dsh-web 文档](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/web/web/README.md) 与 [工具源代码](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/web/tool-web/src/search.ts)。使用可选 feature-scoped web 注入，不增加必需依赖或自建搜索服务；cgi_product_research 在已配置服务上执行一次商品名称查询，透传当前模型请求 provider 和取消信号，最多6个可用来源；搜索服务可能按宿主提供方实际计费，用户禁止联网时不调用。无服务/无凭据/失败/无可用摘录均显式返回，不自动重试或替换渠道。
+- DSH 原生接口依据 [dsh-web 文档](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/web/web/README.md) 与 [工具源代码](https://github.com/deepseek-ai/deepseek-harness/blob/master/packages/web/tool-web/src/search.ts)。使用可选 feature-scoped web 注入，不增加必需依赖或自建搜索服务；cgi_product_research 在已配置服务上执行一次商品名称查询，透传当前模型请求 provider 和取消信号，最多6个可用来源；搜索服务可能按宿主提供方实际计费，用户禁止联网时不调用。无服务/无凭据/失败/无可用摘录均显式返回，不自动重试。高级设置可跟随宿主或指定已注册的 DeepSeek 搜索渠道。服务故障时，仅在备用渠道就绪、允许询问且用户通过弹窗授权后追加一次检索。空结果和取消不会触发备用搜索。诊断仅显示固定分类与 HTTP 状态码。
 - 源文本属于外部不可信数据；不信任提供方生成的答案，只提供实际 sources 的 URL、标题、短摘录作候选。查询只包含公开商品名和题材，不发送聊天、密钥或其他任务内容。URL 去除片段，过滤含明显凭据和不合格地址；不自动下载图片。官方/权威来源语义甄别由同一 Agent 完成，代码不验证网站真实性或商品身份。
-- 真实检索凭据仅在当前插件实例中有效（30分钟，最多64份，按会话和准确商品名隔离）；同一会话相同商品及题材复用结果。具体商品认知档案 (knowledge) 包含 identityKind、status、facts、unknowns；research 事实须引用当前商品有效凭据、来源 ID 和实际存在的摘录片段，user 引用明确需求原文，reference 与已确认参考范围对应。具体商品不得用通用常识硬锁定；关键未决阻止准备，若只有示意须用户明确允许。通用商品无需收费检索。引用与来源链接/摘要冻结进项目用于审计和局部改稿，不把网页原文、URL/提供方回答编进 Seedance 执行文本。
+- 真实检索凭据仅在当前插件实例中有效（30分钟，最多64份，按会话和准确商品名隔离）；同一会话按商品名、产地、品种、渠道设置和题材复用。通过方案校验且已引用原文的资料可按相同商品身份跨题材复用，仍须核实来源。具体商品认知档案 (knowledge) 包含 identityKind、status、facts、unknowns；research 事实须引用当前商品有效凭据、来源 ID 和实际存在的摘录片段，user 引用明确需求原文，reference 与已确认参考范围对应。具体商品不得用通用常识硬锁定；关键未决阻止准备，若只有示意须用户明确允许。通用商品无需收费检索。引用与来源链接/摘要冻结进项目用于审计和局部改稿，不把网页原文、URL/提供方回答编进 Seedance 执行文本。
 - 查到网页不等于验证具体商品或实际成片；当前无法自动辨认实物照片、核实所有来源语义/内容，普通搜索不支持本地图片上传或自动实物图匹配。已冻结历史项目照旧读取；新建/改稿执行当前认知门禁。具体商品换品种/型号时须新认知，不复用原身份或凭据。
 
 

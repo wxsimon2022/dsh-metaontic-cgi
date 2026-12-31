@@ -1,0 +1,92 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {recommendBrief} from '../src/businesses/director/brief.js';
+import {compileDirectorSource} from '../src/businesses/director/storyboard.js';
+import {makeTools} from '../src/platform/dsh.js';
+import {sessionOwner} from '../src/businesses/video/store.js';
+import {createDirectorDrafts} from '../src/platform/director-drafts.js';
+import {resolveConfig} from '../src/providers/seedance/config.js';
+import {applyCreativeLabFixture,cgiStory} from './fixtures/cgi-story.mjs';
+const request={scene:'agriculture',subject:'民勤人参果',goal:'人参果 CGI 商品广告',ratio:'16:9',durationSeconds:15};
+const pacing=overrides=>recommendBrief({...request,...overrides}).visualDirection.shotPacing;
+test('CGI 广告按片长建议镜数，用户指定节奏、参考和实拍除外',()=>{
+  for(const [durationSeconds,min,max] of [[5,2,3],[10,4,5],[15,6,8],[20,8,10],[30,10,15]]){
+    const p=pacing({durationSeconds});
+    assert.deepEqual([p.min,p.max],[min,max]);
+  }
+  assert.equal(pacing({goal:'生成一个15S的民勤人参果CGI视频'}).preferred,7);
+  for(const constraint of ['一镜到底','全程慢节奏','只要三个镜头','固定５镜','长镜头'])
+    assert.equal(pacing({constraints:[constraint]}).mode,'custom');
+  assert.equal(pacing({constraints:['不要一镜到底']}).preferred,7);
+  assert.equal(pacing({referenceStyleRequired:true}).mode,'custom');
+  assert.equal(pacing({goal:'纯实拍商品广告'}),undefined);
+  const {durationSeconds,...undecided}=request;
+  assert.equal(recommendBrief(undecided).visualDirection.shotPacing,undefined);
+});
+
+function sevenShots(){
+  const s=applyCreativeLabFixture(cgiStory({goal:'15秒 CGI 苹果宣传大片'}));
+  s.creative.request.durationSeconds=15;
+  const b=s.storyboard,m=b.visualDesign.motionDesign;
+  const shots=b.shots,events=m.events;
+  const added=[
+    ['果肩轮廓在侧光下显露','flow','沿苹果边缘由左向右跟拍'],
+    ['柔光收窄映出果皮起伏','material','贴近果皮由下向上移动'],
+    ['镜头越过棱线展示果肩','pose','沿果肩弧面轻轻环绕']
+  ].map(([action,kind,path],i)=>{
+    const shot=structuredClone(shots[1]),event=structuredClone(events[1]);
+    shot.id=event.shotId='extra'+i;
+    shot.action=shot.exitState=shot.beat.visibleChange=event.midState=action;
+    shot.camera.path=event.trajectory=path;
+    shot.beat.roles=['development'];
+    event.kind=kind;event.causality={driver:path,response:action};
+    return {shot,event};
+  });
+  const order=[0,added[0],1,added[1],added[2],2,3];
+  const ends=pacing({}).exampleEndMs;
+  b.shots=order.map(x=>x.shot??shots[x]);
+  m.events=order.map(x=>x.event??events[x]);
+  b.shots.forEach((shot,i)=>{
+    shot.startMs=ends[i-1]??0;shot.endMs=ends[i];
+    if(m.events[i].kind!=='hold')m.events[i].turnMs=shot.startMs+700;
+  });
+  return s;
+}
+test('15 秒七镜经过完整编译，自动合入一个生成段',()=>{
+  const source=sevenShots();
+  const {spec}=compileDirectorSource(source,resolveConfig({apiKey:'fixture'},{}).route,{compilerMode:'compact'});
+  assert.equal(spec.quality.readyForReview,true,JSON.stringify(spec.quality.issues.filter(x=>x.severity==='error')));
+  assert.equal(spec.plan.segments.length,1);
+  assert.deepEqual(spec.storyboard.groups[0].shotIds,source.storyboard.shots.map(x=>x.id));
+});
+
+test('生产工具单镜单层写入七次，事件无效整镜回滚，允许单字段修复',async()=>{
+  const exec={agent:{session:{id:'seven',header:{agentPreset:'metaontic-cgi-director'}}}};
+  const drafts=createDirectorDrafts(),owner=sessionOwner(exec);
+  const tools=new Map(makeTools({}, {},{productionTools:true,drafts}).map(t=>[t.name,t]));
+  const run=(name,args)=>tools.get('cgi_director_'+name).execute(args,exec);
+  const s=sevenShots(),b=s.storyboard;
+  const brief=await run('brief',s.creative.request);
+  assert.equal(brief.visualDirection.shotPacing.preferred,7);
+  const {draftId}=run('draft_open',{title:'七镜'});
+  const read=()=>drafts.read(draftId,owner).storyboard;
+  for(const [i,shot] of b.shots.entries()){
+    const {id,startMs,subjectIds,beat,camera,...rest}=shot;
+    const {roles,...details}=beat;
+    const {shotId,causality,handoff,...event}=b.visualDesign.motionDesign.events[i];
+    const input={draftId,shotNo:i+1,subjectId:subjectIds[0],role:roles[0],...(roles[1]?{secondRole:roles[1]}:{}),
+      ...rest,...camera,...details,...event,...causality,...handoff};
+    if(i===1){
+      const before=read();
+      assert.equal(run('draft_shot',{...input,tempo:'wrong'}).committed,false);
+      assert.equal(run('draft_shot',{...input,action:'甲'.repeat(1300)}).committed,false);
+      assert.deepEqual(read(),before);
+    }
+    const r=run('draft_shot',input);
+    assert.equal(r.committed,true,JSON.stringify(r.issues));
+  }
+  assert.deepEqual(read().shots,b.shots.map((shot,i)=>({...shot,id:"shot_"+(i+1)})));
+  assert.deepEqual(read().visualDesign.motionDesign.events,b.visualDesign.motionDesign.events.map((event,i)=>({...event,shotId:"shot_"+(i+1)})));
+  run('draft_patch',{draftId,section:'shot',shotNo:2,path:'purpose',text:'呈现轮廓'});
+  assert.equal(read().shots[1].purpose,'呈现轮廓');
+});

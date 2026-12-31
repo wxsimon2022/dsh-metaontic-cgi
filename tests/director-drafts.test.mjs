@@ -468,9 +468,19 @@ test('生产工具离线回归：拒绝错误写入后重试、编译、按摘�
  const source=decisionSource();
  const root=await mkdtemp(join(tmpdir(),'cgi-81-'));
  t.after(()=>rm(root,{recursive:true,force:true}));
- const tools=new Map(makeTools({}, {},{productionTools:true,store:createStore(root),configSource:cfg,
+ const local=context('production-choice');
+ let turn=1,answer='blank',onAnswer;
+ local.agent.session.readEvents=()=>[{type:'turn/start',seq:turn}];
+ const prompts=[];
+ const ctx={get:name=>name==='userQuestions'?{ask:async({questions:[q]})=>{
+   prompts.push(q);
+   onAnswer?.();
+   if(answer==='timeout')return {timedOut:true};
+   return {answers:[{id:q.id,selected:answer==='blank'?[]:[q.options[0].label]}]};
+ }}:undefined};
+ const tools=new Map(makeTools(ctx, {},{productionTools:true,store:createStore(root),configSource:cfg,
    clientFactory:()=>{throw Error('不得付费');}}).map(x=>[x.name,x]));
- const use=(name,args)=>tools.get('cgi_'+name).execute(JSON.parse(JSON.stringify(args)),exec);
+ const use=(name,args)=>tools.get('cgi_'+name).execute(JSON.parse(JSON.stringify(args)),local);
  await use('director_brief',source.creative.request);
  const {draftId}=use('director_draft_open',{title:source.title,compact:true});
  const bad=use('director_draft_patch',{draftId,section:'shot',entryId:'invalid',fields:[{path:'camera.size',text:'bad'}]});
@@ -478,8 +488,37 @@ test('生产工具离线回归：拒绝错误写入后重试、编译、按摘�
  microStage(args=>assert.equal(use('director_draft_patch',args).status,'written'),draftId,source);
  const preview=await use('director_compile_draft',{draftId,includeDetails:true});
  assert.equal(preview.quality.readyForReview,true);
- const saved=await use('video_prepare_draft',{draftId,previewDigest:preview.previewDigest});
+ const prepare=()=>use('video_prepare_draft',{draftId,previewDigest:preview.previewDigest});
+ const blank=await prepare();
+ assert.equal(blank.pendingConfirmation,'plan');
+ assert.equal(blank.projectId,undefined);
+ assert.equal(prompts[0].id,'cgi_plan_mode');
+ answer='yes';
+ assert.equal((await prepare()).stopRetry,true);
+ assert.equal((await use('video_prepare_draft',{draftId,previewDigest:preview.previewDigest,saveOnly:true})).stopRetry,true);
+ assert.equal(prompts.length,1);
+ turn++;
+ const update=value=>use('director_draft_patch',{draftId,section:'treatment',path:'hook',text:value});
+ onAnswer=()=>update('修改后的不同开场画面');
+ await assert.rejects(prepare(),/草稿已变化/);
+ onAnswer=null;
+ update(source.creative.treatment.hook);
+ prompts.pop();
+ const saved=await prepare();
  assert.equal(saved.status,'draft');
+ assert.equal(saved.productionMode,'quick');
+ assert.equal(saved.reviewDigest,null);
+ assert.equal((await prepare()).projectId,saved.projectId);
+ assert.equal(prompts.length,2);
+ const review=()=>use('video_review',{projectId:saved.projectId});
+ answer='timeout';
+ assert.equal((await review()).pendingConfirmation,'review');
+ answer='yes';
+ assert.equal((await review()).stopRetry,true);
+ assert.equal(prompts.length,3);
+ turn++;
+ assert.equal((await review()).status,'reviewed');
+ assert.equal(prompts.length,4);
  assert.ok(await use('video_projects',{action:'read',projectId:saved.projectId}));
 });
 
