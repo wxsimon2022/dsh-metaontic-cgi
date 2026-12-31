@@ -157,9 +157,19 @@ function microStage(send,id,source){
  return packets;
 }
 
+function decisionSource(){
+ const source=applyCreativeLabFixture(applyMotionFixture(cgiStory()));
+ const s=source.storyboard,[a,b,c]=s.visualDesign.creativeSelection.candidates;
+ s.campaign.concept=a.concept='平面弧线沿苹果棱线收拢，露出高桩轮廓';
+ Object.assign(a,{anchor:'棱线',payoff:'露出自然高桩棱线',swapLoss:'圆滑果面无法接续平面棱线'});
+ Object.assign(b,{anchor:'高桩',payoff:'高桩比例拉伸投影',swapLoss:'扁平果实缺少高桩投影，不能跨越台阶'});
+ Object.assign(c,{anchor:'深红色',payoff:'深红色整果聚成色阶',swapLoss:'浅色外皮破坏深红色阶'});
+ return source;
+}
+
 test('新短字段路径：简报复用、完整商业分镜和冻结提示词无损、准备摘要仍有效',async t=>{
  const root=await mkdtemp(join(tmpdir(),'cgi-micro-'));t.after(()=>rm(root,{recursive:true,force:true}));
- const source=applyCreativeLabFixture(applyMotionFixture(cgiStory())),store=createStore(root);
+ const source=decisionSource(),store=createStore(root);
  const drafts=createDirectorDrafts();
  const tools=new Map(makeTools({}, {},{drafts,store,configSource:cfg,clientFactory:()=>{throw Error('不得付费');}}).map(x=>[x.name,x]));
  const use=(name,args,e=exec)=>tools.get(name).execute(args,e);
@@ -202,6 +212,10 @@ test('新短字段路径：简报复用、完整商业分镜和冻结提示词�
  const direct=await use('cgi_director_compile',{...source,includePrompts:true});
  const preview=await use('cgi_director_compile_draft',{draftId,includePrompts:true});
  assert.equal(preview.quality.readyForReview,true);
+ assert.match(preview.segments[0].prompt,/视觉主线.*棱线/);
+ assert.ok(preview.segments[0].prompt.includes(candidate.payoff));
+ assert.ok(!preview.segments[0].prompt.includes(candidate.swapLoss));
+ assert.ok(!preview.segments[0].prompt.includes('高桩比例拉伸投影'));
  assert.equal(preview.previewDigest,direct.previewDigest);
  assert.deepEqual(preview.segments,direct.segments);
  const saved=await use('cgi_video_prepare_draft',{draftId,previewDigest:preview.previewDigest});
@@ -301,7 +315,7 @@ test('留停清除旧转折时间，候选路径补全，允许合并短字段',
 });
 
 test('性能批量草稿：缩减调用次数、无损重复字段派生、摘要与真实执行提示词完全一致',async t=>{
- const source=applyCreativeLabFixture(applyMotionFixture(cgiStory()));
+ const source=decisionSource();
  const root=await mkdtemp(join(tmpdir(),'cgi-perf-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const drafts=createDirectorDrafts(),tools=new Map(makeTools({}, {},{drafts,store:createStore(root),configSource:cfg,clientFactory:()=>{throw Error('不得付费');}}).map(x=>[x.name,x]));
  const use=(name,args,e=exec)=>tools.get(name).execute(args,e);
@@ -451,7 +465,7 @@ test('批量草稿按字节分组，跨组失败回滚，超过总容量拒绝',
 });
 
 test('生产工具离线回归：拒绝错误写入后重试、编译、按摘要保存并读取',async t=>{
- const source=applyCreativeLabFixture(applyMotionFixture(cgiStory()));
+ const source=decisionSource();
  const root=await mkdtemp(join(tmpdir(),'cgi-81-'));
  t.after(()=>rm(root,{recursive:true,force:true}));
  const tools=new Map(makeTools({}, {},{productionTools:true,store:createStore(root),configSource:cfg,
@@ -491,4 +505,18 @@ test('首镜多写入镜衔接可定点删除，后续缺项单独定位，保�
  validate();
  assert.match(patch('s2',clear).handoffWarnings[0],/s2 缺少.*上一镜/);
  assert.throws(validate,/s2 缺少.*上一镜/);
+});
+
+test('10.0 新生产草稿提示逐案补项，修改胜案后可在编译前定位滚盘套路',()=>{
+ const d=createDirectorDrafts(),owner='decision',source=decisionSource();
+ delete source.storyboard.visualDesign.creativeSelection.candidates[1].swapLoss;
+ const {draftId}=d.open({title:source.title,compact:true},source.creative.request,owner);
+ microStage(a=>d.patch(a,owner),draftId,source);
+ const read=()=>d.read(draftId,owner,{production:true});
+ assert.throws(read,/candidates\.1\.swapLoss/);
+ const patch=(path,text)=>d.patch({draftId,section:'visualDesign',fields:[{path,text}]},owner);
+ patch('candidates.1.swapLoss','扁平苹果没有高桩投影');
+ assert.doesNotThrow(read);
+ const result=patch('candidates.0.payoff','水珠沿棱线滑落，滚进盘子');
+ assert.ok(result.creativeWarnings.some(x=>x.code==='CGI10_DECISION'&&x.message.includes('辅助')));
 });

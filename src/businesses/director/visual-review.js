@@ -113,7 +113,7 @@ export function interpretVisualChecks(receipt,checks,{productIdea=false,referenc
     status:styleChecks.some(r=>r.status==='issue')?'style_deviation_observed':styleChecks.some(r=>r.status==='uncertain')||referenceStyle.uncertainTechniques.length?'inconclusive':'no_style_issue_seen_in_samples',
     uncertainTechniques:referenceStyle.uncertainTechniques,
     notice:'仅对照冻结的抽样风格原则与当前成片样本，非原片逐帧相似度、完整运动或音频验收。'}:null;
-  const editorial=productIdea&&commercial?.version===9?commercialReview(reviews,missingShotIds):null;
+  const editorial=productIdea&&commercial?.version===9?commercialReview(reviews,missingShotIds,commercial.decision):null;
   return {...(editorial?{commercialReview:editorial}:{}),...(styleAudit?{referenceStyleAudit:styleAudit}:{}),...(productIdea?{cgiAudit:cgiAudit(reviews),coverage,missingShotIds,...(commercial?{commercialChecks}:{})}:{}),status:issues.length?'issues_observed':editorial?.status==='insufficient'||missingShotIds.length||uncertain.length===reviews.length?'inconclusive':'no_issue_seen_in_samples',checks:reviews,issues,uncertainDimensions:uncertain.map(r=>r.dimension),
     affectedShotIds:[...new Set(issues.flatMap(r=>r.plannedShotIds))],
     nextStep:issues.length?(fullReplan?'review_identity_or_story_then_replan':'review_targeted_shots'):missingShotIds.length?'review_missing_shots':'manual_review_before_delivery',

@@ -1,3 +1,4 @@
+import {decideAds,decisionLimits} from '../businesses/director/ad-decision.js';
 import {parts} from './draft-contract.js';
 import {fluidUnknown,peakConflict,combinedPeakAdvice} from '../businesses/director/cgi-creative-lab.js';
 import {effectOnly,matchesProductName,revealSupported} from '../businesses/director/product-idea.js';
@@ -31,6 +32,13 @@ export function creativeWarnings({storyboard:s,creative,title}){
     if(c?.concept&&c.feature?.basis&&fluidUnknown(c))
       add('CREATIVE_CANDIDATE_FLUID_UNKNOWN','visualDesign.creativeSelection.candidates.'+index+'.concept','无法证明内部液体。若实际为外附介质，请写明来源，否则换用有依据的效果。');
   });
+  if(selection?.candidates?.length===3&&Array.from(selection.candidates).every(c=>Object.keys(decisionLimits).every(k=>typeof c?.[k]==='string'))){
+    const decision=decideAds(s,creative.request);
+    if(decision.duplicate)add('CGI10_REPEAT','visualDesign.creativeSelection.candidates','三案不能复用转折或换品理由。');
+    const winner=decision.winner;
+    if(winner?.problems.length)add('CGI10_DECISION','visualDesign.creativeSelection.selectedRoute',winner.problems.join('。')+
+      (decision.alternatives.length?'。复核其他路线 '+decision.alternatives.join('、'):'。重构商品转折。'));
+  }
   const type=idea?.climaxType,feature=idea?.feature??selected?.feature,target=v?.productionDesign?.peak?.target;
   if(feature?.basis&&type){
     const known=product?.knowledge?.facts?.some(f=>f?.aspect===feature.aspect&&f.statement===feature.statement);
