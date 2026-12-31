@@ -1,5 +1,6 @@
 import {shotLinks} from './draft-recovery.js';
 import {draftScript} from './draft-script.js';
+import {decisionLimits,decisionHelp} from '../businesses/director/ad-decision.js';
 import {creativeWarnings,primaryProduct} from './draft-creative.js';
 import {deriveDraftLinks} from './draft-links.js';
 import {handoffIssue} from '../businesses/director/motion-design.js';
@@ -493,6 +494,10 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
       const request=source.creative.request,direction=recommendVisualDirection(request,recommendCreativeDirection(request).type);
       if(direction.approach==='cgi_tvc'&&direction.commercialDesignRequired&&!visual?.creativeSelection)
         throw new StoryboardLayoutError([{code:'CGI_CREATIVE_SELECTION_REQUIRED',severity:'error',path:'storyboard.visualDesign.creativeSelection',message:'新商品 CGI 草稿缺少创意筛选契约',expected:'candidates（3项）、selectedRoute、selectionReason、artLock',actualType:'missing',recommendation:'通过短字段 patch 补完当前商品真实创意候选及统一美术后重新编译。'}]);
+      if(direction.approach==='cgi_tvc'&&direction.commercialDesignRequired&&visual?.creativeSelection?.candidates?.length===3){
+        const missing=visual.creativeSelection.candidates.flatMap((c,i)=>Object.keys(decisionLimits).filter(k=>!c?.[k]).map(k=>i+'.'+k));
+        if(missing.length)throw new StoryboardLayoutError([{code:'CGI10_REQUIRED',severity:'error',path:'storyboard.visualDesign.creativeSelection.candidates.'+missing[0],message:'创意决策缺项 '+missing.join('、'),expected:'anchor、payoff、swapLoss',actualType:'missing',recommendation:decisionHelp}]);
+      }
     }
     // Shots and motion events may be written in any order; canonical timeline
     // is identical to the original compiler contract.

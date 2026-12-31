@@ -1,3 +1,4 @@
+import {validateAds} from './ad-decision.js';
 import {assessCommercialGates} from './commercial-gates.js';
 // Suggestions describe photography, never unverified product properties.
 const profiles={
@@ -60,7 +61,8 @@ export function commercialPlan(story,brief,industry,add,v9=true){
   const sound=soundAllowed(brief);
   if(sound&&peak?.turnMs&&!shots.find(s=>s.id===d.climaxShotId)?.sound)
     warn('CGI8_SOUND_CUE','高潮缺少镜内声音设计。','在 shot.sound 写入动作对应的声音及衰减，避免与旁白争抢。',[d.climaxShotId]);
-  return {version:v9?9:8,...(v9?{direction:assessCommercialGates(story,brief,industry,add)}:{}),roles,beats,sensory:sensoryDirection(industry),motif:d.creativeSelection.artLock.formMotif,
+  const decision=v9&&validateAds(story,request,add);
+  return {...(decision?{decision}:{}),version:v9?9:8,...(v9?{direction:assessCommercialGates(story,brief,industry,add)}:{}),roles,beats,sensory:sensoryDirection(industry),motif:d.creativeSelection.artLock.formMotif,
     audioTurnMs:sound?peak?.turnMs??null:null};
 }
 
@@ -69,7 +71,7 @@ export function assessCommercialSamples(plan,shotIds,reviews){
   const tests=[
     ['opening','story','首帧是否建立商品悬念？'],
     ['proof','product_appeal',plan.sensory.question],
-    ['climax','creative_execution','动作前后是否形成可辨认的视觉反差？'],
+    ['climax','creative_execution',plan.decision?'对照转折前后样本，是否兑现「'+plan.decision.payoff+'」？若仅有通用位移，记为问题。':'动作前后是否形成可辨认的视觉反差？'],
     ['climax','effect_relevance','效果是否揭示商品特征，退场后还有可见结果？'],
     ['hero','story','收尾能否辨认商品并呼应开场母题？'],
     ...(plan.version===9?[['hero','artifacts','尾镜是否出现非预期竖缝、模糊占位、严重变形或异常文字？']]:[])
@@ -81,7 +83,8 @@ export function assessCommercialSamples(plan,shotIds,reviews){
     const frames=review?.frames.filter(f=>f.plannedShotId===shotId)??[];
     const turn=plan.beats.find(b=>b.shotId===shotId)?.timeMs;
     const paired=role!=='climax'||frames.some(f=>f.timeMs<turn)&&frames.some(f=>f.timeMs>=turn);
-    const status=frames.length&&review.status==='issue'?'issue':!frames.length||!paired||review.status==='uncertain'?'insufficient':'sampled';
+    const unverified=plan.decision&&dimension==='creative_execution'&&!review?.observation?.includes(plan.decision.anchor);
+    const status=frames.length&&review.status==='issue'?'issue':!frames.length||!paired||unverified||review.status==='uncertain'?'insufficient':'sampled';
     return [{role,dimension,shotId,question,status,frameIds:frames.map(f=>f.frameId)}];
   });
 }

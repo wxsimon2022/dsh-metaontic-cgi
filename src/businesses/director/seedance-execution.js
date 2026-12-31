@@ -68,6 +68,8 @@ export function compileSeedanceExecution({profile,story,brief,treatment,group,id
     commercial?'执行优先级：实物与硬约束优先。每镜一事，未标切换则延续场景与主体。':timed?'执行优先级：实物与硬约束优先；每镜一个主动作，未标注切换则延续主体与场景。':layered?'执行优先级：硬约束/实物参考 > 动作因果 > 美术摄影。每镜一个主动作。':'执行优先级：用户硬约束、真实商品和参考图 > 可见动作与物理因果 > 美术和摄影。一个主创意，每镜一个主要动作，不新增动作、商品、文字或商标。',
     ...(layered?['【商品与已确认参考 SUBJECT】']:[]),...identityLines,...referenceLockLines,
     ...(layered?['【统一商业美术 ART】']:[]),
+    ...(fullFrame&&chosen?.payoff&&group.shotIds.includes(d.climaxShotId)?
+      ['视觉主线：按分镜兑现「'+chosen.anchor+'」的转折，保留变化结果，辅助特效不得遮挡。']:[]),
     '选定 CGI 创意路线：'+(chosen?CGI_ROUTES[chosen.route].label+'；'+chosen.concept:'待修正')+'。',
     '全片美术锁定：'+join([a.paletteRule,a.formMotif,a.lightHierarchy,a.depthPlan,a.materialContrast])+'。',
     ...(treatment.coreMessage!==chosen?.concept?['核心表达（不增加画面）：'+treatment.coreMessage+'。']:[]),

@@ -10,11 +10,13 @@ const rubric=[
   ['特效合理性',5,['effect_relevance'],'移除无关装饰，明确特效消退后的商品结果。'],
   ['成片完整性',5,['artifacts'],'排查异常分屏、占位、变形与多余文字。']
 ];
-export function commercialReview(reviews,missingShotIds){
+export function commercialReview(reviews,missingShotIds,decision){
   const items=rubric.map(([label,weight,dimensions,fix])=>{
     const rows=reviews.filter(r=>dimensions.includes(r.dimension));
     const faulty=rows.filter(r=>r.status==='issue');
-    const points=faulty.some(r=>r.severity==='major')?0:
+    const unsupported=decision&&dimensions.includes('creative_execution')&&rows.some(r=>
+      r.status!=='issue'&&!r.observation.includes(decision.anchor));
+    const points=unsupported?null:faulty.some(r=>r.severity==='major')?0:
       rows.length!==dimensions.length||rows.some(r=>r.status==='uncertain')?null:faulty.length?weight/2:weight;
     return {label,weight,points,...(faulty.length?{fix,shotIds:[...new Set(faulty.flatMap(r=>r.plannedShotIds))]}:{})};
   });

@@ -1,3 +1,4 @@
+import {decisionLimits,decisionHelp} from './ad-decision.js';
 import {productMechanisms} from './product-mechanisms.js';
 // Creative route library and deterministic design checks for one director.
 // Routes are recommendations, not classifiers or pre-written shot templates.
@@ -22,7 +23,10 @@ const str={type:'string'},en=values=>({type:'string',enum:values}),obj=propertie
 const feature=obj({aspect:en(IDEA_FEATURE_ASPECTS),basis:en(IDEA_BASES),statement:{...str,maxLength:400}});
 const lockFields=['paletteRule','formMotif','lightHierarchy','depthPlan','materialContrast'];
 export const creativeSelectionSchema=obj({
-  candidates:{type:'array',minItems:3,maxItems:3,items:obj({route:en(routeIds),feature,concept:{...str,maxLength:200},technique:en(VISUAL_EFFECTS)})},
+  candidates:{type:'array',minItems:3,maxItems:3,items:{...obj({
+    route:en(routeIds),feature,concept:{...str,maxLength:200},technique:en(VISUAL_EFFECTS),
+    ...Object.fromEntries(Object.entries(decisionLimits).map(([k,maxLength])=>[k,{...str,maxLength}]))
+  }),required:['route','feature','concept','technique']}},
   selectedRoute:en(routeIds),selectionReason:{...str,maxLength:240},
   artLock:obj(Object.fromEntries(lockFields.map(k=>[k,{...str,maxLength:180}])))
 });
@@ -52,7 +56,7 @@ export function recommendCgiRoutes(request,direction){
   const ranking=[...new Set([...preferred,...focus,...allowed])];
   const ids=[...ranking.filter(id=>!excluded.includes(id)),...excluded];
   return {subject:request.subject,industry,mechanisms:productMechanisms(industry,request),shortlist:ids.slice(0,3),routes:ids.map(id=>({id,...CGI_ROUTES[id]})),
-    brief:'逐案换品、去特效、复述记忆点。换品仍成立且没有独有表现就淘汰，去特效后仍须有可见证据。候选分别尝试材质揭示、动作反馈、尺度反转。用同一商品特征串联开场伏笔、感官证据、高潮变化和末镜呼应。10秒优先一个主创意、2–3个必要视觉阶段（可合镜），不按固定四镜模板。',
+    brief:decisionHelp+'逐案换品、去特效、复述记忆点。换品仍成立且没有独有表现就淘汰，去特效后仍须有可见证据。候选分别尝试材质揭示、动作反馈、尺度反转。用同一商品特征串联开场伏笔、感官证据、高潮变化和末镜呼应。10秒优先一个主创意、2–3个必要视觉阶段（可合镜），不按固定四镜模板。',
     notice:'仅为创意启发，不表示已知商品属性、产地或用户已选风格。先比较三种实质不同的事件；不把摄影机运动、反复悬浮或更换布景当成商品创意。未知内部、液体及真实地理禁止猜测。'};
 }
 const compact=v=>String(v??'').replace(/[\s，。！？、；：,.!?:;“”"'']/gu,'').toLowerCase();
@@ -62,8 +66,9 @@ export function normalizeCreativeSelection(v,{object,text,choice,arr}){
   if(v===undefined)return undefined;
   object(v,['candidates','selectedRoute','selectionReason','artLock'],'CGI创意筛选');
   const candidates=arr(v.candidates,3,'CGI创意候选',3).map(c=>{
-    object(c,['route','feature','concept','technique'],'CGI创意候选');object(c.feature,['aspect','basis','statement'],'候选商品特征');
+    object(c,['route','feature','concept','technique',...Object.keys(decisionLimits)],'CGI创意候选');object(c.feature,['aspect','basis','statement'],'候选商品特征');
     return {route:choice(c.route,routeIds,'CGI创意路线'),feature:{aspect:choice(c.feature.aspect,IDEA_FEATURE_ASPECTS,'候选特征维度'),basis:choice(c.feature.basis,IDEA_BASES,'候选特征依据'),statement:text(c.feature.statement,400,'候选特征原文')},
+      ...Object.fromEntries(Object.entries(decisionLimits).filter(([k])=>c[k]!==undefined).map(([k,n])=>[k,text(c[k],n,'创意决策 '+k)])),
       concept:text(c.concept,200,'候选原创概念'),technique:choice(c.technique,VISUAL_EFFECTS,'候选主效果')};
   });
   object(v.artLock,lockFields,'全片统一美术');
