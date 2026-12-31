@@ -546,12 +546,17 @@ test('生产参数全链路无数组，扁平分镜从简报写入到冻结正�
    let values={};
    const flush=()=>{
      if(!Object.keys(values).length)return;
-     const r=send('draft_batch',{...base,values});
+     const args={...base};
+     Object.entries(values).forEach(([path,value],i)=>{
+       args['path'+(i+1)]=path;args['value'+(i+1)]=value;
+     });
+     assert.ok(Object.values(args).every(v=>typeof v!=='object'));
+     const r=send('draft_batch',args);
      assert.equal(r.committed,true,JSON.stringify(r.issues));
      values={};
    };
    const put=(key,value)=>{
-     if(Object.keys(values).length>=tools.get('cgi_director_draft_batch').parameters.properties.values.maxProperties)flush();
+     if(Object.keys(values).length>=8)flush();
      values[key]=value;
    };
    for(const op of fields){

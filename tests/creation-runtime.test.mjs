@@ -42,6 +42,7 @@ test('重启后恢复当前创作规格、原始事实、草稿，跨会话及�
   assert.ok(first.creationId);assert.equal(first.canPrepare,true);
   const d=r.run('cgi_director_draft_open',{title:'测试',compact:false});assert.equal(r.drafts.compactMode(d.draftId,sessionOwner(e)),true);
   r.run('cgi_director_draft_patch',{draftId:d.draftId,section:'treatment',fields:[{path:'coreMessage',text:'测试卖点'}]});
+  r.run('cgi_director_draft_patch',{draftId:d.draftId,section:'treatment',path:'hook',chunk:0,more:true,text:'清风'});
   const resumed=exec('a',2);
   resumed.agent.session.readEvents=async()=>[
     {type:'turn/end',data:{reason:{kind:'error',error:{message:'404: {"code":"model_not_found","id":"private-request-id"}'}}}},
@@ -51,7 +52,13 @@ test('重启后恢复当前创作规格、原始事实、草稿，跨会话及�
   assert.equal(continued.creationId,first.creationId);assert.equal(continued.request.ratio,'9:16');assert.equal(continued.request.durationSeconds,10);
   assert.equal(continued.durationSelection.reused,true);assert.deepEqual(continued.request.constraints,request.constraints);
   assert.equal(continued.resumableDraft.draftId,d.draftId);assert.match(continued.resumeHint,/切换对话模型/);
-  assert.equal(next.drafts.read(d.draftId,sessionOwner(e)).creative.treatment.coreMessage,'测试卖点');
+  const status=next.run('cgi_director_draft',{action:'status',draftId:d.draftId},resumed);
+  assert.deepEqual(status.lastWrite,{section:'treatment',paths:['hook']});
+  assert.deepEqual(status.nextPatch,{draftId:d.draftId,section:'treatment',path:'hook',chunk:1});
+  for(let i=0;i<2;i++)assert.equal(next.run(status.nextTool,{...status.nextPatch,text:'拂过果皮'},resumed).committed,true);
+  const treatment=next.drafts.read(d.draftId,sessionOwner(e)).creative.treatment;
+  assert.equal(treatment.coreMessage,'测试卖点');
+  assert.equal(treatment.hook,'清风拂过果皮');
   assert.throws(()=>next.drafts.read(d.draftId,sessionOwner(exec('b',2))),/找不到/);
   const fresh=await next.run('cgi_director_brief',{...request,briefMode:'new'},exec('a',3));
   assert.notEqual(fresh.creationId,first.creationId);

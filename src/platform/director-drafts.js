@@ -15,7 +15,7 @@ import {StoryboardLayoutError} from '../businesses/director/storyboard-layout.js
 import {randomUUID} from 'node:crypto';
 import {treatmentSchema} from '../businesses/director/schema.js';
 import {visualBibleSchema,visualDesignSchema} from '../businesses/director/storyboard-schema.js';
-import {patchSections,parts,listSections,fieldSchema,draftPacketLimits,draftBatchLimits} from './draft-contract.js';
+import {canonicalDraftPath,patchSections,parts,listSections,fieldSchema,draftPacketLimits,draftBatchLimits} from './draft-contract.js';
 export {directorDraftSchema,directorDraftPatchSchema,directorDraftOpenSchema,directorDraftBatchSchema,
   draftCompileSchema,draftPrepareSchema,draftPacketLimits,draftBatchLimits} from './draft-contract.js';
 const vb=visualBibleSchema.properties,vd=visualDesignSchema.properties;
@@ -75,7 +75,10 @@ function validatePacket(input){
       const idKey=listSections[input.section][0];
       input={...input,entryId:input.fields.find(f=>f?.path===idKey)?.text};
     }
-    if(typeof input.entryId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(input.entryId))throw Error('重复模块需要有效 entryId；保持同一条目 ID');
+    if(typeof input.entryId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(input.entryId))throw Error(
+      ['shot','effect','motionEvent'].includes(input.section)
+        ?'请在顶层指定对应镜号 shotNo（从 1 开始）或原 entryId，缺少镜号时先查草稿状态，不猜测目标镜头。'
+        :'重复模块需要有效 entryId；保持同一条目 ID');
   }else if(own(input,'entryId'))throw Error('此模块不使用 entryId');
   return input;
 }
@@ -234,7 +237,10 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
         checkKeys(input,['action','draftId']);
         const d=get(input.draftId,owner);
         const script=d.compact?draftScript(d.source,d.fragments):null;
-        return {...openSummary(d),...(script?{scriptPreview:script}:{}),unfinished:unfinished(d.fragments).slice(0,20),unfinishedCount:unfinished(d.fragments).length};
+        const pending=unfinished(d.fragments);
+        return {...openSummary(d),...(script?{scriptPreview:script}:{}),
+          ...(d.lastWrite?{lastWrite:structuredClone(d.lastWrite)}:{}),
+          unfinished:pending.slice(0,20),unfinishedCount:pending.length};
       }
       case 'write':{
         checkKeys(input,['action','draftId','part']);
@@ -276,7 +282,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     }
   }
   function persist(d,id=d.id){
-    if(d.modern&&checkpoints){const {source,fragments,creationId,compact}=d;checkpoints.save('draft',d.owner,{id,source,fragments:[...fragments],creationId,compact,modern:true});}
+    if(d.modern&&checkpoints){const {source,fragments,creationId,compact}=d;checkpoints.save('draft',d.owner,{id,source,fragments:[...fragments],creationId,compact,modern:true,lastWrite:d.lastWrite});}
   }
   // Packets may arrive out of order. Only infer position from known timeline values.
   function linkedView(source){
@@ -426,7 +432,10 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
         }
       }
     }
-    commit(d,source,fragments);
+    // Only persist the paths of the latest committed change. Failed or
+    // replayed requests cannot advance this checkpoint.
+    const lastWrite=written.at(-1);
+    commit(d,source,fragments,{section:lastWrite.section,...(lastWrite.entryId?{entryId:lastWrite.entryId}:{}),paths:[...lastWrite.written]});
     const pending=unfinished(fragments);
     const scoped=batch?pending:pending.filter(p=>p.section===written[0].section&&p.entryId===written[0].entryId);
     return {draftId:input.draftId,status:'written',committed:true,...guidance,...handoffWarnings(view),...(batch?{written}:written[0]),
@@ -462,12 +471,8 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     const [root,key]=sectionTarget(source,input.section,input.entryId);
     const identity=listSections[input.section]?.[0];
     const fields=input.fields.map(op=>{
-      if(input.section==='campaign'&&op?.path==='shift.visibleChange')return {...op,path:'shift.visualChange'};
-      if(input.section==='visualDesign'&&typeof op?.path==='string'&&/^(candidates|selectedRoute|selectionReason|artLock)(\.|$)/.test(op.path))
-        return {...op,path:'creativeSelection.'+op.path};
-      if(input.section==='visualDesign'&&typeof op?.path==='string'&&/^(openingImage|heroComposition|peak)(\.|$)/.test(op.path))
-        return {...op,path:'productionDesign.'+op.path};
-      return op;
+      const path=canonicalDraftPath(input.section,op?.path);
+      return path===op?.path?op:{...op,path};
     });
     for(const [field,op] of fields.entries()){
       const path=typeof op?.path==='string'&&op.path.length<=draftPacketLimits.path?op.path:'';
@@ -498,10 +503,12 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     }
     return fields;
   }
-  function commit(d,source,fragments){
+  function commit(d,source,fragments,lastWrite){
     if(JSON.stringify(source).length>maxDraft||JSON.stringify([...fragments]).length>maxDraft*2)throw Error('导演草稿容量超限，请精简冗余文字但保留创意及约束');
     if(isDeepStrictEqual(d.source,source)&&isDeepStrictEqual(d.fragments,fragments))return;
-    persist({...d,source,fragments});d.source=source;d.fragments=fragments;
+    const change={source,fragments,lastWrite};
+    persist({...d,...change});
+    Object.assign(d,change);
   }
   function compactMode(id,owner){return get(id,owner).compact===true;}
   function read(id,owner,{production=false}={}){

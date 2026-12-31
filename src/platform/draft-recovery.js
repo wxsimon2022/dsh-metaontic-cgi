@@ -69,6 +69,10 @@ export function createDraftRecovery(now=Date.now){
     const stopRetry=attempts>=3;
     const recovery={attempts,stopRetry,...(repeat?{repeat}:{})};
     if(attempts===1)return {...result,recovery};
+    if(stopRetry&&phase==='write'){
+      const {retry,nextTool,nextPatch,...paused}=result;
+      return {...paused,recovery,notice:'同一写入问题已连续出现三次。停止自动重试，保留当前草稿，简述阻塞原因。'};
+    }
     const redesign=phase==='compile'&&repeat.entryId&&redesignCodes.has(repeat.code);
     if(redesign&&!stopRetry)recovery.redesignShotId=repeat.entryId;
     return {...result,recovery,notice:stopRetry?

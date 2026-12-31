@@ -194,6 +194,8 @@ test('宿主 JSON 截断不会进入插件，查进度后逐字段恢复，完�
   assert.throws(()=>run('draft_patch',JSON.parse(JSON.stringify(finish).slice(0,-1))),SyntaxError);
   const status=run('draft',{action:'status',draftId});
   assert.equal(status.unfinished[0].nextChunk,1);
+  assert.equal(status.nextTool,'cgi_director_draft_patch');
+  assert.deepEqual(status.nextPatch,{draftId,section:'shot',entryId:'shot_1',path:'action',chunk:1});
   for(let i=0;i<2;i++)assert.equal(run('draft_patch',finish).committed,true);
   assert.equal(read()[0].action,'清风拂过果皮');
 });
@@ -221,14 +223,15 @@ test('生产草稿每次最多八项，超限保留原稿并提示逐字段恢�
   await run('brief',{scene:'food',subject:'人参果',goal:'广告',durationSeconds:15,ratio:'16:9'});
   const {draftId}=run('draft_open',{title:'果纹'});
   const batch=tools.get('cgi_director_draft_batch');
-  assert.equal(batch.parameters.properties.values.maxProperties,8);
+  assert.ok(batch.parameters.properties.path8);
+  assert.ok(!batch.parameters.properties.path9);
+  assert.ok(!batch.parameters.properties.values);
   const base={draftId,section:'treatment'};
-  const values=Object.fromEntries(Array.from({length:9},(_,i)=>['field'+i,'测试']));
-  const failed=run('draft_batch',{...base,values});
+  const failed=run('draft_batch',{...base,path9:'hook',value9:'测试'});
   assert.equal(failed.issues[0].code,'DRAFT_LIMIT');
   assert.equal(failed.nextTool,'cgi_director_draft_patch');
   const status=run('draft',{draftId,action:'status'});
-  assert.match(status.resumeHint,/nextChunk/);
+  assert.match(status.resumeHint,/lastWrite/);
   assert.equal(status.scriptPreview,undefined);
   assert.equal(run('draft_patch',{...base,path:'hook',text:'微距下的紫纹'}).committed,true);
 });
@@ -246,4 +249,89 @@ test('宿主参数重试与插件拒绝独立统计，不返回原始消息，�
   assert.doesNotMatch(JSON.stringify(result),/private-text/);
   session.readEvents=async()=>{throw Error('private-text');};
   assert.deepEqual((await report.execute({},exec)).hostRetries,{available:false});
+});
+
+test('生产写稿只公开单层标量，重复、缺项、越界和混合格式不污染最近一次写入',async()=>{
+  const {run,tools,drafts,owner}=host();
+  for(const name of ['draft_open','draft_outline','draft_batch','draft_patch','draft']){
+    const schema=tools.get('cgi_director_'+name).parameters;
+    assert.equal(schema.additionalProperties,false);
+    for(const leaf of Object.values(schema.properties)){
+      for(const t of leaf.anyOf??[leaf])assert.ok(['string','integer','boolean'].includes(t.type),name);
+    }
+  }
+  await run('brief',{scene:'food',subject:'人参果',goal:'广告',durationSeconds:15,ratio:'16:9'});
+  const {draftId}=run('draft_open',{title:'果纹'});
+  const base={draftId,section:'shot',shotNo:1};
+  const status=()=>run('draft',{draftId,action:'status'});
+  const write=args=>run('draft_batch',JSON.parse(JSON.stringify({...base,...args})));
+  const action='镜头推进，果皮上出现“纹路”。\n反光里有 "光斑" 和 \\。';
+  const good={path1:'action',value1:action,path2:'subjectIds.1',value2:'b',path3:'subjectIds.0',value3:'a',path4:'startMs',value4:0};
+  assert.equal(write(good).committed,true);
+  const saved=drafts.read(draftId,owner),last=status().lastWrite;
+  assert.deepEqual(saved.storyboard.shots[0].subjectIds,['a','b']);
+  assert.equal(saved.storyboard.shots[0].action,action);
+  assert.equal(last.entryId,'shot_1');
+  assert.ok(last.paths.includes('action'));
+  assert.doesNotMatch(JSON.stringify(last),/光斑/);
+  for(const bad of [
+    {path1:'action'}, {value1:1}, {path2:'action',value2:'缺首项'},
+    {path1:'action',value1:null}, {path1:'action',value1:'越界',path9:'endMs',value9:1},
+    {path1:'action',value1:'跳号',path3:'endMs',value3:1},
+    {path1:'action',value1:'混合',values:{endMs:2}},
+    {path1:'action',value1:'丢弃',path2:'action',value2:'重复'},
+    {path1:'action',value1:['非法']},{path1:'action',value1:{text:'非法'}},
+    {path1:'action',value1:'超'.repeat(1100)}
+  ]){
+    assert.equal(write(bad).committed,false);
+    assert.deepEqual(status().lastWrite,last);
+    assert.deepEqual(drafts.read(draftId,owner),saved);
+  }
+  const duplicate=write({section:'visualDesign',shotNo:undefined,
+    path1:'selectionReason',value1:'第一份',path2:'creativeSelection.selectionReason',value2:'第二份'});
+  assert.match(duplicate.issues[0].message,/重复写入/);
+  assert.deepEqual(status().lastWrite,last);
+  const error=write({path1:'action',value1:'不可提交',path2:'camera.size',value2:'错误'});
+  assert.equal(error.committed,false);
+  assert.deepEqual(error.nextPatch,{draftId,section:'shot',entryId:'shot_1',path:'camera.size'});
+  assert.deepEqual(drafts.read(draftId,owner),saved);
+  assert.equal(run('draft_patch',{...error.nextPatch,text:'macro'}).committed,true);
+  assert.deepEqual(status().lastWrite.paths,['camera.size']);
+});
+
+test('首稿未到达插件时按缺项逐句恢复，已写原文不变，连续失败不再提示重试',async()=>{
+  const {run}=host();
+  await run('brief',{scene:'food',subject:'人参果',goal:'广告',durationSeconds:15,ratio:'16:9'});
+  const {draftId}=run('draft_open',{title:'果纹'});
+  const status=()=>run('draft',{action:'status',draftId});
+  const lines={hook:'一道紫纹。',development:'沿纹路拉远。',ending:'露出果肩。'};
+  for(const [path,text] of Object.entries(lines)){
+    const state=status();
+    assert.equal(state.nextTool,'cgi_director_draft_patch');
+    assert.deepEqual(state.nextPatch,{draftId,section:'treatment',path});
+    assert.equal(run('draft_patch',{...state.nextPatch,text}).committed,true);
+  }
+  assert.equal(status().nextPatch,undefined);
+  const fail=()=>run('draft_batch',{draftId,section:'shot',shotNo:1,path1:'camera.size',value1:'无效'});
+  assert.ok(fail().nextPatch);
+  assert.ok(fail().nextTool);
+  const paused=fail();
+  assert.equal(paused.recovery.stopRetry,true);
+  for(const key of ['retry','nextTool','nextPatch'])assert.equal(Object.hasOwn(paused,key),false);
+  assert.deepEqual(status().scriptPreview.lines.map(x=>x.text),Object.values(lines));
+});
+
+test('历史错参：缺少镜号不猜测，错放开场构图只提供正确位置，原镜头不被改写',async()=>{
+  const {run,drafts,owner}=host();
+  await run('brief',{scene:'food',subject:'人参果',goal:'广告',durationSeconds:15,ratio:'16:9'});
+  const {draftId}=run('draft_open',{title:'果纹'});
+  const missing=run('draft_patch',{draftId,section:'shot',path:'entryState',text:'紫纹特写'});
+  assert.match(missing.issues[0].message,/shotNo/);
+  const wrong=run('draft_batch',{draftId,section:'shot',shotNo:1,path1:'action',value1:'果肩显现',path2:'openingImage',value2:'紫纹特写'});
+  assert.equal(wrong.committed,false);
+  assert.deepEqual(wrong.nextPatch,{draftId,section:'visualDesign',path:'productionDesign.openingImage'});
+  assert.equal(drafts.read(draftId,owner).storyboard.shots.length,0);
+  assert.equal(wrong.nextTool,'cgi_director_draft_patch');
+  assert.equal(run('draft_patch',{...wrong.nextPatch,text:'紫纹特写'}).committed,true);
+  assert.equal(drafts.read(draftId,owner).storyboard.visualDesign.productionDesign.openingImage,'紫纹特写');
 });

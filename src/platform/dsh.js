@@ -111,6 +111,19 @@ export function makeTools(ctx,config={},dependencies={}) {
         if(flat&&method==='batch'&&!Object.hasOwn(args,'packets')){
           error.result.notice='本次未写入。保留已存内容，按 issues 修正后用 cgi_director_draft_patch 逐字段补写本次缺项，勿重发大批参数。';
           error.result.nextTool='cgi_director_draft_patch';
+          const bad=error.result.issues.find(i=>i.section&&i.path&&i.code!=='DRAFT_PATH');
+          if(bad)error.result.nextPatch={draftId:args.draftId,section:bad.section,
+            ...(bad.entryId?{entryId:bad.entryId}:{}),path:bad.path};
+        }
+        // A shot cannot own the global opening or hero composition.
+        // Suggest the canonical destination without moving text across sections.
+        const misplaced=error.result.issues.find(i=>i.code==='DRAFT_PATH'&&i.section==='shot'&&
+          ['openingImage','heroComposition'].includes(i.path));
+        if(flat&&misplaced){
+          const path='productionDesign.'+misplaced.path;
+          error.result.nextTool='cgi_director_draft_patch';
+          error.result.nextPatch={draftId:args.draftId,section:'visualDesign',path};
+          error.result.notice='本次未写入。全片构图属于 visualDesign 的 '+path+'，不带镜号。其余未保存的镜头字段仍按原镜号单独补写。';
         }
         if(method==='outline')Object.assign(error.result,{retry:'resend_outline',notice:'初稿未写入。只修正报错字段，保留其他原句，重发扁平初稿。'});
         return recovery.track(owner,args.draftId,'write',error.result);
@@ -373,7 +386,21 @@ export function makeTools(ctx,config={},dependencies={}) {
     execute(a,e){
       if(a?.action!=='status')throw Error('请使用新版短字段草稿入口');
       const status=t.execute(a,e);
-      return {...status,resumeHint:'若参数解析失败，停止重复批量调用。保留已存内容，按 unfinished 的 nextChunk 续写，其他缺项逐个用 cgi_director_draft_patch 顶层 path 和单个值补写。'};
+      const part=status.unfinished[0];
+      if(part){
+        const {nextChunk,...target}=part;
+        return {...status,nextTool:'cgi_director_draft_patch',
+          nextPatch:{draftId:a.draftId,...target,chunk:nextChunk},
+          resumeHint:'nextPatch 已定位未完成字段和 nextChunk。只补下一段 text，未完加 more=true，不重复已保存文字。'};
+      }
+      // A rejected first call leaves no fragment. Only target a field the
+      // current checkpoint proves absent, never reconstruct failed arguments.
+      const missing=status.preflight?.missing??[];
+      const path=['hook','development','ending'].find(key=>missing.includes('treatment.'+key));
+      if(path)return {...status,nextTool:'cgi_director_draft_patch',
+        nextPatch:{draftId:a.draftId,section:'treatment',path},
+        resumeHint:'初稿未齐。核对 lastWrite，沿用 nextPatch 仅补本句 text，保留已写原文。'};
+      return {...status,resumeHint:'解析失败后核对 lastWrite 最近保存的路径及 preflight 缺项。只用 cgi_director_draft_patch 逐字段补缺，不重发整批或重开草稿。'};
     }
   }:t):toolList;
   return [...exposed.map(t=>performance.wrap(flat?productionInput(t):t)),{name:'cgi_performance_report',description:'只读当前会话请求至首次原片交付、工具耗时、宿主参数重试次数与 JSON 体积；非模型token或供应商测速，不联网、不计费。',parameters:object({},[]),execute(_a,e){guard(e,ctx);return withArgumentStats(e,performance.report(sessionOwner(e)));}}];

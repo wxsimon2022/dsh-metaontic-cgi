@@ -19,6 +19,16 @@ export const directorDraftSchema=object({
 // Small tool contracts: no model-generated nested storyboard JSON in the
 // production path. Paths are resolved against the existing canonical schemas.
 export const patchSections={treatment:treatmentSchema,...parts};
+// Resolve shorthand before duplicate detection as well as before writing.
+export function canonicalDraftPath(section,path){
+  if(typeof path!=='string')return path;
+  if(section==='campaign'&&path==='shift.visibleChange')return 'shift.visualChange';
+  if(section==='visualDesign'){
+    if(/^(candidates|selectedRoute|selectionReason|artLock)(\.|$)/.test(path))return 'creativeSelection.'+path;
+    if(/^(openingImage|heroComposition|peak)(\.|$)/.test(path))return 'productionDesign.'+path;
+  }
+  return path;
+}
 export const fieldSchema=object({
   path:{type:'string',maxLength:draftPacketLimits.path,description:'字段相对路径，如 action、camera.path、knowledge.facts.0.statement；数组从 0 开始，根数组用空路径。条目 ID 由 entryId 提供，无需重复写入。campaign 转折使用 shift.visualChange。'},
   text:{type:'string',maxLength:draftPacketLimits.text},number:{type:'integer'},flag:{type:'boolean'},

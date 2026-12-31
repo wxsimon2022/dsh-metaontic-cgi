@@ -70,6 +70,7 @@ export function createDraftGuide(sections,lists){
       const identity=lists[key]?.[0];
       result[key]={...(identity?{entryId:identity}:{}),...describe(sections[key],identity)};
     }
+    if(result.shot)result.shot.writeHint='顶层必填 shotNo 或 entryId。openingImage、heroComposition 写到 visualDesign 的 productionDesign，不放进单镜。';
     if(result.subject)result.subject.nameRule='紧凑草稿唯一核心商品可省略 name，沿用简报原名。示意说明填 appearance 或 knowledge。specific 的 facts 禁用 general，缺依据用 illustrative 并保留未知项。';
     if(result.motionEvent)result.motionEvent.handoffRule='首镜禁止 handoff，误填用 {"path":"handoff","empty":true} 删除。其余镜头须写 handoff.via 与 handoff.connection，描述上一镜如何进入本镜。';
     const section=requested[0],first=result[section];
@@ -98,7 +99,7 @@ export function createDraftGuide(sections,lists){
     return {
       ...(previous&&next?.includes('visualDesign')?featureSources(source.storyboard):{}),
       ...(next?{fieldGuide:lookup({sections:next}).sections}:{}),
-      fieldHelp:'一次只写一个模块，visualDesign 按候选拆写，values 扁平键值，texts 也用 .0 等连续索引。高潮 effect.technique 沿用选中效果，motionEvent.element 可沿用同镜 effect.element。缺项用 cgi_director_draft_fields 定向查询，数组用数字索引，entryId 代替条目 ID；shot/effect/motionEvent 可改用同一 shotNo。'
+      fieldHelp:'一次只写一个模块，visualDesign 按候选拆写，批量只用顶层 path1/value1、path2/value2 等成对标量，列表用 .0 等连续索引。高潮 effect.technique 沿用选中效果，motionEvent.element 可沿用同镜 effect.element。缺项用 cgi_director_draft_fields 定向查询，数组用数字索引，entryId 代替条目 ID；shot/effect/motionEvent 可改用同一 shotNo。'
     };
   }
   return {parameters,validate,lookup,guide};
