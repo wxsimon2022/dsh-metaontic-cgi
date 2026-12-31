@@ -69,3 +69,9 @@ test('悬浮和环绕不能单独替代商品转折，用户指定动作和真�
     assert.deepEqual(decideAds(design(action+'，河道与紫色纵纹重合'),{}).winner.problems,[]);
   }
 });
+
+test('特征与变化分句时提示缩短锚点，修正后允许滚动作为辅助动作',()=>{
+  const s=design('果实滚下沙丘，紫色纵纹，线条变成河网');
+  assert.match(decideAds(s,{}).winner.problems.join(''),/同一小句/);
+  assert.deepEqual(decideAds(design('果实滚下沙丘，紫色纵纹接成河网'),{}).winner.problems,[]);
+});

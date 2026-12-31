@@ -1,6 +1,6 @@
 // Resolve links on a cloned view. Never write inferred values to checkpoints:
 // an earlier shot, a second location or a different role can arrive later.
-export function deriveDraftLinks(source){
+export function deriveDraftLinks(source,{inferEnd=true}={}){
   const {shots,visualBible,visualDesign:design,campaign}=source.storyboard;
   const total=source.creative.request.durationSeconds*1000;
   const fill=(obj,key,value)=>{
@@ -31,5 +31,5 @@ export function deriveDraftLinks(source){
       }
     }
   }
-  if(Number.isSafeInteger(total)&&total>0)fill(ordered.at(-1),'endMs',total);
+  if(inferEnd&&Number.isSafeInteger(total)&&total>0)fill(ordered.at(-1),'endMs',total);
 }

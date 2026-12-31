@@ -5,6 +5,7 @@
 调用只读工具 `cgi_performance_report` 查看 `planning`。仅统计当前会话在本次插件运行期保留的最近 8 个创作，不收集跨会话内容。
 
 - `timeline` 是可展示的完整时间轴，`reviewable` 是通过校验的方案。各自的 `completed` 为到达该阶段的创作数，`withinTarget` 为其中耗时不超过 180 秒的数量。未完成的创作不计入完成数。三分钟是观测目标，超时仍会继续创作。
+- 规格弹窗的宿主等待时间单列为 `timeline.specPopupMs`。当发生过此等待，后续首次初稿、完整时间轴和可审核方案分别增加 `firstScriptExcludingSpecsMs`、`firstTimelineExcludingSpecsMs`、`firstPlanExcludingSpecsMs`。这些值仍含模型、工具和其他等待，原始总耗时和三分钟统计保持不变。
 - `checked` 按创作去重，只统计取得明确结果的编译校验。`firstPassed` 是首次即通过的创作数。`firstPassPercent` 无样本时为 null。重试次数可查看每次创作的 `checks.attempts`，后续通过不改写首次结果。
 - 单主体分镜可用 `cgi_director_draft_shot` 同时提交六个效果字段。整组省略时保留原效果，整组提交时与画面和动作一起写入。超出单镜体积限制时另用 effect 模块。创作内容仍需导演填写，系统不会凭空补写效果。
 ## 目标

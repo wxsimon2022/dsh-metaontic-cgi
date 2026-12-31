@@ -128,7 +128,15 @@ test('合写效果任一字段出错整镜回滚，合法写入即时提示效�
   assert.equal(run('draft_shot',{...input,effectTechnique:'particles'}).committed,false);
   assert.equal(run('draft_shot',{...input,...effect,effectTechnique:'wrong'}).committed,false);
   assert.deepEqual(read(),before);
-  const result=run('draft_shot',{...input,...effect});
+  const large={...input,...effect};
+  for(const key of ['effectMotion','effectElement','effectGuard','sound','light']){
+    if(Buffer.byteLength(JSON.stringify(large))>=3600)break;
+    large[key]='金色沙粒沿果肩向外退开'.repeat(19);
+  }
+  assert.ok(Buffer.byteLength(JSON.stringify(large))>3200);
+  assert.equal(run('draft_shot',{...large,action:'甲'.repeat(1600)}).issues[0].code,'DRAFT_LIMIT');
+  assert.deepEqual(read(),before);
+  const result=run('draft_shot',large);
   assert.equal(result.committed,true);
   for(const code of ['VISUAL_EFFECT_GENERIC','VISUAL_EFFECT_STILL_CONFLICT'])
     assert.ok(result.creativeWarnings.some(w=>w.code===code));

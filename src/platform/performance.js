@@ -36,7 +36,13 @@ export function createPerformanceTracker({clock=()=>performance.now(),epoch=perf
   const sessions=new Map(),creations=new Map();
   // Keep host timestamps out of the tool response and the exported report.
   const requests=new WeakMap(),origins=new WeakMap();
-  function markBrief(result,time){
+  const popupTimes=new WeakMap();
+  function startPopup(record){
+    const start=clock();
+    return ()=>record(Math.max(0,Math.round(clock()-start)));
+  }
+  function markBrief(result,time,popupMs){
+    if(Number.isFinite(popupMs)&&popupMs>0)popupTimes.set(result,popupMs);
     if(Number.isSafeInteger(time)&&time>0)requests.set(result,time-epoch);
   }
   function milestone(trace,name,start,end,result){
@@ -49,13 +55,23 @@ export function createPerformanceTracker({clock=()=>performance.now(),epoch=perf
     if(!origins.has(trace))return;
     const elapsed=Math.max(0,Math.round(end-origins.get(trace)));
     const timeline=trace.timeline;
-    if(name==='cgi_director_brief')timeline.firstBriefMs??=elapsed;
+    if(name==='cgi_director_brief'){
+      timeline.firstBriefMs??=elapsed;
+      const wait=popupTimes.get(result);
+      if(wait)timeline.specPopupMs=(timeline.specPopupMs??0)+wait;
+    }
     if(result?.committed&&result.scriptPreview){
       timeline.firstScriptMs??=elapsed;
       if(timeline.firstBriefMs!==undefined)timeline.briefToScriptMs??=elapsed-timeline.firstBriefMs;
       if(result.scriptPreview.kind==='timeline')timeline.firstTimelineMs??=elapsed;
     }
     if(name.includes('compile')&&result?.quality?.readyForReview)timeline.firstPlanMs??=elapsed;
+    if(timeline.specPopupMs){
+      for(const key of ['firstScript','firstTimeline','firstPlan']){
+        const total=timeline[key+'Ms'];
+        if(total===elapsed)timeline[key+'ExcludingSpecsMs']??=Math.max(0,total-timeline.specPopupMs);
+      }
+    }
     if(result?.delivery)timeline.firstDeliveryMs??=elapsed;
   }
   function record(owner,name,start,args,result,failed,creationId){
@@ -110,7 +126,7 @@ export function createPerformanceTracker({clock=()=>performance.now(),epoch=perf
       }catch(error){done(null,true);throw error;}
     }};
   }
-  return {wrap,markBrief,report(owner){const phases=Object.fromEntries(sessions.get(owner)??[]);
+  return {wrap,markBrief,startPopup,report(owner){const phases=Object.fromEntries(sessions.get(owner)??[]);
     const traces=creations.get(owner)??new Map();
-    return {phases:structuredClone(phases),creations:structuredClone(Object.fromEntries(traces)),planning:planningReport(traces),scope:'当前会话、当前插件运行期。planning 统计保留的最多 8 次创作，时间轴与可审核方案分别按 180 秒统计已完成样本，首次通过率只统计取得校验结果的创作。timeline 从首次简报所在轮的用户消息起算，缺少时间时从简报调用起算，briefToScriptMs 单独统计首次简报返回到首稿的间隔。记录首次简报、脚本、可审核方案和首次返回原片的实际间隔，含等待与工具间隔。wallMs 为工具耗时之和，并行会重复计时。failures 仅统计异常。字节与字符仅表示工具 JSON 体积，不代表模型 tokens。'};},clear:()=>{sessions.clear();creations.clear();}};
+    return {phases:structuredClone(phases),creations:structuredClone(Object.fromEntries(traces)),planning:planningReport(traces),scope:'当前会话、当前插件运行期。planning 统计保留的最多 8 次创作，时间轴与可审核方案分别按 180 秒统计已完成样本，首次通过率只统计取得校验结果的创作。timeline 从首次简报所在轮的用户消息起算，缺少时间时从简报调用起算，briefToScriptMs 单独统计首次简报返回到首稿的间隔。记录首次简报、脚本、可审核方案和首次返回原片的实际间隔，含等待与工具间隔。specPopupMs 为规格弹窗实际等待，ExcludingSpecsMs 仅扣除此项。wallMs 为工具耗时之和，并行会重复计时。failures 仅统计异常。字节与字符仅表示工具 JSON 体积，不代表模型 tokens。'};},clear:()=>{sessions.clear();creations.clear();}};
 }

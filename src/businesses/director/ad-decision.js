@@ -16,12 +16,23 @@ export function hasDecision(selection){
   return selection?.candidates?.some(c=>Object.keys(decisionLimits).some(k=>c?.[k]!==undefined));
 }
 // Early advice only. Full candidate comparison remains part of compilation.
+// Advisory only: the text may omit a real tipping point or stylised setup.
+export function physicalAdvice(text,request){
+  if(request.referenceStyleRequired||/拟人|魔法|反重力|违反物理|超现实物理/.test([request.goal,request.style,...(request.constraints??[])].join(' ')))return;
+  const causes=/(?:清露|悬露|露重|水珠|露珠|水滴|露水|液滴)[^。；]{0,25}(?:压得|压动|压倒|推动|推着|带动|撞得|触发|使|让)[^。；]{0,14}(?:整果|水果|果实|果身|人参果|苹果|重心)[^。；]{0,14}(?:倾|滚|越过|偏移|翻|移动|失衡)/u;
+  if(causes.test(text)&&!/临界平衡|临界支点|已在失衡边缘/.test(text))
+    return '单颗露珠通常不足以推动整果。交代支点和失衡条件，例如沙坡支撑塌落后果实受重力滚动，露珠只作视觉呼应。同步改动作和受力原因。';
+}
 export function outlineAdvice({hook,development,ending},request){
   const text=[hook,development,ending].join('。');
   const brief=[request.goal,request.style,...(request.constraints??[])].join(' ');
-  if(request.referenceStyleRequired||(request.visualApproach&&request.visualApproach!=='cgi_tvc')||
-    change.test(text)||!stock.some(re=>re.test(text)&&!re.test(brief)))return {};
-  return {creativeHint:'后续分镜让具体商品特征决定一次可见转折，说明换成同类商品会失去什么。滑落、旋转和光效只辅助，保留用户指定动作。'};
+  if(request.referenceStyleRequired||(request.visualApproach&&request.visualApproach!=='cgi_tvc'))return {};
+  const advice=[];
+  if(!change.test(text)&&stock.some(re=>re.test(text)&&!re.test(brief)))
+    advice.push('先让具体商品特征决定一次可见转折，说明换成同类商品会失去什么。滑落、旋转和光效只辅助，保留用户指定动作。');
+  const physics=physicalAdvice(text,request);
+  if(physics)advice.push(physics);
+  return advice.length?{creativeHint:advice.join(''),revisionHint:'在继续分镜前用 treatment 局部修改初稿，保留用户明确要求。'}:{};
 }
 export function decideAds(story,request){
   const d=story.visualDesign,s=d.creativeSelection;
@@ -43,7 +54,12 @@ export function decideAds(story,request){
     // turn or a change to the backdrop cannot excuse a generic roll.
     const groundedChange=payoff.split(/[，,。；;]/u).some(part=>part.includes(anchor)&&change.test(part));
     const routine=!groundedChange&&[payoff,action,concept].some(text=>text&&stock.some(re=>re.test(text)&&!limits.some(t=>re.test(t))));
-    if(!constrained&&routine)problems.push('滑落、旋转或装饰只能辅助，改成由特征驱动的新结果');
+    if(!constrained&&routine){
+      const separated=anchor&&payoff.includes(anchor)&&change.test(payoff);
+      problems.push(separated?
+        'payoff 中特征和变化被标点隔开。选取特征原文里的短语作 anchor，在同一小句写明该短语如何产生可见结果，不能只改背景。同步 concept、swapLoss 和高潮 action。':
+        '滑落、旋转或装饰只能辅助。用具体特征短语作 anchor，在 payoff 同一小句写出该特征如何形成新的可见结果。');
+    }
     if(selected&&!concept.includes(anchor))problems.push('选中候选 concept 和 campaign.concept 都须包含 anchor 原词「'+anchor+'」');
     if(selected&&action&&!action.includes(payoff))problems.push('高潮镜头 '+peak.id+' 的 action 须逐字包含 payoff「'+payoff+'」');
     return {route:c.route,selected,anchor,payoff,problems};

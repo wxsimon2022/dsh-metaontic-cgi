@@ -1,7 +1,9 @@
+import {travelOnly} from '../businesses/director/commercial-gates.js';
+import {recommendCgiIndustry} from '../businesses/director/cgi-industry.js';
 import {recommendShotPacing} from '../businesses/director/shot-pacing.js';
 import {checkEffect,missingOpeningEffect} from '../businesses/director/visual-direction.js';
 import {cleanEvidenceText} from '../businesses/director/product-knowledge.js';
-import {decideAds,decisionLimits} from '../businesses/director/ad-decision.js';
+import {decideAds,decisionLimits,physicalAdvice} from '../businesses/director/ad-decision.js';
 import {parts} from './draft-contract.js';
 import {creativeDepth,fluidUnknown,peakConflict,combinedPeakAdvice} from '../businesses/director/cgi-creative-lab.js';
 import {effectOnly,matchesProductName,revealSupported} from '../businesses/director/product-idea.js';
@@ -48,10 +50,16 @@ export function creativeWarnings({storyboard:s,creative,title}){
   if(selection?.candidates?.length===1&&!Object.hasOwn(selection,'selectedRoute')&&creativeDepth(creative.request)==='quick'){
     selection={...selection,selectedRoute:selection.candidates[0]?.route};
   }
+  if(!creative.request.origin&&selection?.candidates?.some(c=>c?.route==='origin_metaphor'))
+    add('CREATIVE_ORIGIN_UNKNOWN','visualDesign.creativeSelection.candidates','商品名不能证明实际产地，请改用有依据的商品特征，不声明真实产地。');
   const selected=selection?.candidates?.find(c=>c?.route===selection.selectedRoute);
   if(selected?.concept&&s.campaign?.concept&&selected.concept!==s.campaign.concept)
     add('CREATIVE_SELECTED_NOT_EXECUTED','campaign.concept','须与选中候选的 concept 逐字一致。修改时同步两处，未填可自动沿用。');
   selection?.candidates?.forEach((c,index)=>{
+    if(c?.concept){
+      const physics=physicalAdvice(c.concept,creative.request);
+      if(physics)add('MOTION_FORCE_REVIEW','visualDesign.creativeSelection.candidates.'+index+'.concept',physics);
+    }
     if(c?.concept&&c.feature?.basis&&fluidUnknown(c))
       add('CREATIVE_CANDIDATE_FLUID_UNKNOWN','visualDesign.creativeSelection.candidates.'+index+'.concept','无法证明内部液体。若实际为外附介质，请写明来源，否则换用有依据的效果。');
   });
@@ -59,7 +67,7 @@ export function creativeWarnings({storyboard:s,creative,title}){
     const decision=decideAds({...s,visualDesign:{...v,creativeSelection:selection}},creative.request);
     if(decision.duplicate)add('CGI10_REPEAT','visualDesign.creativeSelection.candidates','三案不能复用转折或换品理由。');
     const winner=decision.winner;
-    if(winner?.problems.length)add('CGI10_DECISION','visualDesign.creativeSelection.selectedRoute',winner.problems.join('。')+
+    if(winner?.problems.length)add('CGI10_DECISION','visualDesign.creativeSelection.candidates.'+selection.candidates.indexOf(selected),winner.problems.join('。')+
       (decision.alternatives.length?'。复核其他路线 '+decision.alternatives.join('、'):'。重构商品转折。'));
   }
   const type=idea?.climaxType,feature=idea?.feature??selected?.feature,target=v?.productionDesign?.peak?.target;
@@ -106,6 +114,8 @@ export function creativeWarnings({storyboard:s,creative,title}){
     const shot=s.shots.find(x=>x.id===event.shotId);
     if(!shot||!event.kind)continue;
     const path='motionEvent.'+event.shotId;
+    const physics=physicalAdvice([shot.action,event.causality?.driver,event.causality?.response].join('。'),creative.request);
+    if(physics)add('MOTION_FORCE_REVIEW',path+'.causality.driver',physics);
     if(event.turnMs!==undefined&&(event.kind==='hold'||event.turnMs<=shot.startMs||event.turnMs>=shot.endMs))
       add('MOTION_TURN_RANGE',path+'.turnMs','留停不填转折时点，运动转折必须严格位于本镜起止之间，使用全片毫秒。');
     if(event.kind!=='hold'&&event.midState&&event.tempo&&shot.action){
@@ -118,6 +128,8 @@ export function creativeWarnings({storyboard:s,creative,title}){
     if(missing.length)add('MOTION_ART_REQUIRED','motionArt','请合并补齐 motionArt 的 '+missing.join('、')+'。');
   }
   if(peak){
+    if(commercial&&peak.action&&feature?.statement&&travelOnly(peak.action,feature.statement,creative.request,recommendCgiIndustry(creative.request).id))
+      add('CGI9_EMPTY_PEAK','shot.'+peak.id+'.action','高潮只有位移。让镜头揭示商品特征引起的可见变化，同步候选 payoff、高潮动作和运动反馈，勿原样重编。');
     const technique=v.effects?.find(e=>e.shotId===peak.id)?.technique??selected?.technique;
     if(type&&peak.beat?.subjectMotion&&effectOnly(type,technique,peak.beat.subjectMotion,v.approach,creative.request))
       add('CGI_IDEA_EFFECT_ONLY','effect.'+peak.id+'.technique','当前高潮主效果与商品动作不符。用商品真实动作或表面特征驱动转折，同步选中候选、特效与动作节拍。');

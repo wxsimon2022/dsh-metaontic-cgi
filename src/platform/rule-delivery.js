@@ -26,6 +26,8 @@ export function createRuleDelivery({now=Date.now,capacity=CACHE_LIMIT,legacyWind
         recoveryModules.some(m=>typeof m!=='string')||new Set(recoveryModules).size!==recoveryModules.length||!reasons.has(recoveryReason))
         throw Error('规则恢复只允许指定1–2个缺失模块及真实原因');
     }
+    // Normalize the observed legacy name before strict manifest validation.
+    if(Array.isArray(request.extras))request.extras=request.extras.map(x=>x==='product-cognition'?'product-knowledge':x);
     const routed=routeRules({...request,profile:request.profile??'focused'});
     if(recoveryModules?.some(m=>!routed.modules.includes(m)))throw Error('恢复模块必须属于当前已选规则路径');
     return {routed,recoveryModules:recoveryModules??[]};

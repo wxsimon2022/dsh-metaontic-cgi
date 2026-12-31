@@ -12,13 +12,32 @@ export async function turnContext(exec){
     const message=events?.findLast(e=>e.seq>turn&&e.type==='user/message'&&e.data?.source?.kind==='user');
     const reason=events?.findLast(e=>e.type==='turn/end')?.data?.reason;
     const unavailable=reason?.kind==='error'&&typeof reason.error?.message==='string'&&/\bmodel_not_found\b/.test(reason.error.message);
-    return {turn:Number.isSafeInteger(turn)?turn:null,unavailable,requestTime:message?.time};
+    const content=message?.data?.content;
+    const userText=Array.isArray(content)?content.filter(c=>c.type==='text').map(c=>c.text).join(' '):content;
+    return {turn:Number.isSafeInteger(turn)?turn:null,unavailable,requestTime:message?.time,
+      ...(typeof userText==='string'&&userText.trim()?{userText}:{})};
   }catch{return {turn:null,unavailable:false};}
 }
 export async function currentTurn(exec){
   return (await turnContext(exec)).turn;
 }
 const text=v=>String(v??'').normalize('NFKC').trim();
+// Only the current user's own words can establish a new origin. A place
+// embedded in a product name, a model-generated goal or a search is not proof.
+export function supportsOrigin(userText,subject,origin){
+  if(!userText||typeof origin!=='string'||!origin.trim())return false;
+  const place=text(origin).replace(/\s+/gu,'');
+  const name=text(subject).replace(/\s+/gu,'');
+  return text(userText).split(/[。；，,;！!\n]/u).some(part=>{
+    const clause=part.replace(/\s+/gu,'');
+    if(/[?？]|吗$/.test(clause))return false;
+    if(/不确定|未知|未确认|不是|并非|不来自|不产自|不要|假设|可能|是否|并不/.test(clause))return false;
+    const mentions=clause.split(place);
+    return mentions.slice(0,-1).some((prefix,i)=>
+      /(?:产自|来自|原产于|产地|来源地|产于|种植于|采自|出产于)(?:为|是|在|[:：])?$/u.test(prefix)||
+      (!name.includes(place)&&/^(?:出产|生产|种植|产的|原产)/u.test(mentions[i+1])));
+  });
+}
 export function createDirectorIntent({checkpoints=null}={}){
   const entries=new Map();
   function current(owner){
@@ -95,12 +114,17 @@ export function createDirectorIntent({checkpoints=null}={}){
     if(!active||active.blocked||turn===null||active.turn!==turn)throw Error('请先完成当前对话的商品简报及画幅确认，再选择历史商品资料');
     return structuredClone(active.request);
   }
+  function priorOrigin(exec,subject,mode){
+    const active=current(sessionOwner(exec));
+    if(['continue','reselect','reselect_duration','reselect_both'].includes(mode)&&
+      active&&text(active.request.subject)===text(subject))return active.request.origin;
+  }
   function researchOrigin(exec,subject,turn){
     const active=current(sessionOwner(exec));
     if(turn!==null&&active?.turn===turn&&!active.blocked&&text(active.request.subject)===text(subject))
       return active.request.origin;
   }
-  return {capture,inheritReferenceStyle,assertSource,assertProject,draftRequest,assetRequest,researchOrigin,creationId:exec=>current(sessionOwner(exec))?.creationId??null,
+  return {capture,inheritReferenceStyle,outlineRequest:exec=>current(sessionOwner(exec))?.request,assertSource,assertProject,draftRequest,assetRequest,researchOrigin,priorOrigin,creationId:exec=>current(sessionOwner(exec))?.creationId??null,
     restoreSpecs(exec,request,mode){
       const active=current(sessionOwner(exec));
       if(!checkpoints||!active||!['continue','reselect','reselect_duration','reselect_both'].includes(mode)||text(active.request.subject)!==text(request.subject)||text(active.request.origin)!==text(request.origin))return {};

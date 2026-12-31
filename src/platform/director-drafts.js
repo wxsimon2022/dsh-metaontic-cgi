@@ -237,7 +237,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
       case 'status':{
         checkKeys(input,['action','draftId']);
         const d=get(input.draftId,owner);
-        const script=d.compact?draftScript(d.source,d.fragments):null;
+        const script=d.compact?draftScript(scriptView(d.source),d.fragments):null;
         const pending=unfinished(d.fragments);
         return {...openSummary(d),...(script?{scriptPreview:script}:{}),
           ...(d.lastWrite?{lastWrite:structuredClone(d.lastWrite)}:{}),
@@ -286,13 +286,15 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     if(d.modern&&checkpoints){const {source,fragments,creationId,compact}=d;checkpoints.save('draft',d.owner,{id,source,fragments:[...fragments],creationId,compact,modern:true,startedAt:d.startedAt,lastWrite:d.lastWrite});}
   }
   // Packets may arrive out of order. Only infer position from known timeline values.
-  function linkedView(source){
+  function linkedView(source,options){
     const s=source.storyboard;
     const storyboard={...s,shots:s.shots.map(shot=>({...shot})),visualDesign:{...s.visualDesign}};
     const view={...source,storyboard};
-    deriveDraftLinks(view);
+    deriveDraftLinks(view,options);
     return view;
   }
+  // Infer adjacent starts for preview, never the unconfirmed end of a draft.
+  const scriptView=source=>linkedView(source,{inferEnd:false});
   function handoffWarnings(source){
     const s=source.storyboard;
     const events=s.visualDesign?.motionDesign?.events;
@@ -344,7 +346,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     const {draftId}=input,d=get(draftId,owner);
     const treatment=d.source.creative.treatment;
     if(paths.some(path=>own(treatment,path)||d.fragments.has(JSON.stringify(['treatment','',path])))){
-      const preview=draftScript(d.source,d.fragments);
+      const preview=draftScript(scriptView(d.source),d.fragments);
       return {draftId,status:'retained',committed:false,
         ...(preview?{scriptPreview:preview}:{}),
         notice:'已有脚本或片段，已保留原文。查 status 后只用 patch 补缺或按用户要求修改。'};
@@ -403,7 +405,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
       }
       const ready=(value,parts)=>['coreMessage','hook','ending'].every(key=>
         value.creative.treatment[key]?.trim()&&parts.get(JSON.stringify(['treatment','',key]))?.done!==false);
-      if(ready(source,fragments)&&!ready(d.source,d.fragments)&&!draftScript(d.source,d.fragments)){
+      if(ready(source,fragments)&&!ready(d.source,d.fragments)&&!draftScript(scriptView(d.source),d.fragments)){
         const chars=Array.from(source.creative.treatment.coreMessage);
         guidance.progressSummary=chars.slice(0,160).join('')+(chars.length>160?'…':'');
         guidance.progressHint='核心信息、开场和结尾已暂存。简述创意后继续分镜，不等确认。';
@@ -438,7 +440,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
         if(links.length)guidance.shotLinkIssues=links.slice(0,6);
       }
       if(written.some(p=>p.section==='shot'||p.section==='treatment')){
-        const next=draftScript(source,fragments),prior=draftScript(d.source,d.fragments);
+        const next=draftScript(scriptView(source),fragments),prior=draftScript(scriptView(d.source),d.fragments);
         if(next&&!isDeepStrictEqual(next,prior)&&(!prior||next.kind==='timeline')){
           guidance.scriptPreview=next;
           // Keep the latest version available to status, without adding one

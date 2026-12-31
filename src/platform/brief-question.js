@@ -8,7 +8,7 @@ function parseCustomDuration(s){
   if(!matched)return null;
   const n=Number(matched[1]);return Number.isSafeInteger(n)?n:null;
 }
-export async function askVideoSpecs(ctx,exec,{fields,ratioOptions,durationOptions,durationSupported}){
+export async function askVideoSpecs(ctx,exec,{fields,ratioOptions,durationOptions,durationSupported,startPopup}){
   if(exec?.signal?.aborted)return replies(fields,'cancelled');
   const promptFields=fields.filter(k=>(k==='ratio'?ratioOptions:durationOptions).length);
   if(!promptFields.length)return replies(fields,'unavailable');
@@ -17,12 +17,13 @@ export async function askVideoSpecs(ctx,exec,{fields,ratioOptions,durationOption
     const approval=ctx.get?.('approval')??exec?.agent?.ctx?.get?.('approval');
     const policy=approval?.overrideOf?.(exec?.agent?.session)??approval?.config?.policy;
     if(policy==='never'||typeof questions?.ask!=='function')return replies(fields,'unavailable');
+    const stop=startPopup?.();
     const result=await waitForAnswer(questions,{agent:exec.agent,signal:exec.signal,
       ...(exec.callId?{wait:{callId:exec.callId}}:{}),questions:promptFields.map(k=>k==='ratio'?{
         id:idFor[k],header:'选择画幅',question:'请选择视频比例。',multiSelect:false,options:ratioOptions.map(r=>({label:labels[r]}))
       }:{
         id:idFor[k],header:'选择时长',question:'请选择视频时长。也可输入其他支持的整秒数。',multiSelect:false,options:durationOptions.map(n=>({label:durationLabel(n)}))
-      })});
+      })}).finally(()=>stop?.());
     if(result?.timedOut)return replies(fields,'timed_out');
     if(exec?.signal?.aborted)return replies(fields,'cancelled');
     return Object.fromEntries(fields.map(k=>{

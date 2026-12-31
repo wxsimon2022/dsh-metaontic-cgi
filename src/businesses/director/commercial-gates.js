@@ -38,6 +38,24 @@ export function heroRetreatMs(hero,d,event){
     event.turnMs>hero.startMs&&event.turnMs<hero.endMs-d.heroHoldMs;
   return reveal?d.heroHoldMs:hero.endMs-hero.startMs;
 }
+function evidenceFor(statement,request,industry){
+  // A focus label or an event carrier alone cannot establish what changes on screen.
+  const featureTerms=anchors(statement,request.subject);
+  const cue=sensoryCues[industry];
+  function productEvidence(action,terms=featureTerms){
+    return positiveClauses(action).filter(c=>{
+      const detail=texture.test(c)||cue?.test(c)||terms.some(term=>c.includes(term));
+      if(!detail)return false;
+      if(/(?:背景|远景|沙丘|远山|天空|布景|background)(?:的|上|中|\s)*(?:纹理|条纹|光泽|质感|肌理|细节|texture)/iu.test(c))return false;
+      const scenery=/背景|远景|沙丘|远山|天空|布景|background/iu.test(c);
+      return !scenery||c.includes(request.subject)||/商品|主体|果皮|果肉|瓶身|车身|机身/.test(c);
+    });
+  }
+  return productEvidence;
+}
+export function travelOnly(action,statement,request,industry){
+  return motion.test(action)&&!evidenceFor(statement,request,industry)(action).some(c=>reveal.test(c)||feedback.test(c));
+}
 export function assessCommercialGates(story,brief,industry,add){
   const {shots,visualDesign:d}=story,idea=d.productIdea,request=brief.request;
   const duration=shots.at(-1).endMs,events=new Map(d.motionDesign.events.map(e=>[e.shotId,e]));
@@ -50,18 +68,8 @@ export function assessCommercialGates(story,brief,industry,add){
   const hero=shots.find(s=>s.id===d.heroShotId);
   if(!userLayout&&[d.motionDesign.art.graphicSpace,d.motionDesign.art.depth,d.productionDesign.art.space].some(invalidLayout))
     reject('PLACEHOLDER','美术空间包含未经要求的画面分割。','清除分栏与占位指令，采用连续光景。',[d.heroShotId]);
-  // A focus label or an event carrier alone cannot establish what changes on screen.
-  const featureTerms=anchors(idea.feature.statement,request.subject);
   const cue=sensoryCues[industry];
-  function productEvidence(action,terms=featureTerms){
-    return positiveClauses(action).filter(c=>{
-      const detail=texture.test(c)||cue?.test(c)||terms.some(term=>c.includes(term));
-      if(!detail)return false;
-      if(/(?:背景|远景|沙丘|远山|天空|布景|background)(?:的|上|中|\s)*(?:纹理|条纹|光泽|质感|肌理|细节|texture)/iu.test(c))return false;
-      const scenery=/背景|远景|沙丘|远山|天空|布景|background/iu.test(c);
-      return !scenery||c.includes(request.subject)||/商品|主体|果皮|果肉|瓶身|车身|机身/.test(c);
-    });
-  }
+  const productEvidence=evidenceFor(idea.feature.statement,request,industry);
   const candidates=d.creativeSelection.candidates.map(c=>{
     const terms=anchors(c.feature.statement,request.subject);
     const selected=c.route===d.creativeSelection.selectedRoute;

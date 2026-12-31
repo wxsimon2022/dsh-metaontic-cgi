@@ -35,7 +35,7 @@ import {createDirectorDrafts,draftGuide,DraftFieldError,directorDraftSchema,draf
 import {writeInstructions,parts} from './draft-contract.js';
 import {createGuideDelivery,featureSources} from './draft-guide.js';
 import {createPerformanceTracker} from './performance.js';
-import {createDirectorIntent,currentTurn,turnContext} from './director-intent.js';
+import {createDirectorIntent,turnContext,supportsOrigin} from './director-intent.js';
 import {createCreationCheckpoints} from './creation-checkpoints.js';
 import {createCompilerCache} from './compiler-cache.js';
 
@@ -99,7 +99,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     }
     return guides.automatic(owner,result);
   }
-  // Remember only validated route identifiers, never artwork, source text or approvals.
+  // Persist no artwork, drafts or approvals in the variation hints.
   const history=createCreativeHistory(config);
   dependencies.addCleanup?.(()=>history.clear());
   const directions=new Map();
@@ -117,6 +117,14 @@ export function makeTools(ctx,config={},dependencies={}) {
       const single=flat&&!legacy&&method!=='outline';
       const result=guideResult(owner,method==='shot'?drafts.batch(shotBatch(args),owner):
         single?drafts.patch(flatInput(method,args),owner):drafts[method](args,owner));
+      if(method==='outline'&&result.committed){
+        const id=intent.creationId?.(exec);
+        if(id){
+          const request=intent.outlineRequest?.(exec);
+          const repeat=request&&history.rememberOutline(owner,id,request,args);
+          if(repeat)result.creativeHint=[result.creativeHint,repeat].filter(Boolean).join('');
+        }
+      }
       return recovery.track(owner,args.draftId,'write',result);
     }
     catch(error){
@@ -197,9 +205,10 @@ export function makeTools(ctx,config={},dependencies={}) {
         if(args.checkOnly!==undefined&&typeof args.checkOnly!=='boolean')throw Error('checkOnly 必须为布尔值');
         if(args.checkOnly===true)return research.check(exec);
         const {checkOnly,...query}=args;
-        const turn=await currentTurn(exec);
+        const {turn,userText}=await turnContext(exec);
         const origin=intent.researchOrigin?.(exec,args.subject,turn);
         if(origin&&args.origin&&origin!==args.origin.trim())throw Error('检索产地与当前简报不一致');
+        if(!origin&&userText&&query.origin&&!supportsOrigin(userText,args.subject,query.origin))delete query.origin;
         return research.search(origin?{...query,origin}:query,sessionOwner(exec),exec,turn);
       }
     },
@@ -216,9 +225,15 @@ export function makeTools(ctx,config={},dependencies={}) {
         const {briefMode='auto',...request}=args;
         // Resolve against the current creative request, not the identity of a
         // transient host session wrapper or an exact wording of the brief.
-        const {turn,unavailable,requestTime}=await turnContext(exec);
+        const {turn,unavailable,requestTime,userText}=await turnContext(exec);
+        const priorOrigin=intent.priorOrigin?.(exec,request.subject,briefMode);
+        const unconfirmedOrigin=userText&&request.origin&&priorOrigin!==request.origin&&
+          !supportsOrigin(userText,request.subject,request.origin);
+        if(unconfirmedOrigin)delete request.origin;
+        let popupMs=0;
+        const startPopup=()=>performance.startPopup?.(ms=>{popupMs=ms;});
         let brief=recommendBrief(intent.inheritReferenceStyle(exec,request,briefMode),route??null);
-        const {ratio:ratioSelection,durationSeconds:durationSelection}=await selections.resolve({owner:sessionOwner(exec),request:brief.request,
+        const {ratio:ratioSelection,durationSeconds:durationSelection}=await selections.resolve({owner:sessionOwner(exec),request:brief.request,startPopup,
           ratioOptions:brief.ratioOptions,durationOptions:brief.durationOptions,durationSupported:n=>durationSupported(n,route??null),turn,mode:briefMode,exec,restored:intent.restoreSpecs?.(exec,brief.request,briefMode)});
         const confirmed={...(ratioSelection.ratio!==undefined?{ratio:ratioSelection.ratio}:{}),
           ...(durationSelection.durationSeconds!==undefined?{durationSeconds:durationSelection.durationSeconds}:{})};
@@ -242,7 +257,7 @@ export function makeTools(ctx,config={},dependencies={}) {
         const resumableProject=continuing&&intent.activeProject?.(exec);
         const resumableDraft=continuing&&intent.activeDraft?.(exec);
         const creativeVariation=creationId&&brief.cgiCreativeRoutes&&!resumableProject&&!resumableDraft&&
-          ['new','auto'].includes(briefMode)&&history.suggest(brief.request);
+          ['new','auto'].includes(briefMode)&&history.suggest(brief.request,sessionOwner(exec),creationId);
         const prior=creationId&&directions.get(sessionOwner(exec));
         const previousDirection=prior&&prior.creationId!==creationId&&prior.subject===brief.request.subject&&prior.origin===brief.request.origin
           ?{route:prior.route,technique:prior.technique}:null;
@@ -250,14 +265,16 @@ export function makeTools(ctx,config={},dependencies={}) {
           ['cancelled','timed_out','unavailable','unconfirmed','superseded'].includes(choice.status));
         const nextStep=interrupted?'规格弹窗未取得有效选择。暂停相关步骤，不在正文追问，不立即再次弹窗。':
           brief.blockers.length?'先处理简报阻塞。需要用户选择时只用专用弹窗或 ask_user_question，不在正文提问。':null;
-        const result={...summary,creationId,...(nextStep?{nextStep}:{}),
+        const result={...summary,creationId,
+          ...(unconfirmedOrigin?{originNotice:'用户未明确该商品实际产地，已忽略推测值。保留商品原名，勿使用产地路线或向检索补写产地。'}:{}),
+          ...(nextStep?{nextStep}:{}),
           ...(continuing&&unavailable?{modelNotice:'上一轮对话模型不可用。请简述中断原因，按当前简报恢复。若再次发生，请在宿主检查对话模型名称和分组权限。勿重提视频。'}:{}),
           ...(creativeVariation?{creativeVariation}:{}),
           ...(previousDirection?{previousDirection}:{}),
           ...(resumableProject?{resumableProject}:{}),...(resumableDraft?{resumableDraft,
             resumeHint:'已找到同一创作的草稿。中断或切换对话模型后先查 status，沿用已确认规格和已写条目，不重开或重新提交。'}:{}),
           ...(referenceStyleProfile?{referenceStyleProfile}:{}),ratioSelection,durationSelection,capabilities,configured:resolved?.configured===true,canPrepare:!!resolved?.configured&&!brief.blockers.length};
-        performance.markBrief?.(result,requestTime);
+        performance.markBrief?.(result,requestTime,popupMs);
         return result;
       },
     },
@@ -302,7 +319,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     ...(flat?[{
       name:'cgi_director_draft_shot',output:draftWriteOutput,
-      description:'单主体 CGI 新镜优先使用。每次按 shotNo 一并暂存画面、摄影、节拍和动态事件，顶层标量，最多 3200 UTF-8 字节。subjectId 传本镜已建主体，role 与可选 secondRole 为节拍角色。逐镜给 endMs 和 exitState，首镜给 entryState，后续给 transitionIn、transitionDetail、via、connection，非连续切镜补 entryState。visibleChange 同 action 时省略。运动给 turnMs、driver、response，静止写 holdReason。开场和高潮优先同时写 effectTechnique、effectElement、effectMotion、effectStart、effectEnd、effectGuard 六项，超限时整组另写 effect。多主体或修改用 batch/patch。失败整镜回滚，不生成、不收费。',
+      description:'单主体 CGI 新镜优先使用。每次按 shotNo 一并暂存画面、摄影、节拍和动态事件，顶层标量，最多 4800 UTF-8 字节。subjectId 传本镜已建主体，role 与可选 secondRole 为节拍角色。逐镜给 endMs 和 exitState，首镜给 entryState，后续给 transitionIn、transitionDetail、via、connection，非连续切镜补 entryState。visibleChange 同 action 时省略。运动给 turnMs、driver、response，静止写 holdReason。开场和高潮优先同时写 effectTechnique、effectElement、effectMotion、effectStart、effectEnd、effectGuard 六项，超限时整组另写 effect。多主体或修改用 batch/patch。失败整镜回滚，不生成、不收费。',
       parameters:shotSchema,execute(args,exec){return writeDraft('shot',args,exec);}
     }]:[]),
     {
@@ -400,7 +417,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       },
     },
     {
-      name:'cgi_director_rules', description:'同轮同场景继承简报的模型系列、传播目的与视觉方向，一次加载 focused 专业规则。重复调用只返回 already_loaded（空正文），变化时仅返回新增模块 delta；两者均直接继续创作，不再调用。确需详细专项传 extras；真实结果缺失或上下文压缩时才按原模块路径定点恢复，最多2个、每模块每轮仅一次。无网络、生成、计费。',
+      name:'cgi_director_rules', description:'同轮同场景继承简报的模型系列、传播目的与视觉方向，一次加载 focused 专业规则。重复调用只返回 already_loaded（空正文），变化时仅返回新增模块 delta；两者均直接继续创作，不再调用。普通商品自动加载认知与创意规则，省略 extras；明确查阅专项才传枚举值；真实结果缺失或上下文压缩时才按原模块路径定点恢复，最多2个、每模块每轮仅一次。无网络、生成、计费。',
       parameters:object({
         scene:{type:'string',enum:SCENES},task:{type:'string',enum:TASKS},modelFamily:{type:'string',enum:MODELS},
         visualApproach:{type:'string',enum:VISUAL_APPROACHES,description:'传简报 visualDirection.approach，按实际视觉方式加载商业美术与CGI动效模块。'},

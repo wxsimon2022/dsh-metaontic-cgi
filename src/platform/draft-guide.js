@@ -128,7 +128,11 @@ export function createGuideDelivery(guide,now=Date.now){
   function automatic(owner,result){
     const entry=state(owner,result.draftId)??begin(owner,result.draftId);
     entry.draftId=result.draftId;
-    if(!result.fieldGuide)return result;
+    if(!result.fieldGuide){
+      const writes=result.section?[result]:result.written;
+      if(result.committed&&writes?.some(item=>['shot','motionEvent'].includes(item?.section)))entry.current=[];
+      return result;
+    }
     const current=Object.keys(result.fieldGuide);
     entry.current=current;
     const fresh=current.filter(k=>!entry.seen.has(k));
@@ -146,19 +150,18 @@ export function createGuideDelivery(guide,now=Date.now){
     if(!entry)return guide.lookup(args);
     const reused=requested.filter(k=>!refresh&&entry.seen.has(k));
     const pending=requested.filter(k=>!reused.includes(k));
-    // Defer speculative reads while the subject is still being established.
-    // Explicit refresh always takes precedence.
-    const early=entry.current.includes('subject')&&requested.length===1&&
-      ['editorial','campaign','visualDesign','motionArt','effect','typographyPlan'].includes(requested[0]);
-    if(early&&!refresh&&pending.length)return {sections:{},deferred:pending,
-      notice:'先写主体和场景，后续定义按阶段提供，暂不查询其他模块。确需提前编辑时用 refresh=true。'};
+    // Before shooting, deliver later modules on the transition that needs
+    // them. Querying modules one at a time must not bypass the stage limit.
+    const later=entry.current.includes('subject')||entry.current.includes('treatment')?['editorial','campaign','visualDesign','motionArt','effect','shot','motionEvent','typographyPlan']:
+      entry.current.includes('editorial')?['visualDesign','motionArt','effect','shot','motionEvent','typographyPlan']:
+      entry.current.includes('visualDesign')?['effect','shot','motionEvent','typographyPlan']:[];
     const covered=requested.length>4&&entry.current.some(k=>requested.includes(k));
-    const selected=refresh?pending.slice(0,4):covered?pending.filter(k=>entry.current.includes(k)):pending.slice(0,4);
+    const selected=refresh?pending.slice(0,4):pending.filter(k=>!later.includes(k)&&(!covered||entry.current.includes(k))).slice(0,4);
     const deferred=pending.filter(k=>!selected.includes(k));
     const result=selected.length?guide.lookup({sections:selected}):{sections:{}};
     for(const k of selected)entry.seen.add(k);
     return {...result,...(reused.length?{alreadyProvided:reused}:{}),...(deferred.length?{deferred}:{}),
-      ...(!selected.length||deferred.length?{notice:'请先写当前阶段。后续字段随进度提供，缺项可指定模块查询，正文丢失时用 refresh=true。'}:{})};
+      ...(!selected.length||deferred.length?{notice:'请先写当前阶段。后续字段随进度提供，确需提前编辑或恢复缺失定义时指定模块并用 refresh=true。'}:{})};
   }
   return {begin,automatic,query,clear:()=>sessions.clear()};
 }

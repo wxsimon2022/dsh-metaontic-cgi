@@ -51,7 +51,7 @@ function openingRepair(story){
     instruction:'任选一个合格开场镜头，让商品特征引起可见变化。同步该镜 shot、motionEvent，并用 draft_batch 单独写 effect。只扫光、推镜、静物微距或改文案无效。商品静止、环境运动时 subjectMotion 用 environment。保留无关镜头。'};
 }
 
-const redesignCodes=new Set(['CGI_HOOK_TOO_LATE','CREATIVE_EFFECT_EVENT_MISMATCH','MOTION_HERO_UNSTABLE',
+const redesignCodes=new Set(['CGI_HOOK_TOO_LATE','CGI10_DECISION','CREATIVE_EFFECT_EVENT_MISMATCH','MOTION_HERO_UNSTABLE',
   'MOTION_PRODUCT_EVENT_MISSING','CGI_IDEA_EFFECT_ONLY','CGI_CLIMAX_TOO_PASSIVE','CGI9_EMPTY_PEAK']);
 
 export function createDraftRecovery(now=Date.now){
@@ -112,6 +112,8 @@ export function createDraftRecovery(now=Date.now){
       return {...result,recovery,notice:'开场再次未通过。先按 openingRepair 重新设计一个合格镜头，补齐独立动态效果，再校验。不要改其他无关镜头。'};
     }
     if(redesign)recovery.redesignShotId=repeat.entryId;
+    if(redesign&&['CGI9_EMPTY_PEAK','CGI10_DECISION'].includes(repeat.code))
+      return {...result,recovery,notice:'先重构商品特征带来的转折，同步选中候选 concept、payoff、campaign.concept 和高潮 action、受力反馈，保留无关镜头。未改动不要重编。'};
     return {...result,recovery,notice:repeatedNotice(redesign)};
   }
   function repeatedNotice(redesign){

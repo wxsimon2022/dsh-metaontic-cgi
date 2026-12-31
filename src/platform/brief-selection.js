@@ -10,7 +10,7 @@ const maxSessions=64;
 
 export function createBriefSelection(ask){
   const entries=new Map();
-  async function resolve({owner,request,ratioOptions,durationOptions,durationSupported,turn,mode='auto',exec,restored={}}){
+  async function resolve({owner,request,ratioOptions,durationOptions,durationSupported,startPopup,turn,mode='auto',exec,restored={}}){
     if(!MODES.includes(mode))throw Error('规格简报模式无效');
     if(exec?.signal?.aborted)return interrupted('cancelled');
     const target={subject:text(request.subject),origin:text(request.origin),goal:text(request.goal)};
@@ -59,7 +59,7 @@ export function createBriefSelection(ask){
       record.pending=ticket;
       ticket.promise=(async()=>{
         let replies;
-        try{replies=await ask({...exec,signal},{fields,ratioOptions,durationOptions,durationSupported});}catch{replies=interrupted('unavailable');}
+        try{replies=await ask({...exec,signal},{fields,ratioOptions,durationOptions,durationSupported,startPopup});}catch{replies=interrupted('unavailable');}
         if(entries.get(owner)===record&&record.pending===ticket)
           for(const k of fields)if(!record.selections[k])record.selections[k]=replies?.[k]??{status:'unavailable'};
       })();
