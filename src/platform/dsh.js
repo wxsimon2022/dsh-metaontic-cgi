@@ -1,4 +1,5 @@
 import {productionInput} from './tool-input.js';
+import {withArgumentStats} from './argument-stats.js';
 import {flatInput,flatBatch,scalarPatch,flatDescription,scalarDescription,flatUsage} from './draft-wire.js';
 import {resolveImageConfig} from '../providers/seedream/config.js';
 import {progressText,scriptPreview} from '../shared/draft-progress.js';
@@ -107,6 +108,10 @@ export function makeTools(ctx,config={},dependencies={}) {
     }
     catch(error){
       if(error instanceof DraftFieldError){
+        if(flat&&method==='batch'&&!Object.hasOwn(args,'packets')){
+          error.result.notice='本次未写入。保留已存内容，按 issues 修正后用 cgi_director_draft_patch 逐字段补写本次缺项，勿重发大批参数。';
+          error.result.nextTool='cgi_director_draft_patch';
+        }
         if(method==='outline')Object.assign(error.result,{retry:'resend_outline',notice:'初稿未写入。只修正报错字段，保留其他原句，重发扁平初稿。'});
         return recovery.track(owner,args.draftId,'write',error.result);
       }
@@ -365,9 +370,13 @@ export function makeTools(ctx,config={},dependencies={}) {
   const exposed=dependencies.productionTools?toolList.filter(t=>!['cgi_director_compile','cgi_video_prepare'].includes(t.name)).map(t=>t.name==='cgi_director_draft'?{
     ...t,description:'仅查询当前草稿的条目、必填字段预检及未完成文本片段；传 action=status 和 draftId。旧整镜写入入口不开放。',
     parameters:object({action:{type:'string',enum:['status']},draftId:str},['action','draftId']),
-    execute(a,e){if(a?.action!=='status')throw Error('请使用新版短字段草稿入口');return t.execute(a,e);}
+    execute(a,e){
+      if(a?.action!=='status')throw Error('请使用新版短字段草稿入口');
+      const status=t.execute(a,e);
+      return {...status,resumeHint:'若参数解析失败，停止重复批量调用。保留已存内容，按 unfinished 的 nextChunk 续写，其他缺项逐个用 cgi_director_draft_patch 顶层 path 和单个值补写。'};
+    }
   }:t):toolList;
-  return [...exposed.map(t=>performance.wrap(flat?productionInput(t):t)),{name:'cgi_performance_report',description:'只读当前会话请求至首次原片交付、工具耗时与JSON字符/字节聚合指标；非模型token或供应商测速，不联网、不计费。',parameters:object({},[]),execute(_a,e){guard(e,ctx);return performance.report(sessionOwner(e));}}];
+  return [...exposed.map(t=>performance.wrap(flat?productionInput(t):t)),{name:'cgi_performance_report',description:'只读当前会话请求至首次原片交付、工具耗时、宿主参数重试次数与 JSON 体积；非模型token或供应商测速，不联网、不计费。',parameters:object({},[]),execute(_a,e){guard(e,ctx);return withArgumentStats(e,performance.report(sessionOwner(e)));}}];
 }
 export function mount(ctx,config={},dependencies={}) {
   const cleanups=[];

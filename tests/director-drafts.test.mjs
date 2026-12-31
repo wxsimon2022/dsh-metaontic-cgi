@@ -551,7 +551,7 @@ test('生产参数全链路无数组，扁平分镜从简报写入到冻结正�
      values={};
    };
    const put=(key,value)=>{
-     if(Object.keys(values).length>=16)flush();
+     if(Object.keys(values).length>=tools.get('cgi_director_draft_batch').parameters.properties.values.maxProperties)flush();
      values[key]=value;
    };
    for(const op of fields){

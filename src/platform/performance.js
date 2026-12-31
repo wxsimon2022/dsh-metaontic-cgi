@@ -12,7 +12,7 @@ function size(value){try{const s=JSON.stringify(value??null);return {characters:
 const draftCodes=new Set(['DRAFT_LIMIT','DRAFT_PATH','DRAFT_VALUE','DRAFT_PACKET','DRAFT_CHUNK','DRAFT_ENUM']);
 function recordDraft(group,result){
   if(result?.committed===true)group.commits=(group.commits??0)+1;
-  if(result?.committed!==false)return;
+  if(result?.committed!==false||result.status==='retained')return;
   group.rejected=(group.rejected??0)+1;
   const reasons=group.reasons??={};
   for(const issue of result.issues??[]){

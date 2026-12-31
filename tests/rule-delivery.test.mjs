@@ -17,7 +17,7 @@ test('真实 DSH 工具入口：三次同轮调用（含并发）只发送一份
  assert.ok(hits.every(x=>x.reusedCount===6&&x.suppressedInstructionCharacters===full.instructions.length));
  const baseline=loadRules({...args,profile:'full'});const old=characters(baseline)*3,current=calls.reduce((n,r)=>n+characters(r),0);
  assert.ok(current<old*.12);
- const phase=report.execute({},ctx).phases.rules;
+ const phase=(await report.execute({},ctx)).phases.rules;
  assert.equal(phase.calls,3);assert.equal(phase.ruleCacheHits,2);assert.equal(phase.ruleDeliveredModules,6);assert.equal(phase.ruleReusedModules,12);
  assert.equal(phase.ruleSuppressedInstructionCharacters,full.instructions.length*2);
  console.log('RULE_DEDUP_FOCUSED',JSON.stringify({previousFullTripleCharacters:old,first:characters(full),repeat:characters(hits[0]),total:current}));

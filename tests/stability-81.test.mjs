@@ -215,3 +215,35 @@ test('生产适配按原定义还原多层列表，拒绝缺号、超长和重�
   assert.throws(()=>tool.execute({checks:{}}),/checks/);
   assert.equal(calls,1);
 });
+
+test('生产草稿每次最多八项，超限保留原稿并提示逐字段恢复',async()=>{
+  const {run,tools}=host();
+  await run('brief',{scene:'food',subject:'人参果',goal:'广告',durationSeconds:15,ratio:'16:9'});
+  const {draftId}=run('draft_open',{title:'果纹'});
+  const batch=tools.get('cgi_director_draft_batch');
+  assert.equal(batch.parameters.properties.values.maxProperties,8);
+  const base={draftId,section:'treatment'};
+  const values=Object.fromEntries(Array.from({length:9},(_,i)=>['field'+i,'测试']));
+  const failed=run('draft_batch',{...base,values});
+  assert.equal(failed.issues[0].code,'DRAFT_LIMIT');
+  assert.equal(failed.nextTool,'cgi_director_draft_patch');
+  const status=run('draft',{draftId,action:'status'});
+  assert.match(status.resumeHint,/nextChunk/);
+  assert.equal(status.scriptPreview,undefined);
+  assert.equal(run('draft_patch',{...base,path:'hook',text:'微距下的紫纹'}).committed,true);
+});
+
+test('宿主参数重试与插件拒绝独立统计，不返回原始消息，读取失败不假报零次',async()=>{
+  const {tools}=host();
+  const report=tools.get('cgi_performance_report');
+  const session={id:'stability',header:{agentPreset:'metaontic-cgi-director'}};
+  const exec={agent:{session}};
+  const event=name=>({type:'llm/retry',data:{failure:{code:'INVALID_TOOL_ARGUMENTS',message:'Tool call "'+name+'": fail private-text'}}});
+  session.readEvents=async()=>[event('cgi_director_draft_batch'),event('cgi_director_draft_patch'),event('cgi_video_submit'),event('other'),{...event('cgi_video_submit'),type:'llm/retry-started'}];
+  const result=await report.execute({},exec);
+  assert.equal(result.hostRetries.invalidArguments,3);
+  assert.equal(result.hostRetries.draftWrites,2);
+  assert.doesNotMatch(JSON.stringify(result),/private-text/);
+  session.readEvents=async()=>{throw Error('private-text');};
+  assert.deepEqual((await report.execute({},exec)).hostRetries,{available:false});
+});
