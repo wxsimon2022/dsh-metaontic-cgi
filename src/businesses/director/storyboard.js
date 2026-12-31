@@ -1,3 +1,4 @@
+import {soundPlan} from './sound-direction.js';
 import {compilerByMode,currentCompiler} from './compiler-versions.js';
 import {normalizePronunciations,voicePromptLines} from './voice-design.js';
 import {prioritizedCgiLines} from './cgi-quality-engine.js';
@@ -492,12 +493,14 @@ function compileSegment(group,storyboard,brief,treatment,baselineLengths,compile
 
 // Used identically by preview and by prepare. No network, no task mutation.
 export function compileDirectorSource(input,route,{researchLookup=()=>null,attachmentLookup=()=>null,referenceLookup=()=>null,compilerMode='compact'}={}){
-  const compiler=compilerByMode(compilerMode);
+  const requestedCompiler=compilerByMode(compilerMode);
   object(input,['title','creative','storyboard'],'导演制作方案');
   if(!route||!['seedance-2.0','seedance-2.5'].includes(route.family))throw Error('当前渠道模型配置未知，只能设计草案');
   object(input.creative,['request','treatment'],'导演简报');
   const brief=recommendBrief(input.creative.request,route);
   if(brief.blockers.length)throw Error('导演简报尚有需要确认的内容：'+brief.blockers.map(x=>x.code).join('、'));
+  // Silent projects keep V21 byte-for-byte and retain the V20 comparison.
+  const compiler=requestedCompiler.soundDirection&&!brief.decision.generateAudio?compilerByMode('previous'):requestedCompiler;
   const treatment=normalizeTreatment(input.creative.treatment);
   text(treatment.coreMessage,500,'导演核心表达');
   const {storyboard,repairs}=normalizeStoryboardLayout(input.storyboard);
@@ -523,7 +526,8 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   }
   if(researchEvidence.length)spec.researchEvidence=researchEvidence;
   if(referenceProfile?.profileId===referenceId&&referenceProfile)spec.referenceProfile=referenceProfile;
-  spec.quality=assessDirectorQuality(story,brief,researchEvidence,spec.referenceProfile,compiler.fullFrame);
+  const sound=compiler.soundDirection&&baselineLengths.size?soundPlan(brief,story,treatment):null;
+  spec.quality=assessDirectorQuality(story,brief,researchEvidence,spec.referenceProfile,compiler.fullFrame,sound);
   if(spec.quality.cgiDirector3)spec.quality.cgiDirector3.promptDiagnostics=executionDiagnostics(plan.segments,baselineLengths,compiler.version);
   const warnings=[...brief.warnings];
   if(story.groups.length>1&&!warnings.some(x=>x.includes('独立片段')))warnings.push('当前方案明确选择 '+story.groups.length+' 个独立生成段，尚不支持自动合成或连续续拍。');

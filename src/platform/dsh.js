@@ -1,3 +1,5 @@
+import {productionInput} from './tool-input.js';
+import {flatInput,flatBatch,scalarPatch,flatDescription,scalarDescription,flatUsage} from './draft-wire.js';
 import {resolveImageConfig} from '../providers/seedream/config.js';
 import {progressText,scriptPreview} from '../shared/draft-progress.js';
 import {checkHandoffs,createDraftRecovery} from './draft-recovery.js';
@@ -78,6 +80,7 @@ export function makeTools(ctx,config={},dependencies={}) {
   const keyframeHost=dependencies.keyframeHost??createKeyframeHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'));
   const visualHost=dependencies.visualHost??createVisualHost(exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),exec=>exec?.agent?.ctx?.get?.('llm')??ctx.get?.('llm'));
   const referenceAnalysis=dependencies.referenceAnalysis??createReferenceVideoAnalysis({getAttachments:exec=>exec?.agent?.ctx?.get?.('attachments')??ctx.get?.('attachments'),host:visualHost});
+  const flat=dependencies.productionTools===true;
   const drafts=dependencies.drafts??createDirectorDrafts();
   const intent=dependencies.intent??createDirectorIntent();
   const guides=createGuideDelivery(draftGuide);
@@ -95,7 +98,11 @@ export function makeTools(ctx,config={},dependencies={}) {
     const owner=sessionOwner(exec);
     drafts.assertCreation?.(args.draftId,owner,intent.creationId?.(exec));
     try{
-      const result=guideResult(owner,drafts[method](args,owner));
+      // Accept already decoded calls from older host sessions, but never
+      // advertise nested array inputs in the production schema.
+      const legacy=Object.hasOwn(args,method==='batch'?'packets':'fields');
+      const single=flat&&!legacy&&method!=='outline';
+      const result=guideResult(owner,single?drafts.patch(flatInput(method,args),owner):drafts[method](args,owner));
       return recovery.track(owner,args.draftId,'write',result);
     }
     catch(error){
@@ -215,13 +222,23 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_draft_fields',
-      description:'只查当前缺少的1–4个模块，已返回字段不重复。后续阶段自动提供。上下文丢失可 refresh=true 重取。禁止试写探测。',
-      parameters:object({...draftGuide.parameters.properties,refresh:{type:'boolean'}},['sections']),
+      description:flat?'传单个 section 名称。已返回字段不重复，上下文丢失可 refresh=true。':'只查当前缺少的1–4个模块，已返回字段不重复。后续阶段自动提供。上下文丢失可 refresh=true 重取。禁止试写探测。',
+      parameters:flat?object({section:scalarPatch.properties.section,refresh:{type:'boolean'}},['section']):object({...draftGuide.parameters.properties,refresh:{type:'boolean'}},['sections']),
       execute(args,exec){
         guard(exec,ctx);
         let owner;
         try{owner=sessionOwner(exec);}catch{/* No identity: never share cached fields. */}
-        return guides.query(owner,args);
+        if(flat&&args?.section!==undefined){
+          const {section,...rest}=args;
+          if(Object.hasOwn(rest,'sections'))throw Error('只传 section');
+          args={...rest,sections:[section]};
+        }
+        const result=guides.query(owner,args);
+        if(!flat||!result.example)return result;
+        const {fields,...base}=result.example;
+        const field=fields[0];
+        const op=field.texts?{path:field.path+'.0',text:field.texts[0]}:field;
+        return {...result,usage:flatUsage+'示例用于 draft_patch，须补真实 draftId。',example:{...base,...op}};
       },
     },
     {
@@ -238,14 +255,14 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_draft_patch',output:draftWriteOutput,
-      description:'字段不明先查 cgi_director_draft_fields。单模块首选 values 扁平键值，尤其 visualDesign 按候选案分次写。分段或删除才改用 fields 数组。必须使用真实 draftId。section 选模块，重复条目用 entryId。shot/effect/motionEvent 也可用 shotNo 从1连续编号，自动关联 shot_1 等，按镜头 endMs 推导相邻起点。'+writeInstructions+'path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 和首镜误填的 handoff 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。committed=false 按 retry 处理：resend_patch 修正后重发本次全部字段，split_request 拆小请求。传输结果未知先查 status 和 nextChunk。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
-      parameters:directorDraftPatchSchema,
+      description:flat?scalarDescription:'字段不明先查 cgi_director_draft_fields。微包回退与定点修复方式，必须使用真实 draftId。section 选模块，重复条目用 entryId。shot/effect/motionEvent 也可用 shotNo 从1连续编号，自动关联 shot_1 等，按镜头 endMs 推导相邻起点。'+writeInstructions+'path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 和首镜误填的 handoff 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。committed=false 按 retry 处理：resend_patch 修正后重发本次全部字段，split_request 拆小请求。传输结果未知先查 status 和 nextChunk。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
+      parameters:flat?scalarPatch:directorDraftPatchSchema,
       execute(args,exec){return writeDraft('patch',args,exec);},
     },
     {
       name:'cgi_director_draft_batch',output:draftWriteOutput,
-      description:'未知路径或枚举先查 cgi_director_draft_fields。初稿后同一草稿合并多镜 packets，subject/location 必须各传 entryId，优先 values 扁平键值，分段和删除用 fields。'+writeInstructions+'原子写入。resend_batch 修正后整批重发，split_request 拆小请求。JSON传输失败查 status 再用微包。无生成或计费。',
-      parameters:directorDraftBatchSchema,
+      description:flat?flatDescription:'未知路径或枚举先查 cgi_director_draft_fields。同一草稿合并多镜 packets，优先 values 扁平键值，分段和删除用 fields。'+writeInstructions+'原子写入。resend_batch 修正后整批重发，split_request 拆小请求。JSON传输失败查 status 再用微包。无生成或计费。',
+      parameters:flat?flatBatch:directorDraftBatchSchema,
       execute(args,exec){return writeDraft('batch',args,exec);},
     },
     {
@@ -350,7 +367,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     parameters:object({action:{type:'string',enum:['status']},draftId:str},['action','draftId']),
     execute(a,e){if(a?.action!=='status')throw Error('请使用新版短字段草稿入口');return t.execute(a,e);}
   }:t):toolList;
-  return [...exposed.map(t=>performance.wrap(t)),{name:'cgi_performance_report',description:'只读当前会话请求至首次原片交付、工具耗时与JSON字符/字节聚合指标；非模型token或供应商测速，不联网、不计费。',parameters:object({},[]),execute(_a,e){guard(e,ctx);return performance.report(sessionOwner(e));}}];
+  return [...exposed.map(t=>performance.wrap(flat?productionInput(t):t)),{name:'cgi_performance_report',description:'只读当前会话请求至首次原片交付、工具耗时与JSON字符/字节聚合指标；非模型token或供应商测速，不联网、不计费。',parameters:object({},[]),execute(_a,e){guard(e,ctx);return performance.report(sessionOwner(e));}}];
 }
 export function mount(ctx,config={},dependencies={}) {
   const cleanups=[];
