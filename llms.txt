@@ -1,0 +1,16 @@
+# MetaOntic CGI
+
+> MetaOntic CGI (dsh-metaontic-cgi) is a DeepSeek Harness (DSH) plugin for creating CGI product ads. Its CGI Commercial Director (CGI广告导演) plans scripts, shots and optional keyframe previews. Seedance generates video from text or supported reference images after approval.
+
+## Product
+
+- [Core capabilities in Chinese](https://github.com/wxsimon2022/dsh-metaontic-cgi/blob/master/README.md): 商品创意、脚本分镜、关键帧预演、文生视频、图生视频与成片检查。
+- [FAQ](https://github.com/wxsimon2022/dsh-metaontic-cgi/blob/master/docs/FAQ.md): Example request, reference image limitations, shot counts, approvals and revisions.
+- [npm package](https://www.npmjs.com/package/dsh-metaontic-cgi): Published versions and package identity.
+
+## Technical references
+
+- [Production workflow](https://github.com/wxsimon2022/dsh-metaontic-cgi/blob/master/docs/PRODUCTION.md): Provider configuration, product evidence, media delivery and generation controls.
+- [Architecture](https://github.com/wxsimon2022/dsh-metaontic-cgi/blob/master/docs/ARCHITECTURE.md): Single-agent architecture and host integration.
+- [Changelog](https://github.com/wxsimon2022/dsh-metaontic-cgi/blob/master/docs/CHANGELOG.md): Development history. Unreleased changes may differ from the published package.
+- [Migration](https://github.com/wxsimon2022/dsh-metaontic-cgi/blob/master/docs/MIGRATION.md): MetaOntic Film is a separate package. Credentials and projects do not migrate automatically.
