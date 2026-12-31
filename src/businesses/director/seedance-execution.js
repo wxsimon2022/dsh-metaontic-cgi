@@ -1,3 +1,4 @@
+import {soundPlan,segmentSound,sceneSound} from './sound-direction.js';
 import {layoutRequested} from './commercial-gates.js';
 import {executionProfile,currentCompiler} from './compiler-versions.js';
 import {sensoryDirection,soundAllowed} from './commercial-direction.js';
@@ -57,7 +58,8 @@ export function compileSeedanceExecution({profile,story,brief,treatment,group,id
   const commonGuard=shots.length>1&&shots[0].beat?.physicalGuard&&shots.every(s=>s.beat?.physicalGuard===shots[0].beat.physicalGuard)?shots[0].beat.physicalGuard:null;
   // Remove only a complete, exact guidance value already embedded in a
   // more specific authored art lock. No fuzzy similarity or content loss.
-  const {commercial,timed,layered,fullFrame}=executionProfile(version);
+  const {commercial,timed,layered,fullFrame,soundDirection}=executionProfile(version);
+  const mix=soundDirection?soundPlan(brief,story,treatment):null;
   const sensory=commercial?sensoryDirection(brief.qualityProfile?.industry):null;
   if(fullFrame&&sensory)sensory.material+='。'+sensory.camera;
   const artValues=new Set(Object.values(a));
@@ -133,9 +135,10 @@ export function compileSeedanceExecution({profile,story,brief,treatment,group,id
     // Dialogue and narration must never be deduplicated between shots.
     if(brief.decision.generateAudio){
       const track=[];
-      if(commercial&&s.id===d.climaxShotId&&soundAllowed(brief)&&e?.turnMs!=null)
+      if(!mix&&commercial&&s.id===d.climaxShotId&&soundAllowed(brief)&&e?.turnMs!=null)
         track.push(sec(e.turnMs-base)+'秒同步转折，前收弱、动作处突出原有声响、随后衰减，避让人声。');
-      if(s.sound)track.push('现场声音：'+s.sound+'。');
+      const scene=s.sound&&sceneSound(mix,s.sound);
+      if(scene)track.push('现场声音：'+scene+'。');
       if(s.narration)track.push('画外旁白（仅朗读原文）：“'+s.narration+'”');
       for(const dialogue of s.dialogue)track.push('说话人「'+subjects.get(dialogue.speakerId).name+'」'+(dialogue.delivery?'（'+dialogue.delivery+'）':'')+'：“'+dialogue.line+'”');
       const readings=voicePromptLines(s,brief.request);
@@ -149,8 +152,9 @@ export function compileSeedanceExecution({profile,story,brief,treatment,group,id
     lines.push(details.filter(Boolean).join(timed?'':' '));
   }
   if(layered){
-    const sound=timed&&(shots.some(s=>s.narration||s.dialogue.length)||commercial&&soundAllowed(brief)&&shots.some(s=>s.sound||s.id===d.climaxShotId))&&/^(无原生音频|全片静音|无声|无旁白)[。！]?$/.test(treatment.soundDesign)?'按已确认声音轨执行':treatment.soundDesign;
-    if(brief.decision.generateAudio)lines.push('【声音 AUDIO】'+sound+'。只在指定时间段逐字朗读原文，按用户语言/口音，其他时间不自行加入旁白、人声歌词；音乐和拟音不盖过语音。',...audio);
+    const sound=mix?segmentSound(mix,shots,treatment.soundDesign):timed&&(shots.some(s=>s.narration||s.dialogue.length)||commercial&&soundAllowed(brief)&&shots.some(s=>s.sound||s.id===d.climaxShotId))&&/^(无原生音频|全片静音|无声|无旁白)[。！]?$/.test(treatment.soundDesign)?'按已确认声音轨执行':treatment.soundDesign;
+    if(mix)lines.push('【声音 AUDIO】'+sound+'。'+(shots.some(s=>s.narration||s.dialogue.length)?'仅按时逐字朗读原文，遵循用户语言与口音，不加歌词。':'无人声、无歌词。'),...audio);
+    else if(brief.decision.generateAudio)lines.push('【声音 AUDIO】'+sound+'。只在指定时间段逐字朗读原文，按用户语言/口音，其他时间不自行加入旁白、人声歌词；音乐和拟音不盖过语音。',...audio);
     lines.push('【执行边界 GUARDS】同一商品、真实材质、动作中态及跨镜交接；特效不遮主体；不新增动作、商品、文字、商标、候选创意或未知内部/产地。');
   }else if(brief.decision.generateAudio)lines.push('声音整体设计：'+treatment.soundDesign+'。不得新增台词。');
   return lines.join('\n');

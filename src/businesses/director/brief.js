@@ -1,3 +1,4 @@
+import {soundBrief,soundPolicy} from './sound-direction.js';
 import {treatmentTextLimit} from './schema.js';
 import {recommendPreviewMode} from './product-visual-contract.js';
 import {normalizePronunciations} from './voice-design.js';
@@ -120,11 +121,12 @@ export function recommendBrief(input,route=null){
   const request=normalizeRequest(input);
   const explicit=explicitGoalDuration(request.goal);
   if(explicit!==null&&!own(request,'durationSeconds'))request.durationSeconds=explicit;
+  const policy=soundPolicy(request);
   const defaults={
     durationSeconds:null, // explicit user preference, never a director default
     ratio:null, // a creative composition decision reserved for the user
     resolution:'480p',
-    generateAudio:!!request.narration||request.dialogue.length>0||request.scene==='dialogue'||route?.allowAudio===true,
+    generateAudio:!policy.silent&&(!!request.narration||request.dialogue.length>0||request.scene==='dialogue'||route?.allowAudio===true),
   };
   if(route){
     if(!route.resolutions.includes(defaults.resolution))defaults.resolution=route.resolutions[0];
@@ -138,6 +140,7 @@ export function recommendBrief(input,route=null){
   const blockers=request.unresolved.map(message=>({code:'NEEDS_CLARIFICATION',message}));
   const block=(code,message,options)=>blockers.push({code,message,...(options?{options}:{})});
   const warnings=[];
+  if(policy.silent&&decision.generateAudio)block('SILENT_AUDIO_CONFLICT','静音要求与原生音频开启冲突，请关闭原生音频。');
   if(request.referenceStyleRequired&&!request.referenceStyleProfileId)block('REFERENCE_STYLE_PROFILE_REQUIRED','用户要求参考视频风格，先解析真实参考并关联档案；不可静默改为无参考原创。');
   if(explicit!==null&&explicit!==decision.durationSeconds)block('DURATION_TEXT_MISMATCH','简报片长与目标原文中的明确片长不一致，请保留 '+explicit+' 秒或确认用户已修改片长。');
   const ratioOptions=route?route.ratios.filter(r=>VIDEO_RATIOS.includes(r)):[...VIDEO_RATIOS];
@@ -173,7 +176,7 @@ export function recommendBrief(input,route=null){
   const creativeDirection=recommendCreativeDirection(request);
   const visualDirection=recommendVisualDirection(request,creativeDirection.type),cgiCreativeRoutes=recommendCgiRoutes(request,visualDirection),qualityProfile=recommendCgiQualityProfile(request,visualDirection);
   const productCognition=recommendProductCognition(request);
-  return {request,decision,sources,ratioOptions,durationOptions,creativeDirection,visualDirection,...(productCognition?{productCognition}:{}),...(visualDirection.approach==='cgi_tvc'?{industryVisualGuidance:recommendCgiIndustry(request)}:{}),...(cgiCreativeRoutes?{cgiCreativeRoutes}:{}),...(qualityProfile?{qualityProfile}:{}),modelFamily:route?.family??'unknown',model:route?.model??null,
+  return {request,decision,sources,ratioOptions,durationOptions,creativeDirection,visualDirection,...(productCognition?{productCognition}:{}),...(visualDirection.approach==='cgi_tvc'?{industryVisualGuidance:recommendCgiIndustry(request)}:{}),...(cgiCreativeRoutes?{cgiCreativeRoutes}:{}),...(qualityProfile?{qualityProfile,...(decision.generateAudio?{soundDirection:soundBrief(request,qualityProfile.industry)}:{})}:{}),modelFamily:route?.family??'unknown',model:route?.model??null,
     ...(visualDirection.approach==='cgi_tvc'?{visualPreview:previewOptions(request,route,windows?.requestCount===1&&decision.durationSeconds<=15)}:{}),
     plannedRequestCount:windows?.requestCount??null,windows:windows?.windows??null,speechBudgetSeconds:speechBudget,blockers,warnings,
     notice:'推荐值不是用户授权；实际制作时必须集中展示并通过方案审核，之后仍独立确认费用。'};

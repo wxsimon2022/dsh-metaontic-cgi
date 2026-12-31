@@ -43,7 +43,7 @@ test('编译器精简实际发送文本：完整规格、真实图作用、用�
   p.groups=[{id:'seg1',shotIds:p.shots.map(s=>s.id),referenceIds:['style','identity']}];
   const a=compile(s),b=compile(s,{compilerMode:'legacy'}),prompt=a.spec.plan.segments[0].prompt;
   assert.deepEqual(a.spec.quality.issues.filter(i=>i.severity==='error'),[]);
-  assert.equal(a.spec.compilerVersion,'seedance-storyboard-v21');assert.equal(a.spec.plan.totalDurationMs,10000);assert.equal(a.spec.plan.segments.length,1);
+  assert.equal(a.spec.compilerVersion,'seedance-storyboard-v22');assert.equal(a.spec.plan.totalDurationMs,10000);assert.equal(a.spec.plan.segments.length,1);
   assert.ok(prompt.length<b.spec.plan.segments[0].prompt.length*.8);
   assert.match(prompt,/@图片1 仅作为本段光色与构图倾向参考/);assert.match(prompt,/商品整品身份优先锁定：@图片2/);
   assert.ok(prompt.includes('不得增加人物'));assert.ok(prompt.includes('不得出现包装'));

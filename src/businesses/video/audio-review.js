@@ -39,3 +39,24 @@ export function listeningChecklist(script,signal){
       check:'实际播放，核对原文、商品名/地名、语速、吞字与声画配合'};
   });
 }
+
+// The authored turn is project-relative. The downloaded file starts at zero.
+export function soundReview(plan,segment,signal,spoken){
+  const {startMs,endMs}=segment;
+  const prompts=[];
+  if(plan.score)prompts.push('试听配乐（'+plan.style+'）：层次是否随画面变化，是否平淡或突兀？');
+  if(plan.effects)prompts.push('核对拟音与实际材质、接触和空间是否相符。');
+  if(spoken&&(plan.effects||plan.score))prompts.push('台词是否清楚，配乐或拟音有没有盖住人声？');
+  if(plan.score&&plan.heroMs>=startMs&&plan.heroMs<endMs)prompts.push('尾镜是否呼应开场音色并自然结束？');
+  const turn=plan.turnMs;
+  if((plan.effects||plan.score)&&turn!=null&&turn>=startMs&&turn<endMs){
+    const local=turn-startMs;
+    prompts.push('在本段 '+local/1000+' 秒附近听辨转折是否与画面同步。');
+    if(signal?.intervals?.some(i=>i.startMs<=local&&local<i.endMs))
+      prompts.push('计划转折落在低电平区间，核对是否为有意留白。');
+  }
+  if(signal?.status!=='signal_measured')prompts.push('未取得信号检测结果，请播放原片听辨。');
+  else if(signal.intervals.some(i=>i.endMs-i.startMs>=(endMs-startMs)*.4))
+    prompts.push('存在连续低电平超过或达到段长四成的区间，请试听是否意外缺声。');
+  return prompts;
+}

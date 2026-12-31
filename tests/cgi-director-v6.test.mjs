@@ -68,7 +68,7 @@ test('编译器 v20 分层画面/声音且知情约束、真实转折、逐字�
   const s=modern();s.creative.request.generateAudio=true;s.creative.request.narration='天水花牛。';
   s.creative.request.pronunciations=[{term:'花牛',reading:'hua1 niu2'}];s.creative.request.constraints=['不得增加包装'];
   s.storyboard.shots[0].narration='天水花牛。';
-  const a=compileDirectorSource(s,cfg.route,{compilerMode:'previous'}),b=compileDirectorSource(s,cfg.route,{compilerMode:'v19'});
+  const a=compileDirectorSource(s,cfg.route,{compilerMode:'v20'}),b=compileDirectorSource(s,cfg.route,{compilerMode:'v19'});
   assert.equal(a.spec.compilerVersion,'seedance-storyboard-v20');assert.equal(b.spec.compilerVersion,'seedance-storyboard-v19');
   assert(compilerPair({spec:a.spec,route:cfg.route,binding:cfg.binding},{spec:b.spec,route:cfg.route,binding:cfg.binding}));
   const p=a.spec.plan.segments[0].prompt;for(const label of ['SUBJECT','ART','TIMELINE','CAMERA','AUDIO','GUARDS'])assert(p.includes(label));
