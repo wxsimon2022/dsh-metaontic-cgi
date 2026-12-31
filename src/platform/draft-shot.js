@@ -21,6 +21,14 @@ for(const [section,paths] of [['shot',shotPaths],['motionEvent',motionPaths]]){
     fields.set(key,{section,path});
   }
 }
+// Optional self-contained effect. Do not infer the effect from camera motion,
+// or replace an existing effect when only the shot is being edited.
+const effectFields={effectTechnique:'technique',effectElement:'element',effectMotion:'motion',
+  effectStart:'startState',effectEnd:'endState',effectGuard:'guard'};
+for(const [key,path] of Object.entries(effectFields)){
+  properties[key]=parts.effect.properties[path];
+  fields.set(key,{section:'effect',path});
+}
 export const shotSchema={type:'object',additionalProperties:false,properties,
   required:['draftId','shotNo','subjectId','role','purpose','action','exitState','size','angle','movement','path',
     'composition','focus','subjectMotion','viewerEffect','emotion','kind','carrier','element','trajectory','tempo','midState']};
@@ -31,6 +39,12 @@ export function shotBatch(input){
   if(input.visibleChange===undefined&&input.action?.length>properties.visibleChange.maxLength)
     fail('action 过长，请单独填写 visibleChange');
   const values={shot:{subjectIds:[input.subjectId],'beat.roles':[input.role]},motionEvent:{}};
+  const effectKeys=Object.keys(effectFields);
+  if(effectKeys.some(key=>Object.hasOwn(input,key))){
+    const missing=effectKeys.filter(key=>!Object.hasOwn(input,key));
+    if(missing.length)fail('合写效果缺少 '+missing.join('、')+'。补齐或将效果分开写入。');
+    values.effect={};
+  }
   for(const [key,v] of Object.entries(input)){
     if(!Object.hasOwn(properties,key)||typeof v!==(properties[key].type==='integer'?'number':'string'))
       fail('只传已定义的单层镜头字段，请核对 '+key);

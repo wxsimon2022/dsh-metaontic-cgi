@@ -43,7 +43,14 @@ export function missingOpeningEffect(story,duration){
   const early=story.shots.filter(shot=>Number.isInteger(shot.startMs)&&shot.startMs<=limit).sort((a,b)=>a.startMs-b.startMs);
   if(!early.length||design.effects?.some(e=>dynamicEffect(e)&&early.some(s=>s.id===e.shotId)))return;
   const ids=early.map(s=>s.id).slice(0,5);
-  return {id:ids[0],ids,limit,message:'开场缺少独立动态效果。请在起点不晚于 '+limit+' 毫秒的镜头（'+ids.join('、')+'）中设计商品关联动作，若商品静止而周围运动，subjectMotion 用 environment。同步分镜并单独写 effect 的 technique、element、motion、startState、endState、guard。仅改 action、motionEvent 或用扫光、微距、普通感官动作均不满足。'};
+  return {id:ids[0],ids,limit,message:'开场缺少独立动态效果。请在起点不晚于 '+limit+' 毫秒的镜头（'+ids.join('、')+'）中设计商品关联动作，若商品静止而周围运动，subjectMotion 用 environment。同步分镜并补齐 effect 的 technique、element、motion、startState、endState、guard。仅改 action、motionEvent 或用扫光、微距、普通感官动作均不满足。'};
+}
+// Share deterministic checks with incremental writes. Missing fields can
+// arrive later and are handled by the complete storyboard schema.
+export function checkEffect(e,shot,add){
+  if((e.startState&&e.endState&&compact(e.startState)===compact(e.endState))||[e.element,e.motion,e.guard].some(v=>generic.test(compact(v))))
+      add('VISUAL_EFFECT_GENERIC','error','效果没有具体载体、变化或可辨识结束态。','描述是什么元素、如何有序运动、如何结束及禁止变形；不要只写特效术语。',[e.shotId]);
+  if(e.technique&&shot.beat?.subjectMotion==='still'&&e.technique!=='light_reveal')add('VISUAL_EFFECT_STILL_CONFLICT','error','逐镜动态特效与有意静止的节拍冲突。','商品静止、周围特效运动时用 subjectMotion=environment，并在 visibleChange 写明变化；主体运动用 subject；全静止则移除此动效。',[e.shotId]);
 }
 export function assessVisualDesign(story,brief,direction,add){
   const design=story.visualDesign,required=direction.commercialDesignRequired;
@@ -90,10 +97,8 @@ export function assessVisualDesign(story,brief,direction,add){
   }
   for(const e of effects){
     const shot=shots.get(e.shotId);
-    if(compact(e.startState)===compact(e.endState)||[e.element,e.motion,e.guard].some(v=>generic.test(compact(v))))
-      add('VISUAL_EFFECT_GENERIC','error','效果没有具体载体、变化或可辨识结束态。','描述是什么元素、如何有序运动、如何结束及禁止变形；不要只写特效术语。',[e.shotId]);
+    checkEffect(e,shot,add);
     if(shot.endMs-shot.startMs<800)add('VISUAL_EFFECT_SHORT','warning','复杂动效镜头不到0.8秒，可能不可读。','简化或调整节拍，不自动拆分付费任务。',[e.shotId]);
-    if(shot.beat?.subjectMotion==='still'&&e.technique!=='light_reveal')add('VISUAL_EFFECT_STILL_CONFLICT','error','逐镜动态特效与有意静止的节拍冲突。','商品静止、周围特效运动时用 subjectMotion=environment，并在 visibleChange 写明变化；主体运动用 subject；全静止则移除此动效。',[e.shotId]);
   }
   return {recommended:direction.approach,approach:design.approach,designed:true,climaxShotId:climax.id,heroShotId:hero.id,typography:design.typography,
     notice:'仅检查提示词规划中的效果、高潮和主视觉契约，不验证特效渲染、模型执行、文字或实际视频质量。'};

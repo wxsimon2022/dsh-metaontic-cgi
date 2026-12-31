@@ -13,6 +13,6 @@ export function recommendShotPacing(request,seconds,visual){
   const interpolate=k=>lower?Math.round(lower[k]+(upper[k]-lower[k])*(seconds-lower[0])/(upper[0]-lower[0])):upper[k];
   const min=interpolate(1),max=interpolate(2),preferred=interpolate(3);
   return {mode:'suggested',min,max,preferred,
-    ...(seconds===15?{rhythm:'前三秒由商品特征触发可见变化，同时建立辨识。中段每镜增加信息，避免连续推拉环绕。高潮后尽快收束，主视觉通常留 1–2 秒，不重复展示同一落点。',exampleEndMs:[1500,3000,5200,7500,10700,13000,15000]}:{}),
+    ...(seconds===15?{rhythm:'前三秒由商品特征触发可见变化，同时建立辨识。开场与高潮优先合写动态效果。中段每镜增加信息，避免连续推拉环绕。高潮后尽快收束，主视觉通常留 1–2 秒，不重复展示同一落点。',exampleEndMs:[1500,3000,5200,7500,10700,13000,15000]}:{}),
     notice:seconds+' 秒建议 '+min+'–'+max+' 镜，优先 '+preferred+' 镜。按商品特征、动作可读性和创意调整。每镜新增信息，保持主体、光向和运动连续。镜数不等于生成段数。'};
 }

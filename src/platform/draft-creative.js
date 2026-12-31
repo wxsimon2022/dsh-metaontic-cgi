@@ -1,5 +1,5 @@
 import {recommendShotPacing} from '../businesses/director/shot-pacing.js';
-import {missingOpeningEffect} from '../businesses/director/visual-direction.js';
+import {checkEffect,missingOpeningEffect} from '../businesses/director/visual-direction.js';
 import {cleanEvidenceText} from '../businesses/director/product-knowledge.js';
 import {decideAds,decisionLimits} from '../businesses/director/ad-decision.js';
 import {parts} from './draft-contract.js';
@@ -76,6 +76,15 @@ export function creativeWarnings({storyboard:s,creative,title}){
   const heroId=v?.heroShotId??s.campaign?.heroShotId;
   const hero=events.find(e=>e.shotId===heroId);
   const end=creative.request.durationSeconds*1000;
+  for(const effect of v?.effects??[]){
+    const shot=s.shots.find(x=>x.id===effect.shotId);
+    if(!shot)continue;
+    const climax=shot.id===v.climaxShotId;
+    if(climax&&selected?.technique&&effect.technique&&effect.technique!==selected.technique)
+      add('CREATIVE_SELECTED_NOT_EXECUTED','effect.'+shot.id+'.technique','高潮效果与选中候选不一致，请同步候选与实际动作。');
+    checkEffect({...effect,technique:effect.technique??(climax?selected?.technique:undefined)},shot,
+      (code,_severity,_message,advice)=>add(code,code==='VISUAL_EFFECT_STILL_CONFLICT'?'shot.'+shot.id+'.beat.subjectMotion':'effect.'+shot.id,advice));
+  }
   const gap=missingOpeningEffect(s,end);
   if(gap&&s.shots.some(shot=>shot.id===gap.id&&shot.action))add('CGI_HOOK_TOO_LATE','effect.'+gap.id+'.technique',gap.message);
   // Advisory only. A requested pace, reference or shot count takes priority.

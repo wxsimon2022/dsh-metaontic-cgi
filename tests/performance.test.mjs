@@ -109,3 +109,29 @@ test('首份脚本与首份时间轴分开计时，未提交写入不计入',()=
   assert.equal(timeline.firstTimelineMs,166);
   assert.equal(timeline.firstPlanMs,undefined);
 });
+
+test('分镜和方案三分钟目标分别计数，首轮校验按创作去重，未完成不冒报',()=>{
+  let now=0,creationId='a'.repeat(36);
+  const tracker=createPerformanceTracker({clock:()=>now,creationIdFor:()=>creationId});
+  const exec={agent:{session:{id:'planning'}}};
+  const call=(name,result)=>tracker.wrap({name,execute:()=>result}).execute({},exec);
+  const report=()=>tracker.report(sessionOwner(exec));
+  const compile=readyForReview=>call('cgi_director_compile_draft',{quality:{readyForReview}});
+  assert.equal(report().planning.firstPassPercent,null);
+  call('cgi_director_brief',{creationId});
+  now=180000;
+  call('cgi_director_draft_shot',{committed:true,scriptPreview:{kind:'timeline'}});
+  call('cgi_director_compile_draft',{status:'needs_revision'});
+  now++;
+  compile(true);
+  assert.deepEqual(report().creations[creationId].checks,{attempts:2,firstPassed:false});
+  creationId='b'.repeat(36);
+  call('cgi_director_brief',{creationId});
+  compile(true);
+  compile(false);
+  creationId='c'.repeat(36);
+  call('cgi_director_brief',{creationId});
+  call('cgi_director_draft_patch',{committed:false});
+  assert.deepEqual(report().planning,{targetMs:180000,timeline:{completed:1,withinTarget:1},
+    reviewable:{completed:2,withinTarget:1},checked:2,firstPassed:1,firstPassPercent:50});
+});

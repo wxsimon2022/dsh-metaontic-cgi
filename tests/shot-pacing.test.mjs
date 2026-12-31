@@ -109,3 +109,32 @@ test('前三镜重复运镜和长静帧只作提醒，尊重用户指定的节�
   source.creative.request.constraints=['全程慢节奏'];
   assert.ok(!codes().some(code=>code.endsWith('_PACING')));
 });
+
+test('合写效果任一字段出错整镜回滚，合法写入即时提示效果冲突，省略字段保留原效果',async()=>{
+  const drafts=createDirectorDrafts(),exec={agent:{session:{id:'effects',header:{agentPreset:'metaontic-cgi-director'}}}};
+  const tools=makeTools({}, {},{productionTools:true,drafts});
+  const run=(name,args)=>tools.find(t=>t.name==='cgi_director_'+name).execute(args,exec);
+  const source=sevenShots();
+  await run('brief',source.creative.request);
+  const {draftId}=run('draft_open',{title:'镜头与效果'});
+  const read=()=>drafts.read(draftId,sessionOwner(exec)).storyboard;
+  const {id,startMs,subjectIds,beat,camera,...rest}=source.storyboard.shots[0];
+  const {roles,...details}=beat;
+  const {shotId,causality,handoff,...event}=source.storyboard.visualDesign.motionDesign.events[0];
+  const input={draftId,shotNo:1,subjectId:subjectIds[0],role:roles[0],...rest,...camera,...details,...event,...causality,subjectMotion:'still'};
+  const effect={effectTechnique:'particles',effectElement:'外部金砂',effectMotion:'从果肩向两侧展开',
+    effectStart:'沙粒排成一线',effectEnd:'沙粒排成一线',effectGuard:'果实外形保持不变'};
+  const before=read();
+  assert.equal(run('draft_shot',{...input,effectTechnique:'particles'}).committed,false);
+  assert.equal(run('draft_shot',{...input,...effect,effectTechnique:'wrong'}).committed,false);
+  assert.deepEqual(read(),before);
+  const result=run('draft_shot',{...input,...effect});
+  assert.equal(result.committed,true);
+  for(const code of ['VISUAL_EFFECT_GENERIC','VISUAL_EFFECT_STILL_CONFLICT'])
+    assert.ok(result.creativeWarnings.some(w=>w.code===code));
+  assert.equal(read().visualDesign.effects[0].shotId,'shot_1');
+  const fix={...input,...effect,subjectMotion:'environment',effectEnd:'外部细沙分散到圆台两侧'};
+  assert.equal(run('draft_shot',fix).committed,true);
+  assert.equal(run('draft_shot',{...input,subjectMotion:'environment'}).committed,true);
+  assert.equal(read().visualDesign.effects[0].endState,fix.effectEnd);
+});

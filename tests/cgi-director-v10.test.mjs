@@ -60,3 +60,12 @@ test('样本验收需同时有峰值两侧的帧和具名特征观察',()=>{
   Object.assign(row,{status:'issue',severity:'major',plannedShotIds:['peak']});
   assert.equal(commercialReview([row],[],decision).status,'rework');
 });
+
+test('悬浮和环绕不能单独替代商品转折，用户指定动作和真实特征带来的变化优先',()=>{
+  for(const action of ['果实悬空转动','金砂沿表面盘旋','光点环绕果肩']){
+    const s=design(action+'，展示紫色纵纹');
+    assert.match(decideAds(s,{}).winner.problems.join(''),/辅助/);
+    assert.deepEqual(decideAds(s,{goal:'指定'+action}).winner.problems,[]);
+    assert.deepEqual(decideAds(design(action+'，河道与紫色纵纹重合'),{}).winner.problems,[]);
+  }
+});

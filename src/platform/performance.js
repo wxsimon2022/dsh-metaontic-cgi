@@ -20,6 +20,18 @@ function recordDraft(group,result){
     reasons[code]=(reasons[code]??0)+1;
   }
 }
+// Count distinct creations, never retries. No percentage without a sample.
+function planningReport(traces){
+  const rows=[...traces.values()];
+  const checked=rows.filter(t=>t.checks),passed=checked.filter(t=>t.checks.firstPassed).length;
+  const targetMs=180000;
+  function timing(key){
+    const times=rows.map(t=>t.timeline?.[key]).filter(Number.isFinite);
+    return {completed:times.length,withinTarget:times.filter(ms=>ms<=targetMs).length};
+  }
+  return {targetMs,timeline:timing('firstTimelineMs'),reviewable:timing('firstPlanMs'),
+    checked:checked.length,firstPassed:passed,firstPassPercent:checked.length?Math.round(passed*1000/checked.length)/10:null};
+}
 export function createPerformanceTracker({clock=()=>performance.now(),epoch=performance.timeOrigin,capacity=48,creationIdFor=()=>null}={}){
   const sessions=new Map(),creations=new Map();
   // Keep host timestamps out of the tool response and the exported report.
@@ -72,6 +84,11 @@ export function createPerformanceTracker({clock=()=>performance.now(),epoch=perf
         if(!scoped){if(creations.size>=capacity)creations.delete(creations.keys().next().value);scoped=new Map();creations.set(owner,scoped);}
         const trace=scoped.get(creationId)??{calls:0,wallMs:0,inputBytes:0,outputBytes:0,failures:0,businessBlocks:0,phases:{}};
         if(!failed)milestone(trace,name,start,end,result);
+        if(!failed&&['cgi_director_compile','cgi_director_compile_draft'].includes(name)&&
+            (typeof result?.quality?.readyForReview==='boolean'||result?.status==='needs_revision')){
+          trace.checks??={attempts:0,firstPassed:result?.quality?.readyForReview===true};
+          trace.checks.attempts++;
+        }
         const stage=trace.phases[key]??{calls:0,wallMs:0};
         if(key==='draft')recordDraft(stage,result);
         stage.calls++;stage.wallMs+=ms;trace.phases[key]=stage;
@@ -94,5 +111,6 @@ export function createPerformanceTracker({clock=()=>performance.now(),epoch=perf
     }};
   }
   return {wrap,markBrief,report(owner){const phases=Object.fromEntries(sessions.get(owner)??[]);
-    return {phases:structuredClone(phases),creations:structuredClone(Object.fromEntries(creations.get(owner)??[])),scope:'当前会话、当前插件运行期。timeline 从首次简报所在轮的用户消息起算，缺少时间时从简报调用起算，briefToScriptMs 单独统计首次简报返回到首稿的间隔。记录首次简报、脚本、可审核方案和首次返回原片的实际间隔，含等待与工具间隔。wallMs 为工具耗时之和，并行会重复计时。failures 仅统计异常。字节与字符仅表示工具 JSON 体积，不代表模型 tokens。'};},clear:()=>{sessions.clear();creations.clear();}};
+    const traces=creations.get(owner)??new Map();
+    return {phases:structuredClone(phases),creations:structuredClone(Object.fromEntries(traces)),planning:planningReport(traces),scope:'当前会话、当前插件运行期。planning 统计保留的最多 8 次创作，时间轴与可审核方案分别按 180 秒统计已完成样本，首次通过率只统计取得校验结果的创作。timeline 从首次简报所在轮的用户消息起算，缺少时间时从简报调用起算，briefToScriptMs 单独统计首次简报返回到首稿的间隔。记录首次简报、脚本、可审核方案和首次返回原片的实际间隔，含等待与工具间隔。wallMs 为工具耗时之和，并行会重复计时。failures 仅统计异常。字节与字符仅表示工具 JSON 体积，不代表模型 tokens。'};},clear:()=>{sessions.clear();creations.clear();}};
 }
