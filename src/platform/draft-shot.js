@@ -23,11 +23,13 @@ for(const [section,paths] of [['shot',shotPaths],['motionEvent',motionPaths]]){
 }
 export const shotSchema={type:'object',additionalProperties:false,properties,
   required:['draftId','shotNo','subjectId','role','purpose','action','exitState','size','angle','movement','path',
-    'composition','focus','subjectMotion','visibleChange','viewerEffect','emotion','kind','carrier','element','trajectory','tempo','midState']};
+    'composition','focus','subjectMotion','viewerEffect','emotion','kind','carrier','element','trajectory','tempo','midState']};
 export function shotBatch(input){
   const fail=(message,large=false)=>{throw new DraftFieldError([{code:large?'DRAFT_LIMIT':'DRAFT_PACKET',message}],true,large);};
   if(Buffer.byteLength(JSON.stringify(input))>3200)fail('单镜超过 3200 UTF-8 字节，请按模块拆写',true);
   for(const key of shotSchema.required)if(!Object.hasOwn(input,key))fail('单镜缺少 '+key);
+  if(input.visibleChange===undefined&&input.action?.length>properties.visibleChange.maxLength)
+    fail('action 过长，请单独填写 visibleChange');
   const values={shot:{subjectIds:[input.subjectId],'beat.roles':[input.role]},motionEvent:{}};
   for(const [key,v] of Object.entries(input)){
     if(!Object.hasOwn(properties,key)||typeof v!==(properties[key].type==='integer'?'number':'string'))

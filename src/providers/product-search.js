@@ -68,6 +68,26 @@ async function bounded(parent,ms,work){
     return result;
   }finally{signal.removeEventListener('abort',cancel);}
 }
+// Read only local provider readiness. This cannot verify balance or run a query.
+export async function inspectSearch(service,settings,exec){
+  let provider;
+  try{provider=exec?.agent?.session?.requestContext?.()?.provider;}catch{}
+  async function inspect(channel){
+    let id=channel;
+    try{
+      const route=resolveSearch(service,channel,provider);
+      id=route.id;
+      const ok=await bounded(exec?.signal,1500,()=>route.ready());
+      return {channel:id,state:ok===true?'ready':ok===false?'not_ready':'unknown'};
+    }catch(error){
+      return {channel:id,state:'unavailable',diagnosis:searchDiagnosis(error,id)};
+    }
+  }
+  const primary=await inspect(settings.channel);
+  const alternate=settings.fallback&&alternateSearch(primary.channel);
+  return {status:'checked',primary,...(alternate?{backup:await inspect(alternate)}:{}),
+    notice:'仅检查本地配置，未发起搜索，无法确认余额或实际可用性。备用检索仍需单独弹窗授权。'};
+}
 const publicCodes=new Set(['DSH_WEB_UNAVAILABLE','DSH_WEB_NOT_READY','WEB_PROVIDER_ERROR','WEB_PROVIDER_UNAVAILABLE',
   'WEB_PROVIDER_MISCONFIGURED','WEB_PROVIDER_CREDENTIAL_MISSING','WEB_PROVIDER_CONFIGURED_MISSING','WEB_PROVIDER_CONFIGURED_UNAVAILABLE']);
 export async function runSearch({service,request,settings,exec,ask,timeoutMs}){

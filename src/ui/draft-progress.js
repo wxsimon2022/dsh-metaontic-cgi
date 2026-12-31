@@ -1,5 +1,5 @@
 import {accent,badge,card,caption,divider,dot,row,surface,wash} from './chat-styles.js';
-import {DRAFT_PROGRESS_KIND,progressText,scriptPreview,scriptRows,planPreview} from '../shared/draft-progress.js';
+import {DRAFT_PROGRESS_KIND,progressText,scriptPreview,scriptRows,planPreview,pausedPreview} from '../shared/draft-progress.js';
 
 function fromEvent(event){
   const d=event?.data,m=d?.message;
@@ -11,19 +11,27 @@ function fromEvent(event){
 }
 export const progressDefinition={
   kind:DRAFT_PROGRESS_KIND,target:'chat',
-  match(event){return fromEvent(event)?{id:'draft-progress:'+event.seq,role:'start'}:null;},
+  match(event){
+    if(!fromEvent(event))return null;
+    const d=event.data,id=d.meta.metaonticCgiDraftId;
+    const tracked=typeof id==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id);
+    return {id:'draft-progress:'+(tracked?d.turn+':'+id:event.seq),role:'start'};
+  },
   start(_context,{event}){
     const d=event.data,meta=d.meta;
     // DSH replay can omit the name and retain only the call ID and plugin metadata.
     const name=d.name??d.call?.name??d.message?.source?.name;
-    const plan=name===undefined||name==='cgi_director_compile_draft'?planPreview(meta?.metaonticCgiPlan):null;
-    return {seq:event.seq,turn:d.turn,summary:fromEvent(event),script:scriptPreview(meta?.metaonticCgiScript),plan};
+    const compile=name===undefined||name==='cgi_director_compile_draft';
+    const plan=compile?planPreview(meta?.metaonticCgiPlan):null;
+    const paused=compile&&!plan?pausedPreview(meta?.metaonticCgiPaused):null;
+    return {seq:event.seq,turn:d.turn,summary:fromEvent(event),script:scriptPreview(meta?.metaonticCgiScript),plan,paused};
   },
-  update(context){return context.state;},
+  // DSH calls update for later matches of the same start ID, including replay.
+  update(context,match){return match?.event?progressDefinition.start(context,match):context.state;},
   buildViewNode({key,id,state}){
     if(!progressText(state?.summary))return null;
     return {key,id,kind:DRAFT_PROGRESS_KIND,target:'chat',anchorSeq:state.seq,
-      location:{kind:'session'},visibility:'visible',data:{turn:state.turn,summary:state.summary,script:scriptPreview(state.script),plan:planPreview(state.plan)}};
+      location:{kind:'session'},visibility:'visible',data:{turn:state.turn,summary:state.summary,script:scriptPreview(state.script),plan:planPreview(state.plan),paused:pausedPreview(state.paused)}};
   },
 };
 
@@ -34,7 +42,7 @@ function durationStrip(h,script){
     }})));
 }
 
-function renderScript(h,script,plan){
+function renderScript(h,script,plan,progress){
   const timed=script.kind==='timeline';
   const title=plan?.title??(timed?'分镜草稿':'脚本初稿');
   const total=script.durationSeconds+' 秒'+(timed?' · '+script.lines.length+' 个镜头':'');
@@ -61,7 +69,7 @@ function renderScript(h,script,plan){
     h('span',{style:caption},plan?'分镜已通过校验，待确认方案与制作模式。尚未生成视频。':'草稿待校验，尚未生成视频。'));
   if(timed&&!plan)return h('details',{'aria-label':title,style:card},
     h('summary',{style:{cursor:'pointer',padding:'10px 16px',fontSize:13,background:surface}},
-      h('strong',{style:{marginRight:12}},title),h('span',{style:caption},total)),
+      h('strong',{style:{marginRight:12}},title),h('span',{style:caption},total+(progress?.match(/ · 建稿后 \d+ 秒$/)?.[0]??''))),
     list,footer);
   return h('section',{'aria-label':title,style:card},heading,list,footer);
 }
@@ -76,7 +84,18 @@ export function mountDraftProgress(scope,conversation,React){
     const plan=planPreview(node.data.plan);
     const script=plan?.script??scriptPreview(node.data.script);
     const h=React.createElement;
-    if(script)return renderScript(h,script,plan);
+    const paused=pausedPreview(node.data.paused);
+    if(paused&&!plan){
+      const specs=[paused.durationSeconds&&paused.durationSeconds+' 秒',paused.ratio,paused.shotCount+' 个镜头'].filter(Boolean);
+      return h('section',{role:'status',style:card},
+        h('header',{style:{...row,justifyContent:'space-between',background:surface,padding:'12px 16px'}},
+          h('strong',null,paused.title),h('span',{style:badge},'校验暂停')),
+        h('div',{style:{padding:'10px 16px'}},
+          h('div',{style:caption},specs.join(' · ')),
+          h('div',{style:{margin:'6px 0'}},paused.opening?'开场还需要与商品动作对应的动态效果。':'分镜仍有未通过的校验项。'),
+          h('div',{style:caption},'草稿已保留 · 本次尚未生成视频')));
+    }
+    if(script)return renderScript(h,script,plan,text);
     return h('section',{role:'status',style:{...row,alignItems:'center',gap:10,fontSize:13,lineHeight:1.7,
       margin:'6px 0',padding:'7px 12px',borderLeft:'3px solid '+accent,background:wash,borderRadius:'0 8px 8px 0',overflowWrap:'anywhere'}},
       h('span',{style:{...caption,fontWeight:600}},'方案进度'),

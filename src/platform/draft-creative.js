@@ -1,6 +1,9 @@
+import {recommendShotPacing} from '../businesses/director/shot-pacing.js';
+import {missingOpeningEffect} from '../businesses/director/visual-direction.js';
+import {cleanEvidenceText} from '../businesses/director/product-knowledge.js';
 import {decideAds,decisionLimits} from '../businesses/director/ad-decision.js';
 import {parts} from './draft-contract.js';
-import {fluidUnknown,peakConflict,combinedPeakAdvice} from '../businesses/director/cgi-creative-lab.js';
+import {creativeDepth,fluidUnknown,peakConflict,combinedPeakAdvice} from '../businesses/director/cgi-creative-lab.js';
 import {effectOnly,matchesProductName,revealSupported} from '../businesses/director/product-idea.js';
 import {allowedPeakTargets} from '../businesses/director/cgi-production-design.js';
 import {activeMotions,flatRhythm,stableHeroKind} from '../businesses/director/motion-design.js';
@@ -15,6 +18,14 @@ export function primaryProduct(story){
   return candidates.length===1?candidates[0]:undefined;
 }
 
+// Only a literal name can inherit identity evidence. Never infer an attribute.
+export function identityEvidence(product,request,fact){
+  const name=request.subject;
+  if(!name||!product||(product.name!==undefined&&product.name!==name)||fact?.basis!=='user'||
+    fact.aspect!=='identity'||Object.hasOwn(fact,'evidence'))return;
+  if([name,name+'（用户指定的商品名称）',name+'（用户指定）'].includes(fact.statement))return name;
+}
+
 // Advisory only. Partial drafts can be written out of order.
 export function creativeWarnings({storyboard:s,creative,title}){
   const warnings=[];
@@ -23,17 +34,29 @@ export function creativeWarnings({storyboard:s,creative,title}){
   if(product?.name&&creative.request.subject&&!matchesProductName(product.name,creative.request))
     add('CGI_IDEA_IDENTITY_MISMATCH','subject.'+product.id+'.name','核心商品名应为「'+creative.request.subject+'」，外观与示意说明另填 appearance、knowledge。');
   for(const subject of s.visualBible.subjects){
+    subject.knowledge?.facts?.forEach((fact,i)=>{
+      if(fact?.basis!=='user'||!fact.statement||!fact.aspect)return;
+      if(subject===product&&identityEvidence(product,creative.request,fact))return;
+      const evidence=cleanEvidenceText(fact.evidence),name=cleanEvidenceText(creative.request.subject);
+      if(!evidence||(evidence===name?fact.aspect!=='identity':!(creative.request.facts??[]).some(x=>cleanEvidenceText(x)===evidence)))
+        add('PRODUCT_USER_FACT_UNSUPPORTED','subject.'+subject.id+'.knowledge.facts.'+i+'.evidence','请逐字引用用户提供的事实。商品名仅支持身份，未知属性放入 unknowns。');
+    });
     if(subject.knowledge?.identityKind==='specific'&&subject.knowledge.facts?.some(f=>f.basis==='general'))
       add('PRODUCT_SPECIFIC_GUESS','subject.'+subject.id+'.knowledge.facts','具体商品不能把常识当事实。缺依据时保留原名，外观按示意处理，未知项放入 unknowns。');
   }
-  const selection=v?.creativeSelection;
+  let selection=v?.creativeSelection;
+  if(selection?.candidates?.length===1&&!Object.hasOwn(selection,'selectedRoute')&&creativeDepth(creative.request)==='quick'){
+    selection={...selection,selectedRoute:selection.candidates[0]?.route};
+  }
   const selected=selection?.candidates?.find(c=>c?.route===selection.selectedRoute);
+  if(selected?.concept&&s.campaign?.concept&&selected.concept!==s.campaign.concept)
+    add('CREATIVE_SELECTED_NOT_EXECUTED','campaign.concept','须与选中候选的 concept 逐字一致。修改时同步两处，未填可自动沿用。');
   selection?.candidates?.forEach((c,index)=>{
     if(c?.concept&&c.feature?.basis&&fluidUnknown(c))
       add('CREATIVE_CANDIDATE_FLUID_UNKNOWN','visualDesign.creativeSelection.candidates.'+index+'.concept','无法证明内部液体。若实际为外附介质，请写明来源，否则换用有依据的效果。');
   });
-  if(selection?.candidates?.length===3&&Array.from(selection.candidates).every(c=>Object.keys(decisionLimits).every(k=>typeof c?.[k]==='string'))){
-    const decision=decideAds(s,creative.request);
+  if([1,3].includes(selection?.candidates?.length)&&Array.from(selection.candidates).every(c=>Object.keys(decisionLimits).every(k=>typeof c?.[k]==='string'))){
+    const decision=decideAds({...s,visualDesign:{...v,creativeSelection:selection}},creative.request);
     if(decision.duplicate)add('CGI10_REPEAT','visualDesign.creativeSelection.candidates','三案不能复用转折或换品理由。');
     const winner=decision.winner;
     if(winner?.problems.length)add('CGI10_DECISION','visualDesign.creativeSelection.selectedRoute',winner.problems.join('。')+
@@ -53,7 +76,34 @@ export function creativeWarnings({storyboard:s,creative,title}){
   const heroId=v?.heroShotId??s.campaign?.heroShotId;
   const hero=events.find(e=>e.shotId===heroId);
   const end=creative.request.durationSeconds*1000;
+  const gap=missingOpeningEffect(s,end);
+  if(gap&&s.shots.some(shot=>shot.id===gap.id&&shot.action))add('CGI_HOOK_TOO_LATE','effect.'+gap.id+'.technique',gap.message);
+  // Advisory only. A requested pace, reference or shot count takes priority.
+  if(commercial&&end===15000&&s.shots.length>=3&&
+      recommendShotPacing(creative.request,15,{approach:v.approach,commercialDesignRequired:true})?.mode==='suggested'){
+    const ordered=s.shots.filter(x=>Number.isInteger(x.startMs)).sort((a,b)=>a.startMs-b.startMs);
+    const first=ordered.slice(0,3);
+    if(gap&&first.length===3&&first[0].startMs===0&&first.every((shot,i)=>
+      (!i||shot.startMs===first[i-1].endMs)&&['environment','still'].includes(shot.beat?.subjectMotion)&&
+      ['push_in','pull_out','orbit','track'].includes(shot.camera?.movement))){
+      add('CGI_OPENING_PACING','shot.'+first[0].id+'.action','前三镜主要靠运镜或环境变化。把商品特征引发的转折提前到前三秒，合并重复的展示。');
+    }
+    const last=ordered.at(-1);
+    if(last?.endMs===end&&last.id===heroId&&hero?.kind==='hold'&&last.endMs-last.startMs>2500)
+      add('CGI_ENDING_PACING','shot.'+last.id+'.startMs','末镜静止超过 2.5 秒。若没有阅读或辨识需求，可将留停缩至 1–2 秒，余时留给高潮动作，同步前镜结束时间。');
+  }
   const peak=s.shots.find(shot=>shot.id===v?.climaxShotId);
+  for(const event of events){
+    const shot=s.shots.find(x=>x.id===event.shotId);
+    if(!shot||!event.kind)continue;
+    const path='motionEvent.'+event.shotId;
+    if(event.turnMs!==undefined&&(event.kind==='hold'||event.turnMs<=shot.startMs||event.turnMs>=shot.endMs))
+      add('MOTION_TURN_RANGE',path+'.turnMs','留停不填转折时点，运动转折必须严格位于本镜起止之间，使用全片毫秒。');
+    if(event.kind!=='hold'&&event.midState&&event.tempo&&shot.action){
+      const missing=['turnMs','driver','response'].filter(k=>k==='turnMs'?event.turnMs===undefined:!event.causality?.[k]);
+      if(missing.length)add('MOTION_CAUSE_REQUIRED',path,'请补齐本镜的 '+missing.join('、')+'。');
+    }
+  }
   if(events.length){
     const missing=parts.motionArt.required.filter(k=>!v.motionDesign.art?.[k]?.trim());
     if(missing.length)add('MOTION_ART_REQUIRED','motionArt','请合并补齐 motionArt 的 '+missing.join('、')+'。');

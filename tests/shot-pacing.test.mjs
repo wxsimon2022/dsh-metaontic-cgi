@@ -90,3 +90,22 @@ test('生产工具单镜单层写入七次，事件无效整镜回滚，允许�
   run('draft_patch',{draftId,section:'shot',shotNo:2,path:'purpose',text:'呈现轮廓'});
   assert.equal(read().shots[1].purpose,'呈现轮廓');
 });
+
+test('前三镜重复运镜和长静帧只作提醒，尊重用户指定的节奏',async()=>{
+  const {creativeWarnings}=await import('../src/platform/draft-creative.js');
+  const source=sevenShots(),s=source.storyboard;
+  assert.equal(s.shots.at(-1).startMs,13000);
+  const d=s.visualDesign;
+  d.effects=d.effects.filter(e=>e.shotId===d.climaxShotId);
+  for(const [i,shot] of s.shots.slice(0,3).entries()){
+    shot.beat.subjectMotion='environment';
+    shot.camera.movement=['push_in','pull_out','orbit'][i];
+  }
+  s.shots.at(-1).startMs=12000;
+  d.motionDesign.events.at(-1).kind='hold';
+  const codes=()=>creativeWarnings(source).creativeWarnings?.map(w=>w.code)??[];
+  assert.ok(codes().includes('CGI_OPENING_PACING'));
+  assert.ok(codes().includes('CGI_ENDING_PACING'));
+  source.creative.request.constraints=['全程慢节奏'];
+  assert.ok(!codes().some(code=>code.endsWith('_PACING')));
+});

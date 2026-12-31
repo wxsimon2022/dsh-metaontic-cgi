@@ -96,6 +96,8 @@ window.__ModuleLoader__.load({
                   ...Object.entries(searchLabels).map(([value,label])=>h('option',{key:value,value},label))),'使用宿主已配置的联网服务，可能计费。搜索凭据与视频密钥分开管理。',true):null,
                 advanced?labeled('searchFallback','备用检索',h('select',{id:uid+'searchFallback',className:'mcgi-control',value:draft.searchFallback?'ask':'off',disabled,onChange:e=>edit('searchFallback',e.target.value==='ask')},
                   h('option',{value:'ask'},'主渠道失败时弹窗询问'),h('option',{value:'off'},'关闭备用检索')),'仅当另一个搜索渠道可用且你同意时，追加一次检索。',true):null,
+                advanced?labeled('shareCreativeHistory','跨会话创意避重',h('select',{id:uid+'shareCreativeHistory',className:'mcgi-control',value:draft.shareCreativeHistory?'on':'off',disabled,onChange:e=>edit('shareCreativeHistory',e.target.value==='on')},
+                  h('option',{value:'off'},'关闭（默认）'),h('option',{value:'on'},'开启')),'同一插件实例中的会话可获知同商品近期路线、效果和画面标签。仅存内存，重启清空，不共享脚本、素材或授权。',true):null,
                 advanced?labeled('family','模型系列',h('select',{id:uid+'family',className:'mcgi-control',value:draft.modelFamily,disabled,'aria-describedby':uid+'family-help',onChange:e=>edit('modelFamily',e.target.value)},
                   h('option',{value:''},'自动识别'),h('option',{value:'seedance-2.0'},'Seedance 2.0'),h('option',{value:'seedance-2.5'},'Seedance 2.5')),'ep- 接入点需要明确系列。'):null,
                 advanced?labeled('model','模型 ID',h('input',{id:uid+'model',className:'mcgi-control',value:draft.model,disabled,'aria-describedby':uid+'model-help',placeholder:draft.provider==='metaontic'?DEFAULT_MODEL:'实际模型 ID 或 ep- 接入点',onChange:e=>edit('model',e.target.value)}),

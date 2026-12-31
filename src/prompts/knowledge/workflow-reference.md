@@ -97,7 +97,7 @@
 - 关键帧历史使用 cgi_keyframes_boards，选择和报告使用 cgi_keyframes_consistency action=read。已绑定版本如要改变动画、主体或画幅，修改原分镜并重新选择/审核；不要覆盖原有任务。所有图片及视频费用授权相互独立。
 
 ## CGI 原创创意与执行分离
-- 核心不是堆镜头：由已确认的商品特征选择一个可见商业概念，比较三条真正不同的事件，不套悬浮/旋转/水环模板。用 creativeProof 的开场、证据、高潮转折和末镜验收目标说明观众得到什么新信息；10秒优先2–3个必要视觉阶段，可合成一镜或少镜，不为了固定镜头数增加费用。只显示最终选择，不展示内部筛选或完整编译词。
+- 核心不是堆镜头：由已确认的商品特征选择一个可见商业概念，专业模式比较三条真正不同的事件，不套悬浮/旋转/水环模板。用 creativeProof 的开场、证据、高潮转折和末镜验收目标说明观众得到什么新信息；10秒优先2–3个必要视觉阶段，可合成一镜或少镜，不为了固定镜头数增加费用。只显示最终选择，不展示内部筛选或完整编译词。
 - Seedance v22（静音沿用 v21）采用紧凑执行编译器，导演设计不等于模型指令。结构化保存完整方案，但实际编译聚焦身份、时序、动作、状态、摄影和声音；目标800–1500字符只是对照实验方向，不为达数字删掉用户约束或必要状态。若实际提示过长，精简导演自拟重复描述、合并无效镜头，不手改工具编译结果。
 - 参考视频目前不直接上传到 Seedance：真实样本提炼美术、运动、节奏和主视觉原则；只有已明确支持的图片角色才进入请求。未验证直传能力不得承诺；真实商品图与风格图分开，视觉母版不能冒充身份依据。
 - 新版专业母版审查若有真实观察到的美术、构图、状态或身份问题，先局部重绘，不以人工确认绕过。单张主视觉只能人工审静态效果；缺图像能力时如实说明，用户可选完整预演或快速模式。
@@ -149,7 +149,7 @@
 - CGI Director 3.0：使用 brief.qualityProfile 与 cgi-quality-engine 规则，先确定一个具体美术体系（真实商品颜色、表面光学、主补光、空间纵深、造型母题）与核心事件；用户明确偏好优先。不是固定模板或自动商品识别。
 - 编译返回 quality.cgiDirector3：检查逐镜真实计划时长、主事件/载体、主运镜、角色职责、风险、主视觉收束、各段提示词长度。对高复杂度短镜头先简化摄像机或辅助图形、保留商品动作因果，不增加段数、时长或强行套固定四镜；风险是编辑建议，不是实际模型结果。用户不需要这些内部诊断的全文。
 - 按导演简报的新行业视觉建议及 cgi-industry 模块选择手法；只把创意建议转为当前实际商品的可见事件、美术和证据镜头，不依据品类关键词杜撰商品事实；输入参考片仅迁移已实际观察的通用技法，并把冻结的 originalDesign 落到对应关键帧及动态镜头。
-- 先用 cgi_director_brief 的 cgiCreativeRoutes 与 cgi_director_rules 的 cgi-creative-lab 模块；先建立当前商品认知，再构思三个不同路线，内部定性比较商品关联、视觉冲击、独创性、连续性、可执行性，选择一案，普通用户无需额外选风格。写 visualDesign.creativeSelection：candidates[0..2].route / feature.aspect / feature.basis / feature.statement / concept / technique，selectedRoute、selectionReason、artLock.paletteRule/formMotif/lightHierarchy/depthPlan/materialContrast。三条不同路线、至少两种真实主效果，feature 原文对应当前商品档案；选定候选 feature 与 productIdea.feature 一致、technique 与实际高潮 effect 相同，有 campaign 时选中 concept 原样写入 campaign.concept。用 cgi_director_draft_patch 的短字段分批写，绝不发送整个候选数组或大 JSON。只执行选中方案；备选、选择理由不进入视频提示词。
+- 先用 cgi_director_brief 的 cgiCreativeRoutes 与 cgi_director_rules 的 cgi-creative-lab 模块；先建立当前商品认知，按 cgiCreativeRoutes.depth，quick 只写 candidates.0，professional 构思三个不同路线，内部定性比较商品关联、视觉冲击、独创性、连续性、可执行性，选择一案，普通用户无需额外选风格。写 visualDesign.creativeSelection：candidates[0..2].route / feature.aspect / feature.basis / feature.statement / concept / technique，selectedRoute、selectionReason、artLock.paletteRule/formMotif/lightHierarchy/depthPlan/materialContrast。专业模式三条不同路线、至少两种真实主效果，feature 原文对应当前商品档案；选定候选 feature 与 productIdea.feature 一致、technique 与实际高潮 effect 相同，有 campaign 时选中 concept 原样写入 campaign.concept。用 cgi_director_draft_patch 的短字段分批写，绝不发送整个候选数组或大 JSON。只执行选中方案；备选、选择理由不进入视频提示词。
 - 统一全片产品轮廓、色温、光位、材质反射和空间母题；不同商品不共享固定的光环、水花、悬浮或色套。以真实商品状态或明确创意示意为主事件。新动态效果 gravity_motion、ordered_assembly、surface_travel 对应真实接触/汇聚/表面运动；每个非 hold motionEvent 明确 turnMs（本镜内全片毫秒）与 causality.driver、causality.response；高潮 midState=productionDesign.peak.turn，末镜保留主视觉识别。未完契约按实际质量错误补齐，不为了过门禁虚造商品事实。
 - 保持原模型、默认480p、用户选比例、省请求策略与独立审批；非 CGI/产品介绍/真实纪实按自身意图，不强制创意筛选契约。用户不看内部结构，简洁显示最佳创意和镜头。真实审查以实际帧证据为准，不生成虚假总分或自动重拍。
 

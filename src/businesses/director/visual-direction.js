@@ -35,6 +35,16 @@ export function recommendVisualDirection(request,intent){
 const role=(s,r)=>s?.beat?.roles.includes(r)===true;
 const compact=v=>String(v??'').replace(/[\s，。！？、；：,.!?:;]/gu,'');
 const generic=/^(?:高级感|大片感|科技感|视觉震撼|商业感|高级商业美术|动态特效|CGI特效|自然衔接|产品展示|保持一致|效果更好)$/iu;
+const dynamicEffect=e=>VISUAL_EFFECTS.includes(e?.technique)&&!['light_reveal','sensory_action','material_reveal'].includes(e.technique);
+export function missingOpeningEffect(story,duration){
+  const design=story.visualDesign;
+  if(design?.approach!=='cgi_tvc'||!Number.isFinite(duration)||duration<4000||duration>15000)return;
+  const limit=Math.min(2500,duration*.25);
+  const early=story.shots.filter(shot=>Number.isInteger(shot.startMs)&&shot.startMs<=limit).sort((a,b)=>a.startMs-b.startMs);
+  if(!early.length||design.effects?.some(e=>dynamicEffect(e)&&early.some(s=>s.id===e.shotId)))return;
+  const ids=early.map(s=>s.id).slice(0,5);
+  return {id:ids[0],ids,limit,message:'开场缺少独立动态效果。请在起点不晚于 '+limit+' 毫秒的镜头（'+ids.join('、')+'）中设计商品关联动作，若商品静止而周围运动，subjectMotion 用 environment。同步分镜并单独写 effect 的 technique、element、motion、startState、endState、guard。仅改 action、motionEvent 或用扫光、微距、普通感官动作均不满足。'};
+}
 export function assessVisualDesign(story,brief,direction,add){
   const design=story.visualDesign,required=direction.commercialDesignRequired;
   if(!design){
@@ -62,7 +72,7 @@ export function assessVisualDesign(story,brief,direction,add){
     add('VISUAL_CLIMAX_EFFECT_MISSING','error','高潮镜头没有明确的主视觉效果。','为高潮镜头选择一项创意主效果，明确元素、动作和始末状态。',[climax.id]);
   // Macro, lighting and ordinary sensory actions are supporting photography,
   // not by themselves designed CGI events.
-  const dynamic=effects.filter(e=>!['light_reveal','sensory_action','material_reveal'].includes(e.technique));
+  const dynamic=effects.filter(dynamicEffect);
   if(['cgi_tvc','hybrid_tvc','motion_graphics','surreal'].includes(design.approach)&&!dynamic.length)
     add('VISUAL_EFFECTS_FLAT','error','CGI/动效方案仅有普通灯光、材质微距或实际动作，缺少可辨认的三维/动态视觉创意。','选择适合该商品的悬浮、解构、流体、尺度、粒子或图形运动等；不要求每个镜头都用特效。');
   if(['cgi_tvc','hybrid_tvc'].includes(design.approach)&&!dynamic.some(e=>e.shotId===climax.id))
@@ -73,8 +83,8 @@ export function assessVisualDesign(story,brief,direction,add){
   // the real location first, so this gate does not apply to them.
   const duration=story.shots.at(-1).endMs;
   if(design.approach==='cgi_tvc'&&duration>=4000&&duration<=15000&&dynamic.length){
-    const early=dynamic.some(e=>shots.get(e.shotId).startMs<=Math.min(2500,duration*.25));
-    if(!early)add('CGI_HOOK_TOO_LATE','error','短 CGI 广告前四分之一没有独立设计的动态事件。','压缩普通实景铺垫，在开场建立一个立即可辨认的产品关联动态视觉意象。', [story.shots[0].id]);
+    const gap=missingOpeningEffect(story,duration);
+    if(gap)add('CGI_HOOK_TOO_LATE','error','短 CGI 广告开场未登记有效的动态效果。',gap.message,[gap.id]);
     const coverage=dynamic.reduce((total,e)=>{const shot=shots.get(e.shotId);return total+shot.endMs-shot.startMs;},0);
     if(coverage<duration*.3)add('CGI_MOTION_COVERAGE_LOW','warning','承担设计性动态效果的镜头不足全片约30%，可能退化为普通产品摄影。','检查是否需要精简静物/微距停留，增加清晰的空间运动和视觉递进；不要堆叠无关特效。');
   }

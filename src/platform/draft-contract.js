@@ -22,6 +22,14 @@ export const patchSections={treatment:treatmentSchema,...parts};
 // Resolve shorthand before duplicate detection as well as before writing.
 export function canonicalDraftPath(section,path){
   if(typeof path!=='string')return path;
+  if(section==='motionEvent'){
+    if(['driver','response'].includes(path))return 'causality.'+path;
+    if(['via','connection'].includes(path))return 'handoff.'+path;
+  }
+  if(section==='shot'){
+    if(['size','angle','movement','path','composition','focus','lens'].includes(path))return 'camera.'+path;
+    if(['subjectMotion','visibleChange','viewerEffect','emotion','physicalGuard','holdReason'].includes(path))return 'beat.'+path;
+  }
   if(section==='campaign'&&path==='shift.visibleChange')return 'shift.visualChange';
   if(section==='visualDesign'){
     if(/^(candidates|selectedRoute|selectionReason|artLock)(\.|$)/.test(path))return 'creativeSelection.'+path;

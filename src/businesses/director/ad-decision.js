@@ -42,8 +42,8 @@ export function decideAds(story,request){
     const groundedChange=payoff.split(/[，,。；;]/u).some(part=>part.includes(anchor)&&change.test(part));
     const routine=!groundedChange&&[payoff,action,concept].some(text=>text&&stock.some(re=>re.test(text)&&!limits.some(t=>re.test(t))));
     if(!constrained&&routine)problems.push('滑落、旋转或装饰只能辅助，改成由特征驱动的新结果');
-    if(selected&&(!concept.includes(anchor)||(action&&!action.includes(payoff))))
-      problems.push('选中概念保留特征原词，高潮 action 原样执行 payoff');
+    if(selected&&!concept.includes(anchor))problems.push('选中候选 concept 和 campaign.concept 都须包含 anchor 原词「'+anchor+'」');
+    if(selected&&action&&!action.includes(payoff))problems.push('高潮镜头 '+peak.id+' 的 action 须逐字包含 payoff「'+payoff+'」');
     return {route:c.route,selected,anchor,payoff,problems};
   });
   const winner=rows.find(r=>r.selected);

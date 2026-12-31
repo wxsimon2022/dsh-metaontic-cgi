@@ -70,10 +70,11 @@ export function summarizeTool(name,value){
   if(name==='cgi_director_draft_outline'&&value.status==='retained')return '已保留原脚本，未重复写入';
   if(name==='cgi_director_draft_open'&&value.status==='staging')return value.resumed?'已恢复草稿':'已建稿，下一步编写三段脚本';
   if(name==='cgi_product_research'){
+    if(value.status==='checked')return '已检查检索配置，未发起搜索';
     if(value.status==='cancelled')return '已取消检索';
     if(value.status==='found'&&value.citations?.length)return '已复用本会话核对过的来源摘录';
     if(value.status==='found'&&value.fallback==='used')return '备用渠道已找到候选资料，待核实';
-    if(value.diagnosis)return describeSearchFailure(value.diagnosis)+(value.fallback==='declined'?'，未使用备用搜索':value.fallback==='used'?'（备用检索）':'')+'，未核实的外观仅作示意';
+    if(value.diagnosis)return describeSearchFailure(value.diagnosis)+(value.fallback==='unavailable'?'，备用渠道不可用':value.fallback==='declined'?'，未使用备用搜索':value.fallback==='used'?'（备用检索）':'')+'，未核实的外观仅作示意';
     if(value.status==='found')return value.cached?'已复用本会话资料，待核实':'已找到候选资料，待核实';
     if(value.offline&&value.status!=='cancelled')return (errorLabels.get(value.code)??'未取得外部资料')+'，未核实的外观仅作示意';
   }

@@ -7,12 +7,12 @@ export function viewOf(snapshot={}){
   const value=snapshot.value??{};
   const provider=providers.includes(value.provider)?value.provider:'metaontic';
   const storedKey=Boolean(snapshot.secrets?.apiKey||value.apiKey);
-  return {provider,searchChannel:Object.hasOwn(searchLabels,value.searchChannel)?value.searchChannel:'host',searchFallback:value.searchFallback!==false,model:value.model||'',modelFamily:value.modelFamily||'',
+  return {provider,searchChannel:Object.hasOwn(searchLabels,value.searchChannel)?value.searchChannel:'host',searchFallback:value.searchFallback!==false,shareCreativeHistory:value.shareCreativeHistory===true,model:value.model||'',modelFamily:value.modelFamily||'',
     inlineImages:capability(value.inlineImages),referenceImages:capability(value.referenceImages),credentialProvider:value.credentialProvider||'',storedKey,revision:snapshot.revision};
 }
 export function draftOf(snapshot={}){
-  const {provider,searchChannel,searchFallback,model,modelFamily,inlineImages,referenceImages,revision}=viewOf(snapshot);
-  return {provider,searchChannel,searchFallback,model,modelFamily,inlineImages,referenceImages,key:'',clear:false,revision};
+  const {provider,searchChannel,searchFallback,shareCreativeHistory,model,modelFamily,inlineImages,referenceImages,revision}=viewOf(snapshot);
+  return {provider,searchChannel,searchFallback,shareCreativeHistory,model,modelFamily,inlineImages,referenceImages,key:'',clear:false,revision};
 }
 export function editProvider(draft,provider){
   if(!providers.includes(provider))throw Error('视频渠道配置无效');
@@ -26,18 +26,19 @@ export function saveOps(snapshot,draft){
   const switched=provider!==old.provider;
   const model=String(draft.model??'').trim();
   const family=String(draft.modelFamily??'').trim();
-  const searchOnly=(draft.searchChannel!==old.searchChannel||draft.searchFallback!==old.searchFallback)&&
+  const preferencesOnly=(draft.searchChannel!==old.searchChannel||draft.searchFallback!==old.searchFallback||draft.shareCreativeHistory!==old.shareCreativeHistory)&&
     !switched&&!draft.key&&!draft.clear&&model===old.model&&family===old.modelFamily&&
     draft.inlineImages===old.inlineImages&&draft.referenceImages===old.referenceImages;
-  if(!searchOnly&&(model||provider==='ark'))validateModel(provider,model,family);
+  if(!preferencesOnly&&(model||provider==='ark'))validateModel(provider,model,family);
   else if(!providers.includes(provider))throw Error('视频渠道配置无效');
   const key=normalizeKey(draft.key);
   if(draft.clear&&key)throw Error('不能同时清除和设置密钥');
   if(switched&&!key)throw Error('切换渠道时必须输入该渠道新的 API 密钥');
   const ops=[];
   const set=(field,value)=>ops.push({op:'set',path:[field],value});
+  if(typeof draft.shareCreativeHistory!=='boolean')throw Error('创意避重设置无效');
   if(!Object.hasOwn(searchLabels,draft.searchChannel)||typeof draft.searchFallback!=='boolean')throw Error('商品搜索配置无效');
-  for(const name of ['searchChannel','searchFallback'])if(draft[name]!==old[name])set(name,draft[name]);
+  for(const name of ['searchChannel','searchFallback','shareCreativeHistory'])if(draft[name]!==old[name])set(name,draft[name]);
   // Do not overwrite inherited env model, or touch unchanged credentials on a normal save.
   if(switched||key||draft.clear||model!==old.model||family!==old.modelFamily){
     set('provider',provider);
@@ -80,7 +81,7 @@ export async function persistForm(form,draft,request=globalThis.fetch){
   const old=viewOf(before);
   const clearOnly=draft.clear&&draft.provider===old.provider&&draft.model.trim()===old.model&&draft.modelFamily===old.modelFamily;
   if(draft.clear&&!clearOnly)throw Error('请单独清除密钥，不能同时更改模型。');
-  const videoOps=ops.filter(op=>!['searchChannel','searchFallback'].includes(op.path[0]));
+  const videoOps=ops.filter(op=>!['searchChannel','searchFallback','shareCreativeHistory'].includes(op.path[0]));
   if(!clearOnly&&videoOps.length)await verifyDraft(videoOps,request,old);
   const latest=form.getSnapshot();
   if(latest?.revision!==before.revision||latest.status!=='ready'||latest.writable===false)

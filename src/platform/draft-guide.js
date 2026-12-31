@@ -71,7 +71,7 @@ export function createDraftGuide(sections,lists){
       result[key]={...(identity?{entryId:identity}:{}),...describe(sections[key],identity)};
     }
     if(result.shot)result.shot.writeHint='顶层必填 shotNo 或 entryId。openingImage、heroComposition 写到 visualDesign 的 productionDesign，不放进单镜。';
-    if(result.subject)result.subject.nameRule='紧凑草稿唯一核心商品可省略 name，沿用简报原名。示意说明填 appearance 或 knowledge。specific 的 facts 禁用 general，缺依据用 illustrative 并保留未知项。';
+    if(result.subject)result.subject.nameRule='紧凑草稿唯一核心商品可省略 name，沿用简报原名。仅原名 identity 事实可自动引用商品名，其余 user 事实须用 evidence 逐字引用简报事实。示意说明填 appearance 或 knowledge。specific 的 facts 禁用 general，缺依据用 illustrative 并保留未知项。';
     if(result.motionEvent)result.motionEvent.handoffRule='首镜禁止 handoff，误填用 {"path":"handoff","empty":true} 删除。其余镜头须写 handoff.via 与 handoff.connection，描述上一镜如何进入本镜。';
     const section=requested[0],first=result[section];
     return {
@@ -146,8 +146,12 @@ export function createGuideDelivery(guide,now=Date.now){
     if(!entry)return guide.lookup(args);
     const reused=requested.filter(k=>!refresh&&entry.seen.has(k));
     const pending=requested.filter(k=>!reused.includes(k));
-    // Broad speculative reads should not preload the entire storyboard.
-    // A targeted query or explicit recovery always takes precedence.
+    // Defer speculative reads while the subject is still being established.
+    // Explicit refresh always takes precedence.
+    const early=entry.current.includes('subject')&&requested.length===1&&
+      ['editorial','campaign','visualDesign','motionArt','effect','typographyPlan'].includes(requested[0]);
+    if(early&&!refresh&&pending.length)return {sections:{},deferred:pending,
+      notice:'先写主体和场景，后续定义按阶段提供，暂不查询其他模块。确需提前编辑时用 refresh=true。'};
     const covered=requested.length>4&&entry.current.some(k=>requested.includes(k));
     const selected=refresh?pending.slice(0,4):covered?pending.filter(k=>entry.current.includes(k)):pending.slice(0,4);
     const deferred=pending.filter(k=>!selected.includes(k));

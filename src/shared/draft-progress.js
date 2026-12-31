@@ -52,6 +52,16 @@ export function planPreview(value){
     illustrative:value.illustrative===true};
 }
 
+// A stopped draft carries no approval, generated assets or raw tool errors.
+export function pausedPreview(value){
+  const title=progressText(value?.title);
+  if(!title||title.length>80||!Number.isSafeInteger(value.shotCount)||value.shotCount<0||value.shotCount>120)return null;
+  const {durationSeconds,ratio,shotCount}=value;
+  return {title,shotCount,opening:value.opening===true,
+    ...(Number.isSafeInteger(durationSeconds)&&durationSeconds>0&&durationSeconds<=600?{durationSeconds}:{}),
+    ...(typeof ratio==='string'&&/^\d{1,2}:\d{1,2}$/.test(ratio)?{ratio}:{})};
+}
+
 export function compiledPlan(value){
   if(value?.quality?.readyForReview!==true||!value.previewDigest||!Array.isArray(value.storyboard?.shots))return null;
   const {title,totalDurationMs,ratio,resolution,generateAudio}=value;

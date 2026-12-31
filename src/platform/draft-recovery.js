@@ -1,7 +1,8 @@
+import {missingOpeningEffect} from '../businesses/director/visual-direction.js';
 import {digest} from '../providers/seedance/config.js';
 import {handoffIssue} from '../businesses/director/motion-design.js';
 
-// Only deterministic handoff errors can short-circuit compilation. Material
+// Only deterministic draft errors can short-circuit compilation. Material
 // availability and other external checks must always be evaluated afresh.
 export function shotLinks(shots,{partial=false}={}){
   const issues=[];
@@ -38,17 +39,40 @@ export function checkHandoffs({storyboard:s}){
     notice:'按 entryId 一次修正列出的入镜衔接，保留其他镜头。'};
 }
 
-const redesignCodes=new Set(['CREATIVE_EFFECT_EVENT_MISMATCH','MOTION_HERO_UNSTABLE',
+// Suggest a real target, never invent an effect or mutate the authored shots.
+function openingRepair(story){
+  if(!story)return;
+  const gap=missingOpeningEffect(story,story.shots.at(-1)?.endMs);
+  if(!gap)return;
+  const shots=story.shots.filter(s=>gap.ids.includes(s.id));
+  const target=shots.find(s=>['subject','environment'].includes(s.beat?.subjectMotion))??shots[0];
+  return {section:'effect',entryId:target.id,eligibleShotIds:gap.ids,latestStartMs:gap.limit,
+    fields:['technique','element','motion','startState','endState','guard'],
+    instruction:'任选一个合格开场镜头，让商品特征引起可见变化。同步该镜 shot、motionEvent，并用 draft_batch 单独写 effect。只扫光、推镜、静物微距或改文案无效。商品静止、环境运动时 subjectMotion 用 environment。保留无关镜头。'};
+}
+
+const redesignCodes=new Set(['CGI_HOOK_TOO_LATE','CREATIVE_EFFECT_EVENT_MISMATCH','MOTION_HERO_UNSTABLE',
   'MOTION_PRODUCT_EVENT_MISSING','CGI_IDEA_EFFECT_ONLY','CGI_CLIMAX_TOO_PASSIVE','CGI9_EMPTY_PEAK']);
 
 export function createDraftRecovery(now=Date.now){
   const recent=new Map();
-  function track(owner,id,phase,result){
+  // After two failed checks, an unchanged opening cannot pass a third one.
+  // Re-run the full compiler as soon as any eligible dynamic effect is present.
+  function blockedOpening(owner,id,story){
+    const prior=recent.get(JSON.stringify([owner,id,'compile']));
+    if(!prior?.opening||now()-prior.time>=300000)return;
+    const gap=missingOpeningEffect(story,story.shots.at(-1)?.endMs);
+    if(!gap||prior.opening!==gap.id)return;
+    return {status:'needs_revision',canPrepare:false,quality:{readyForReview:false,issues:[
+      {code:'CGI_HOOK_TOO_LATE',shotIds:[gap.id],severity:'error',message:gap.message}
+    ]}};
+  }
+  function track(owner,id,phase,result,story){
     const key=JSON.stringify([owner,id,phase]);
     if(result.status!=='needs_revision'){recent.delete(key);return result;}
     const issues=result.issues??result.quality?.issues??[];
     const prior=recent.get(key),time=now(),counts=new Map();
-    let attempts=1,repeat;
+    let attempts=1,repeat,opening;
     for(const issue of issues){
       if(issue.severity==='warning')continue;
       const ids=issue.shotIds?.length?issue.shotIds:[issue.entryId??issue.packet];
@@ -57,6 +81,7 @@ export function createDraftRecovery(now=Date.now){
         if(counts.has(fingerprint))continue;
         const count=prior&&time-prior.time<300000?(prior.counts.get(fingerprint)??0)+1:1;
         counts.set(fingerprint,count);
+        if(issue.code==='CGI_HOOK_TOO_LATE'&&count>=2)opening=id;
         if(count>attempts||count===2&&attempts===2&&redesignCodes.has(issue.code)){
           attempts=count;
           repeat={code:issue.code??'UNKNOWN',...(typeof id==='string'?{entryId:id}:{})};
@@ -65,27 +90,33 @@ export function createDraftRecovery(now=Date.now){
     }
     recent.delete(key);
     if(recent.size>=96)recent.delete(recent.keys().next().value);
-    recent.set(key,{counts,time});
+    recent.set(key,{counts,time,opening});
     const stopRetry=attempts>=3;
     const recovery={attempts,stopRetry,...(repeat?{repeat}:{})};
+    const repair=phase==='compile'&&issues.some(i=>i.code==='CGI_HOOK_TOO_LATE'&&i.severity!=='warning')&&openingRepair(story);
+    if(repair&&!stopRetry)recovery.openingRepair=repair;
     if(attempts===1)return {...result,recovery};
     if(stopRetry&&phase==='compile'){
       const errors=issues.filter(i=>i.severity!=='warning');
       return {status:'needs_revision',canPrepare:false,recovery,stopRetry:true,
         quality:{readyForReview:false,issues:errors.slice(0,3)},remainingErrors:Math.max(0,errors.length-3),
-        notice:'同一问题连续出现三次。草稿已保留，本轮停止自动修改和重编，简述阻塞原因。'};
+        notice:'同一问题连续出现三次。草稿已保留，本轮停止重试。只简述阻塞和未生成状态，勿复述时间线、要求回复继续或弹窗追问。'};
     }
     if(stopRetry&&phase==='write'){
       const {retry,nextTool,nextPatch,...paused}=result;
       return {...paused,recovery,notice:'同一写入问题已连续出现三次。停止自动重试，保留当前草稿，简述阻塞原因。'};
     }
     const redesign=phase==='compile'&&repeat.entryId&&redesignCodes.has(repeat.code);
-    if(redesign&&!stopRetry)recovery.redesignShotId=repeat.entryId;
+    if(redesign&&repeat.code==='CGI_HOOK_TOO_LATE'&&repair){
+      recovery.redesignShotId=repair.entryId;
+      return {...result,recovery,notice:'开场再次未通过。先按 openingRepair 重新设计一个合格镜头，补齐独立动态效果，再校验。不要改其他无关镜头。'};
+    }
+    if(redesign)recovery.redesignShotId=repeat.entryId;
     return {...result,recovery,notice:repeatedNotice(redesign)};
   }
   function repeatedNotice(redesign){
     return redesign?'停止试换枚举。重新设计该镜头的商品动作、节拍、主效果和动态事件，一批写入后复核，仅同步必要的相邻衔接和落点。':
       '同一问题再次出现。核对出错条目的当前值和预期要求，只改相关字段。不要重复刷新定义或原样重试。';
   }
-  return {track,clear:()=>recent.clear()};
+  return {track,blockedOpening,clear:()=>recent.clear()};
 }

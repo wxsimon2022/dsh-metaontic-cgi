@@ -1,7 +1,8 @@
 import {shotLinks} from './draft-recovery.js';
 import {draftScript} from './draft-script.js';
 import {decisionLimits,decisionHelp,outlineAdvice} from '../businesses/director/ad-decision.js';
-import {creativeWarnings,primaryProduct} from './draft-creative.js';
+import {creativeDepth} from '../businesses/director/cgi-creative-lab.js';
+import {creativeWarnings,primaryProduct,identityEvidence} from './draft-creative.js';
 import {deriveDraftLinks} from './draft-links.js';
 import {handoffIssue} from '../businesses/director/motion-design.js';
 import {createDraftGuide} from './draft-guide.js';
@@ -282,7 +283,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     }
   }
   function persist(d,id=d.id){
-    if(d.modern&&checkpoints){const {source,fragments,creationId,compact}=d;checkpoints.save('draft',d.owner,{id,source,fragments:[...fragments],creationId,compact,modern:true,lastWrite:d.lastWrite});}
+    if(d.modern&&checkpoints){const {source,fragments,creationId,compact}=d;checkpoints.save('draft',d.owner,{id,source,fragments:[...fragments],creationId,compact,modern:true,startedAt:d.startedAt,lastWrite:d.lastWrite});}
   }
   // Packets may arrive out of order. Only infer position from known timeline values.
   function linkedView(source){
@@ -332,7 +333,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     const source=structuredClone({title:input.title,creative:{request,treatment:{}},storyboard:{visualBible:{subjects:[],locations:[]},shots:[]}});
     if(JSON.stringify(source).length>maxDraft)throw Error('导演草稿容量超限');
     prune();if(drafts.size>=maxDrafts)throw Error('临时导演草稿容量已满，请稍后重试');
-    const id=randomUUID(),d={id,owner,source,fragments:new Map(),modern:true,compact:input.compact===true,creationId,touched:now()};persist(d);drafts.set(id,d);
+    const id=randomUUID(),d={id,owner,source,fragments:new Map(),modern:true,compact:input.compact===true,creationId,startedAt:now(),touched:now()};persist(d);drafts.set(id,d);
     return {...openSummary(d),...(d.compact?{nextAction:'先调用 cgi_director_draft_outline 写三句画面，暂不提交其他模块。'}:{})};
   }
   // A transport retry may arrive after the first write committed. Never
@@ -418,7 +419,20 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
           guidance.progressSummary=next===2?'已暂存 '+source.storyboard.shots.length+' 个镜头的动作与构图，接下来核对衔接和高潮。':'分镜已开始暂存，正在安排商品动作、构图和镜头节奏。';
         }
       }
+      if(!guidance.progressSummary&&!source.storyboard.shots.length){
+        if(!d.source.storyboard.visualBible.subjects.length&&source.storyboard.visualBible.subjects.length)
+          guidance.progressSummary='已开始记录主体资料，核对可用依据。';
+        else if(!d.source.storyboard.visualDesign?.creativeSelection&&source.storyboard.visualDesign?.creativeSelection)
+          guidance.progressSummary='已开始编写商品创意，核对动作与视觉变化。';
+      }
       if(written.some(p=>p.section==='shot')){
+        // Count committed action and composition pairs, never a recommended total.
+        const count=story=>story.shots.filter(x=>x.action&&x.camera?.composition&&x.beat?.subjectMotion).length;
+        const done=count(view.storyboard);
+        if(done!==count(d.source.storyboard)){
+          const elapsed=Number.isFinite(d.startedAt)?' · 建稿后 '+Math.max(0,Math.floor((now()-d.startedAt)/1000))+' 秒':'';
+          guidance.progressSummary='分镜已暂存 '+done+' 个镜头的动作与构图'+elapsed;
+        }
         const ordered=view.storyboard.shots.filter(s=>Number.isInteger(s.startMs)).sort((a,b)=>a.startMs-b.startMs);
         const links=shotLinks(ordered,{partial:true});
         if(links.length)guidance.shotLinkIssues=links.slice(0,6);
@@ -525,8 +539,8 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     if(production&&d.modern&&source.storyboard.visualBible.subjects.some(s=>s.kind==='product')){
       const request=source.creative.request,direction=recommendVisualDirection(request,recommendCreativeDirection(request).type);
       if(direction.approach==='cgi_tvc'&&direction.commercialDesignRequired&&!visual?.creativeSelection)
-        throw new StoryboardLayoutError([{code:'CGI_CREATIVE_SELECTION_REQUIRED',severity:'error',path:'storyboard.visualDesign.creativeSelection',message:'新商品 CGI 草稿缺少创意筛选契约',expected:'candidates（3项）、selectedRoute、selectionReason、artLock',actualType:'missing',recommendation:'通过短字段 patch 补完当前商品真实创意候选及统一美术后重新编译。'}]);
-      if(direction.approach==='cgi_tvc'&&direction.commercialDesignRequired&&visual?.creativeSelection?.candidates?.length===3){
+        throw new StoryboardLayoutError([{code:'CGI_CREATIVE_SELECTION_REQUIRED',severity:'error',path:'storyboard.visualDesign.creativeSelection',message:'新商品 CGI 草稿缺少创意筛选契约',expected:'candidates（快速1项或专业3项）、selectedRoute、selectionReason、artLock',actualType:'missing',recommendation:'通过短字段 patch 补完当前商品真实创意候选及统一美术后重新编译。'}]);
+      if(direction.approach==='cgi_tvc'&&direction.commercialDesignRequired&&visual?.creativeSelection?.candidates?.length){
         const missing=visual.creativeSelection.candidates.flatMap((c,i)=>Object.keys(decisionLimits).filter(k=>!c?.[k]).map(k=>i+'.'+k));
         if(missing.length)throw new StoryboardLayoutError([{code:'CGI10_REQUIRED',severity:'error',path:'storyboard.visualDesign.creativeSelection.candidates.'+missing[0],message:'创意决策缺项 '+missing.join('、'),expected:'anchor、payoff、swapLoss',actualType:'missing',recommendation:decisionHelp}]);
       }
@@ -553,10 +567,17 @@ function deriveExactFields(source){
   const product=primaryProduct(source.storyboard);
   if(product&&!Object.hasOwn(product,'name')&&source.creative.request.subject)
     product.name=source.creative.request.subject;
+  for(const fact of product?.knowledge?.facts??[]){
+    const evidence=identityEvidence(product,source.creative.request,fact);
+    if(evidence)fact.evidence=evidence;
+  }
   const s=source.storyboard,v=s.visualDesign;
   if(!v)return;
-  const selected=v.creativeSelection?.candidates?.find(c=>c.route===v.creativeSelection.selectedRoute);
   const fill=(obj,key,value)=>{if(obj&&!Object.hasOwn(obj,key)&&value!==undefined)obj[key]=structuredClone(value);};
+  const choice=v.creativeSelection;
+  if(choice?.candidates?.length===1&&creativeDepth(source.creative.request)==='quick')
+    fill(choice,'selectedRoute',choice.candidates[0]?.route);
+  const selected=choice?.candidates?.find(c=>c?.route===choice.selectedRoute);
   if(selected?.feature?.aspect&&selected.feature.basis&&selected.feature.statement)fill(v.productIdea,'feature',selected.feature);
   if(typeof selected?.concept==='string')fill(s.campaign,'concept',selected.concept);
   if(typeof s.campaign?.heroShotId==='string')fill(v,'heroShotId',s.campaign.heroShotId);
@@ -607,6 +628,9 @@ function preflight(source){
   };
   visit(source.creative.treatment,treatmentSchema,'treatment');
   const sb=source.storyboard;
+  const count=sb.visualDesign?.creativeSelection?.candidates?.length;
+  if(count===2||count===1&&creativeDepth(source.creative.request)==='professional')
+    missing.push('visualDesign.creativeSelection.candidates (专业需 3 项)');
   const motion=sb.visualDesign?.motionDesign;
   if(motion){
     if(!motion.art)missing.push('motionArt');

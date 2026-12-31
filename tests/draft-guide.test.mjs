@@ -32,7 +32,7 @@ test('字段查询覆盖所有可写模块，不需已有草稿，包含原会�
   const design=visualDesign.fields;
   assert.equal(design.creativeSelection.fields.artLock.fields.paletteRule.type,'text');
   const candidates=design.creativeSelection.fields.candidates;
-  assert.equal(candidates.minItems,3);
+  assert.equal(candidates.minItems,1);
   assert.deepEqual(candidates.items.fields.feature.fields.basis.enum,['known_feature','illustrative']);
   assert.equal(design.productionDesign.fields.art.fields.surface.type,'text');
   assert.ok(design.productionDesign.fields.peak.fields.target.enum.length);
@@ -74,8 +74,10 @@ test('按阶段提供下一组字段，重复写入不再发送；字段查询�
   assert.deepEqual(b.featureSources,[{subjectId:'cherry',aspect:'exterior',statement:'深红果皮带光泽'}]);
   assert.ok(b.fieldGuide.visualDesign.fields.creativeSelection);
   const c=patch('visualDesign','approach','cgi_tvc');
-  assert.ok(c.fieldGuide.shot.fields.camera);
-  assert.deepEqual(c.fieldGuide.motionEvent.fields.kind.enum,MOTION_KINDS);
+  assert.deepEqual(Object.keys(c.fieldGuide),['effect']);
+  const details=run('fields',{sections:['shot','motionEvent']});
+  assert.ok(details.sections.shot.fields.camera);
+  assert.deepEqual(details.sections.motionEvent.fields.kind.enum,MOTION_KINDS);
   const before=read(draftId);
   assert.ok(!JSON.stringify(run('fields',{sections:['campaign']})).includes('果梗的弧线'));
   assert.deepEqual(read(draftId),before);
@@ -213,4 +215,44 @@ test('时间轴重叠和空隙同时给出镜号及相邻端点',async()=>{
   const shots=[{id:'a',startMs:0,endMs:3000},{id:'b',startMs:2900,endMs:6000},{id:'c',startMs:6300}];
   assert.deepEqual(checkHandoffs({storyboard:{shots}}).quality.issues.map(i=>[i.entryId,i.actual,i.expected]),
     [['b',2900,3000],['c',6300,6000]]);
+});
+
+test('初稿后的六个提前查询不载入后续定义，显式刷新和进入相应阶段可正常读取',()=>{
+  const {run,open}=setup(),{draftId}=open();
+  run('outline',{draftId,hook:'表皮微距',development:'露出整果',ending:'落在圆台'});
+  for(const section of ['visualDesign','editorial','campaign','motionArt','effect','typographyPlan']){
+    const result=run('fields',{section});
+    assert.deepEqual(result.sections,{});
+    assert.deepEqual(result.deferred,[section]);
+  }
+  assert.ok(run('fields',{section:'effect',refresh:true}).sections.effect);
+  const subject=run('patch',{draftId,section:'subject',entryId:'fruit',path:'kind',text:'product'});
+  assert.ok(subject.fieldGuide.editorial);
+  assert.ok(subject.fieldGuide.campaign);
+  assert.match(subject.progressSummary,/主体/);
+});
+
+test('开场失败定位候选镜头，二次要求局部重做，三次仍未补效果则暂停，修复后恢复完整校验',async()=>{
+  const {createDraftRecovery}=await import('../src/platform/draft-recovery.js');
+  const recovery=createDraftRecovery();
+  const story={shots:[{id:'a',startMs:0},{id:'b',startMs:2500,beat:{subjectMotion:'environment'}},
+    {id:'c',startMs:3500,endMs:15000}],visualDesign:{approach:'cgi_tvc',effects:[{shotId:'c',technique:'particles'}]}};
+  const before=structuredClone(story);
+  const failure={status:'needs_revision',quality:{issues:[{code:'CGI_HOOK_TOO_LATE',severity:'error',shotIds:['a']}]}};
+  const track=result=>recovery.track('owner','draft','compile',result,story);
+  const first=track(failure).recovery;
+  assert.deepEqual(first.openingRepair.eligibleShotIds,['a','b']);
+  assert.equal(first.openingRepair.section,'effect');
+  assert.equal(first.redesignShotId,undefined);
+  assert.equal(track(failure).recovery.redesignShotId,'b');
+  assert.deepEqual(story,before);
+  assert.equal(recovery.blockedOpening('other','draft',story),undefined);
+  story.visualDesign.effects.push({shotId:'b',technique:'light_reveal'});
+  const stop=track(recovery.blockedOpening('owner','draft',story));
+  assert.equal(stop.stopRetry,true);
+  assert.equal(stop.recovery.openingRepair,undefined);
+  story.visualDesign.effects[1].technique='geometric_motion';
+  assert.equal(recovery.blockedOpening('owner','draft',story),undefined);
+  track({quality:{readyForReview:true}});
+  assert.equal(track(failure).recovery.attempts,1);
 });

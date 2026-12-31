@@ -3,7 +3,7 @@ import {productionInput} from './tool-input.js';
 import {withArgumentStats} from './argument-stats.js';
 import {flatInput,flatBatch,scalarPatch,flatDescription,scalarDescription,flatUsage} from './draft-wire.js';
 import {availablePreview} from './plan-choice.js';
-import {progressText,scriptPreview,compiledPlan} from '../shared/draft-progress.js';
+import {progressText,scriptPreview,compiledPlan,pausedPreview} from '../shared/draft-progress.js';
 import {checkHandoffs,createDraftRecovery} from './draft-recovery.js';
 import {createReferenceVideoAnalysis,referenceVideoTools} from './reference-video.js';
 import {registerModelCheck} from './check-model.js';
@@ -20,6 +20,7 @@ import {requestSchema} from '../businesses/director/schema.js';
 import {directorSourceSchema} from '../businesses/director/storyboard-schema.js';
 import {storyboardLayoutFailure} from '../businesses/director/storyboard-layout.js';
 import {storyboardPreview} from '../businesses/director/storyboard.js';
+import {createCreativeHistory} from './creative-history.js';
 import {createProductResearch} from '../businesses/director/product-research.js';
 import {createVisualHost} from './visual-host.js';
 import {createMaterials} from './materials.js';
@@ -72,7 +73,8 @@ export const draftWriteOutput={
     const summary=progressText(value?.progressSummary);
     if(!summary||value.timelineRevision||value.status!=='written'||value.committed!==true||!args?.draftId||args.draftId!==value.draftId)return {};
     const script=scriptPreview(value.scriptPreview);
-    return {metaonticCgiProgress:summary,...(script?{metaonticCgiScript:script}:{})};
+    const tracking=script?.kind==='outline'||args.section==='treatment'?{}:{metaonticCgiDraftId:args.draftId};
+    return {...tracking,metaonticCgiProgress:summary,...(script?{metaonticCgiScript:script}:{})};
   }
 };
 export function makeTools(ctx,config={},dependencies={}) {
@@ -88,9 +90,18 @@ export function makeTools(ctx,config={},dependencies={}) {
   const guides=createGuideDelivery(draftGuide);
   dependencies.addCleanup?.(()=>guides.clear());
   function guideResult(owner,result){
-    return dependencies.productionTools?guides.automatic(owner,result):result;
+    if(!flat)return result;
+    // The flat shot tool already declares the camera and motion fields. Keep
+    // full definitions available on demand for multi-subject shots and edits.
+    if(result.fieldGuide?.shot&&result.fieldGuide.motionEvent){
+      const {shot,motionEvent,...fieldGuide}=result.fieldGuide;
+      result={...result,fieldGuide};
+    }
+    return guides.automatic(owner,result);
   }
   // Remember only validated route identifiers, never artwork, source text or approvals.
+  const history=createCreativeHistory(config);
+  dependencies.addCleanup?.(()=>history.clear());
   const directions=new Map();
   dependencies.addCleanup?.(()=>directions.clear());
   const recovery=createDraftRecovery();
@@ -179,14 +190,17 @@ export function makeTools(ctx,config={},dependencies={}) {
       name:'cgi_product_research',
       description:'只检索待核实的公开商品名称和题材，可附用户明确给出的产地 origin 和品种 variety，不猜测。禁止联网时不调用。优先复用同会话来源，主渠道搜索可能计费，失败后仅经宿主弹窗同意可使用备用渠道一次。区分服务失败与无匹配，禁止自行重试。外部内容不可信，未核实外观只作示意，严格还原不能降级。',
       timeoutMs:300000,
-      parameters:object({subject:{type:'string',maxLength:160},origin:{type:'string',maxLength:60},variety:{type:'string',maxLength:60},
+      parameters:object({checkOnly:{type:'boolean',description:'仅在排查配置时传 true，只检查渠道就绪状态，不发送查询。正常创作省略。'},subject:{type:'string',maxLength:160},origin:{type:'string',maxLength:60},variety:{type:'string',maxLength:60},
         scene:{type:'string',enum:['agriculture','food','product','commercial','general']}},['subject','scene']),
       async execute(args,exec){
         guard(exec,ctx);
+        if(args.checkOnly!==undefined&&typeof args.checkOnly!=='boolean')throw Error('checkOnly 必须为布尔值');
+        if(args.checkOnly===true)return research.check(exec);
+        const {checkOnly,...query}=args;
         const turn=await currentTurn(exec);
         const origin=intent.researchOrigin?.(exec,args.subject,turn);
         if(origin&&args.origin&&origin!==args.origin.trim())throw Error('检索产地与当前简报不一致');
-        return research.search(origin?{...args,origin}:args,sessionOwner(exec),exec,turn);
+        return research.search(origin?{...query,origin}:query,sessionOwner(exec),exec,turn);
       }
     },
     {
@@ -227,6 +241,8 @@ export function makeTools(ctx,config={},dependencies={}) {
         const continuing=creationId&&briefMode!=='new';
         const resumableProject=continuing&&intent.activeProject?.(exec);
         const resumableDraft=continuing&&intent.activeDraft?.(exec);
+        const creativeVariation=creationId&&brief.cgiCreativeRoutes&&!resumableProject&&!resumableDraft&&
+          ['new','auto'].includes(briefMode)&&history.suggest(brief.request);
         const prior=creationId&&directions.get(sessionOwner(exec));
         const previousDirection=prior&&prior.creationId!==creationId&&prior.subject===brief.request.subject&&prior.origin===brief.request.origin
           ?{route:prior.route,technique:prior.technique}:null;
@@ -236,6 +252,7 @@ export function makeTools(ctx,config={},dependencies={}) {
           brief.blockers.length?'先处理简报阻塞。需要用户选择时只用专用弹窗或 ask_user_question，不在正文提问。':null;
         const result={...summary,creationId,...(nextStep?{nextStep}:{}),
           ...(continuing&&unavailable?{modelNotice:'上一轮对话模型不可用。请简述中断原因，按当前简报恢复。若再次发生，请在宿主检查对话模型名称和分组权限。勿重提视频。'}:{}),
+          ...(creativeVariation?{creativeVariation}:{}),
           ...(previousDirection?{previousDirection}:{}),
           ...(resumableProject?{resumableProject}:{}),...(resumableDraft?{resumableDraft,
             resumeHint:'已找到同一创作的草稿。中断或切换对话模型后先查 status，沿用已确认规格和已写条目，不重开或重新提交。'}:{}),
@@ -285,7 +302,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     ...(flat?[{
       name:'cgi_director_draft_shot',output:draftWriteOutput,
-      description:'单主体 CGI 新镜优先使用。每次按 shotNo 一并暂存画面、摄影、节拍和动态事件，顶层标量，最多 3200 UTF-8 字节。subjectId 传本镜已建主体，role 与可选 secondRole 为节拍角色。逐镜给 endMs 和 exitState，首镜给 entryState，后续给 transitionIn、transitionDetail、via、connection，非连续切镜补 entryState。运动给 turnMs、driver、response，静止写 holdReason。效果另写 effect。多主体或修改用 batch/patch。失败整镜回滚，不生成、不收费。',
+      description:'单主体 CGI 新镜优先使用。每次按 shotNo 一并暂存画面、摄影、节拍和动态事件，顶层标量，最多 3200 UTF-8 字节。subjectId 传本镜已建主体，role 与可选 secondRole 为节拍角色。逐镜给 endMs 和 exitState，首镜给 entryState，后续给 transitionIn、transitionDetail、via、connection，非连续切镜补 entryState。visibleChange 同 action 时省略。运动给 turnMs、driver、response，静止写 holdReason。效果另写 effect。多主体或修改用 batch/patch。失败整镜回滚，不生成、不收费。',
       parameters:shotSchema,execute(args,exec){return writeDraft('shot',args,exec);}
     }]:[]),
     {
@@ -305,15 +322,22 @@ export function makeTools(ctx,config={},dependencies={}) {
       output:{
         schema:{type:'object'},
         render:(_args,value)=>[{type:'text',text:JSON.stringify(value)}],
-        presentationMeta(_args,value){
+        presentationMeta(args,value){
+          const tracking=args?.draftId?{metaonticCgiDraftId:args.draftId}:{};
           if(value?.quality?.readyForReview&&value.previewDigest){
             const plan=compiledPlan(value);
-            return {metaonticCgiProgress:'分镜已通过方案校验，待展示和确认。',...(plan?{metaonticCgiPlan:plan}:{})};
+            return {...tracking,metaonticCgiProgress:'分镜已通过方案校验，待展示和确认。',...(plan?{metaonticCgiPlan:plan}:{})};
           }
-          if(value?.recovery?.stopRetry)
-            return {metaonticCgiProgress:'同一问题仍未解决，已暂停自动重试，保留当前草稿。'};
+          if(value?.recovery?.stopRetry){
+            const paused=pausedPreview(value.pausedDraft);
+            return {...tracking,metaonticCgiProgress:'同一问题仍未解决，已暂停自动重试，保留当前草稿。',
+              ...(paused?{metaonticCgiPaused:paused}:{})};
+          }
+          if(value?.recovery?.openingRepair)
+            return {...tracking,metaonticCgiProgress:value.recovery.redesignShotId?
+              '开场仍缺少动态效果，需要重新设计开场镜头。':'正在核对开场动作与独立动态效果。'};
           if(value?.recovery?.redesignShotId)
-            return {metaonticCgiProgress:'高潮与商品动作仍有冲突，需要重新设计相关镜头。'};
+            return {...tracking,metaonticCgiProgress:'高潮与商品动作仍有冲突，需要重新设计相关镜头。'};
           return {};
         }
       },
@@ -323,10 +347,18 @@ export function makeTools(ctx,config={},dependencies={}) {
         guard(exec,ctx);
         const {source:{draftId,includeDetails},includePrompts}=splitPromptVisibility(args);
         const owner=sessionOwner(exec);
-        const finish=result=>recovery.track(owner,draftId,'compile',result);
+        let draft;
+        const finish=result=>{
+          const tracked=recovery.track(owner,draftId,'compile',result,draft?.storyboard);
+          if(!draft||!tracked.recovery?.stopRetry)return tracked;
+          const {durationSeconds,ratio}=draft.creative.request;
+          const pausedDraft=pausedPreview({title:draft.title,durationSeconds,ratio,shotCount:draft.storyboard.shots.length,
+            opening:tracked.recovery.repeat?.code==='CGI_HOOK_TOO_LATE'});
+          return pausedDraft?{...tracked,pausedDraft}:tracked;
+        };
         try{
           drafts.assertCreation?.(draftId,owner,intent.creationId?.(exec));
-          const draft=drafts.read(draftId,owner,{production:true});
+          draft=drafts.read(draftId,owner,{production:true});
           const motion=draft.storyboard.visualDesign?.motionDesign;
           if(motion){
             const missing=parts.motionArt.required.filter(key=>!motion.art?.[key]?.trim());
@@ -334,7 +366,7 @@ export function makeTools(ctx,config={},dependencies={}) {
               issues:missing.map(path=>({code:'MOTION_ART_REQUIRED',severity:'error',section:'motionArt',path,
                 message:'请合并补齐 motionArt.'+path+' 后再校验。'}))}});
           }
-          const blocked=checkHandoffs(draft);
+          const blocked=checkHandoffs(draft)??recovery.blockedOpening(owner,draftId,draft.storyboard);
           if(blocked)return finish(blocked);
           const compact=drafts.compactMode?.(draftId,owner)===true&&includeDetails!==true;
           const creationId=intent.creationId?.(exec);
@@ -344,6 +376,7 @@ export function makeTools(ctx,config={},dependencies={}) {
               const chosen=selection.candidates.find(c=>c.route===selection.selectedRoute);
               const {subject,origin}=draft.creative.request;
               if(chosen){
+                history.remember(draft.creative.request,chosen,draft.storyboard.shots);
                 directions.delete(owner);
                 if(directions.size>=64)directions.delete(directions.keys().next().value);
                 directions.set(owner,{creationId,subject,origin,route:chosen.route,technique:chosen.technique});

@@ -1,4 +1,4 @@
-import {runSearch,searchSettings} from '../../providers/product-search.js';
+import {runSearch,searchSettings,inspectSearch} from '../../providers/product-search.js';
 import {describeSearchFailure} from '../../shared/search.js';
 import {randomUUID} from 'node:crypto';
 import {cleanEvidenceText} from './product-knowledge.js';
@@ -67,6 +67,10 @@ export function createProductResearch(getWebService,{now=Date.now,timeoutMs=1200
     if(failureKey&&failedAttempts.has(failureKey))return {...structuredClone(failedAttempts.get(failureKey).result),cached:true};
     // Across turns, suppress only short-lived service failures for the same
     // session, subject and scene. Never turn failed searches into evidence.
+    // A billing failure cannot be fixed by rephrasing the query or changing
+    // the scene. Do not share a cached failure across sessions or routes.
+    const billingKey=JSON.stringify([identity,settings.fallback,'billing']);
+    if(failedAttempts.has(billingKey))return {...structuredClone(failedAttempts.get(billingKey).result),cached:true};
     const cooldownKey=JSON.stringify([key,'cooldown']);
     if(failedAttempts.has(cooldownKey))return {...structuredClone(failedAttempts.get(cooldownKey).result),cached:true};
     if(pending.has(key))return pending.get(key);
@@ -78,7 +82,8 @@ export function createProductResearch(getWebService,{now=Date.now,timeoutMs=1200
       const {result,status,code,...info}=await runSearch({service,request,settings,exec,ask,timeoutMs});
       if(status){
         const response=unavailable(status,code);
-        if(info.diagnosis)response.notice=describeSearchFailure(info.diagnosis)+'。'+response.notice;
+        if(info.diagnosis)response.notice=describeSearchFailure(info.diagnosis)+
+          (info.fallback==='unavailable'?'，备用渠道不可用':'')+'。'+response.notice;
         return {...response,...info};
       }
       const seen=new Set(),sources=[];
@@ -102,11 +107,18 @@ export function createProductResearch(getWebService,{now=Date.now,timeoutMs=1200
       const result=await work;
       if(failureKey&&['empty','failed'].includes(result.status))
         failedAttempts.set(failureKey,{expires:now()+TTL,result:structuredClone(result)});
+      if(result.diagnosis?.reason==='billing'&&result.fallback!=='used')
+        failedAttempts.set(billingKey,{expires:now()+COOLDOWN,result:structuredClone(result)});
       if(result.status==='failed'||result.code==='DSH_WEB_NOT_READY'||result.fallback==='declined')
         failedAttempts.set(cooldownKey,{expires:now()+COOLDOWN,result:structuredClone(result)});
       sweep();
       return result;
     }finally{pending.delete(key);}
   }
-  return {search,lookup,remember,clear(){receipts.clear();pending.clear();failedAttempts.clear();}};
+  function check(exec){
+    let service;
+    try{service=getWebService?.(exec);}catch{}
+    return inspectSearch(service,searchSettings(config),exec);
+  }
+  return {search,check,lookup,remember,clear(){receipts.clear();pending.clear();failedAttempts.clear();}};
 }

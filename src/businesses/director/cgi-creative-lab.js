@@ -23,13 +23,20 @@ const str={type:'string'},en=values=>({type:'string',enum:values}),obj=propertie
 const feature=obj({aspect:en(IDEA_FEATURE_ASPECTS),basis:en(IDEA_BASES),statement:{...str,maxLength:400}});
 const lockFields=['paletteRule','formMotif','lightHierarchy','depthPlan','materialContrast'];
 export const creativeSelectionSchema=obj({
-  candidates:{type:'array',minItems:3,maxItems:3,items:{...obj({
+  candidates:{type:'array',minItems:1,maxItems:3,items:{...obj({
     route:en(routeIds),feature,concept:{...str,maxLength:200},technique:en(VISUAL_EFFECTS),
     ...Object.fromEntries(Object.entries(decisionLimits).map(([k,maxLength])=>[k,{...str,maxLength}]))
   }),required:['route','feature','concept','technique']}},
   selectedRoute:en(routeIds),selectionReason:{...str,maxLength:240},
   artLock:obj(Object.fromEntries(lockFields.map(k=>[k,{...str,maxLength:180}])))
 });
+export function creativeDepth(request){
+  if(request.referenceStyleRequired||request.referenceStyleProfileId||request.productFidelity==='reference_required')return 'professional';
+  const clauses=[request.goal,request.style,...(request.constraints??[])].join('，').split(/[，。；、！？,;!?]/u);
+  const professional=clauses.some(text=>/专业模式|专业创作|多方案|三案|[三3][套个种](?:方案|创意)/u.test(
+    text.replace(/(?:不要|不用|不需要|无需|取消|不做|避免).{0,8}?(?:专业模式|专业创作|多方案|三案|[三3][套个种](?:方案|创意))/gu,'')));
+  return professional?'professional':'quick';
+}
 export function recommendCgiRoutes(request,direction){
   if(direction?.approach!=='cgi_tvc'||!direction.commercialDesignRequired)return undefined;
   const industry=recommendCgiIndustry(request).id;
@@ -55,9 +62,10 @@ export function recommendCgiRoutes(request,direction){
   const excluded=/禁止液体|不要水花|禁止水滴|无水花/.test(limits)?['fluid_kinetic']:[];
   const ranking=[...new Set([...preferred,...focus,...allowed])];
   const ids=[...ranking.filter(id=>!excluded.includes(id)),...excluded];
-  return {subject:request.subject,industry,mechanisms:productMechanisms(industry,request),shortlist:ids.slice(0,3),routes:ids.map(id=>({id,...CGI_ROUTES[id]})),
-    brief:decisionHelp+'逐案换品、去特效、复述记忆点。换品仍成立且没有独有表现就淘汰，去特效后仍须有可见证据。候选分别尝试材质揭示、动作反馈、尺度反转。用同一商品特征串联开场伏笔、感官证据、高潮变化和末镜呼应。10秒优先一个主创意、2–3个必要视觉阶段（可合镜），不按固定四镜模板。',
-    notice:'仅为创意启发，不表示已知商品属性、产地或用户已选风格。先比较三种实质不同的事件；不把摄影机运动、反复悬浮或更换布景当成商品创意。未知内部、液体及真实地理禁止猜测。'};
+  const depth=creativeDepth(request);
+  return {depth,candidateCount:depth==='quick'?1:3,subject:request.subject,industry,mechanisms:productMechanisms(industry,request),shortlist:ids.slice(0,3),routes:ids.map(id=>({id,...CGI_ROUTES[id]})),
+    brief:depth==='quick'?'快速创作只写 candidates.0，单案仍须通过商品证据、换品、动作与高潮检查。'+decisionHelp:decisionHelp+'逐案换品、去特效、复述记忆点。换品仍成立且没有独有表现就淘汰，去特效后仍须有可见证据。候选分别尝试材质揭示、动作反馈、尺度反转。用同一商品特征串联开场伏笔、感官证据、高潮变化和末镜呼应。10秒优先一个主创意、2–3个必要视觉阶段（可合镜），不按固定四镜模板。',
+    notice:'仅为创意启发，不表示已知商品属性、产地或用户已选风格。不把摄影机运动、反复悬浮或更换布景当成商品创意。未知内部、液体及真实地理禁止猜测。'};
 }
 const compact=v=>String(v??'').replace(/[\s，。！？、；：,.!?:;“”"'']/gu,'').toLowerCase();
 const generic=/^(?:高级感|科技感|艺术感|大片感|视觉冲击|高端大气|商业质感|产品展示|保持一致|自然过渡|漂亮画面|光影效果|悬浮旋转|通用特效|产品运动|商品展示)$/u;
@@ -65,7 +73,8 @@ const concrete=v=>compact(v).length>=6&&!generic.test(compact(v));
 export function normalizeCreativeSelection(v,{object,text,choice,arr}){
   if(v===undefined)return undefined;
   object(v,['candidates','selectedRoute','selectionReason','artLock'],'CGI创意筛选');
-  const candidates=arr(v.candidates,3,'CGI创意候选',3).map(c=>{
+  if(v.candidates?.length===2)throw Error('CGI创意候选需快速一案或专业三案');
+  const candidates=arr(v.candidates,3,'CGI创意候选',1).map(c=>{
     object(c,['route','feature','concept','technique',...Object.keys(decisionLimits)],'CGI创意候选');object(c.feature,['aspect','basis','statement'],'候选商品特征');
     return {route:choice(c.route,routeIds,'CGI创意路线'),feature:{aspect:choice(c.feature.aspect,IDEA_FEATURE_ASPECTS,'候选特征维度'),basis:choice(c.feature.basis,IDEA_BASES,'候选特征依据'),statement:text(c.feature.statement,400,'候选特征原文')},
       ...Object.fromEntries(Object.entries(decisionLimits).filter(([k])=>c[k]!==undefined).map(([k,n])=>[k,text(c[k],n,'创意决策 '+k)])),
@@ -90,7 +99,10 @@ export function assessCreativeSelection(story,brief,add){
   if(d.approach!=='cgi_tvc'||!brief.visualDirection.commercialDesignRequired||!subject||!idea){
     add('CREATIVE_ROUTE_SCOPE','error','CGI 创意筛选只适用于当前核心商品商业 CGI。','保留实际视觉方向和商品身份；非商品或实拍方案不强制此契约。');return {designed:false};
   }
-  if(new Set(s.candidates.map(c=>c.route)).size!==3||new Set(s.candidates.map(c=>compact(c.concept))).size!==3||new Set(s.candidates.map(c=>c.technique)).size<2)
+  if(s.candidates.length===1){
+    if(creativeDepth(brief.request)!=='quick')add('CREATIVE_PRO_REQUIRED','error','专业创作需要三个不同方案。','补齐三个候选，至少两种主效果。');
+    if(Object.keys(decisionLimits).some(key=>!s.candidates[0][key]))add('CGI10_REQUIRED','error','快速创作缺少商品创意依据。',decisionHelp);
+  }else if(new Set(s.candidates.map(c=>c.route)).size!==3||new Set(s.candidates.map(c=>compact(c.concept))).size!==3||new Set(s.candidates.map(c=>c.technique)).size<2)
     add('CREATIVE_CANDIDATES_DUPLICATE','error','三个候选不是不同的商业创意，或都套用同一种主效果。','用同一真实商品的特征构思三条不同路线，至少两种主效果，不以更换色名冒充创意差异。');
   for(const [index,c] of s.candidates.entries()){
     if(!isKnown(subject,c.feature))add('CREATIVE_CANDIDATE_UNGROUNDED','error','候选「'+CGI_ROUTES[c.route].label+'」引用了当前商品未确认的特征。','修改 creativeSelection.candidates.'+index+'.feature，原样复制同一条 knowledge.facts 的 aspect 和 statement，或使用已声明示意的 appearance 原文。');

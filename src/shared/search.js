@@ -5,7 +5,7 @@ export const searchLabels=Object.freeze({
 export const searchReasons=Object.freeze({
   auth:'搜索认证失败，请检查宿主的搜索凭据',
   permission:'搜索权限不足，请检查搜索服务权限',
-  billing:'搜索服务要求付费，请检查搜索账户',
+  billing:'搜索服务要求付费，请检查搜索账户的计费状态和可用额度',
   limit:'搜索请求受限，请稍后再试',
   endpoint:'搜索接口不可用，请检查搜索地址和接口类型',
   upstream:'搜索服务暂时异常',

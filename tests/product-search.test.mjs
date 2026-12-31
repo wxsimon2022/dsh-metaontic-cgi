@@ -60,3 +60,38 @@ test('嵌套限流错误只保留状态码，宿主中止不触发备用搜索',
     else {assert.equal(r.diagnosis.reason,'limit');assert.match(r.notice,/429/);assert.doesNotMatch(JSON.stringify(r),/secret/);}
   }
 });
+
+test('只检查检索就绪状态不发出查询，计费错误和备用不可用分别说明',async()=>{
+  const calls=[],service=mock(calls);
+  service.searchReady=()=>true;
+  service.search=()=>{calls.push('search');throw Error('HTTP 402 secret-data');};
+  const tool=makeTools({}, {}, {getWebService:()=>service}).find(t=>t.name==='cgi_product_research');
+  const check=await tool.execute({...args,checkOnly:true},exec);
+  assert.equal(check.primary.state,'ready');
+  assert.equal(check.backup.state,'ready');
+  assert.deepEqual(calls,[]);
+  service.searchProviders.clear();
+  const failed=await tool.execute(args,exec);
+  assert.equal(failed.diagnosis.reason,'billing');
+  assert.equal(failed.fallback,'unavailable');
+  assert.match(failed.notice,/可用额度/);
+  assert.doesNotMatch(JSON.stringify(failed),/secret-data/);
+  assert.deepEqual(calls,['search']);
+});
+
+test('计费失败后同会话换题材不重新请求，不影响其他会话及冷却后查询',async()=>{
+  let time=0,calls=0;
+  const service={search:()=>{calls++;throw Error('HTTP 402');}};
+  const research=createProductResearch(()=>service,{now:()=>time});
+  await research.search(args,'a',exec,1);
+  const alternate={...args,scene:'product'};
+  const cached=await research.search(alternate,'a',exec,2);
+  assert.equal(cached.cached,true);
+  assert.equal(cached.diagnosis.reason,'billing');
+  assert.equal(calls,1);
+  await research.search(alternate,'b',exec,2);
+  assert.equal(calls,2);
+  time=60001;
+  await research.search(alternate,'a',exec,3);
+  assert.equal(calls,3);
+});

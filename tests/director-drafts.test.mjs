@@ -611,3 +611,48 @@ test('生产参数全链路无数组，扁平分镜从简报写入到冻结正�
  assert.equal(result.previewDigest,direct.previewDigest);
  assert.deepEqual(result.segments,direct.segments);
 });
+
+test('快速一案可真实编译并提供自愿开启的跨会话提示，专业三案及换品检查仍有效',async()=>{
+ const source=decisionSource(),selection=source.storyboard.visualDesign.creativeSelection;
+ selection.candidates.length=1;
+ delete selection.selectedRoute;
+ const drafts=createDirectorDrafts(),config={shareCreativeHistory:true};
+ const tools=new Map(makeTools({},config,{drafts,configSource:cfg}).map(t=>[t.name,t]));
+ const use=(name,args,e=exec)=>tools.get('cgi_director_'+name).execute(args,e);
+ const req=source.creative.request;
+ const brief=await use('brief',req);
+ assert.equal(brief.cgiCreativeRoutes.depth,'quick');
+ const {draftId}=use('draft_open',{title:source.title,compact:true});
+ microStage(a=>use('draft_patch',a),draftId,source);
+ const result=await use('compile_draft',{draftId});
+ assert.equal(result.quality?.readyForReview,true,JSON.stringify(result.issues??result.quality));
+ const other=context('fresh');
+ const next=await use('brief',{...req,briefMode:'new'},other);
+ assert.deepEqual(next.creativeVariation.recent,[{route:selection.candidates[0].route,technique:selection.candidates[0].technique,motifs:[]}]);
+ assert.equal(next.previousDirection,undefined);
+ assert.equal((await use('brief',{...req,briefMode:'continue'},other)).creativeVariation,undefined);
+ config.shareCreativeHistory=false;
+ assert.equal((await use('brief',{...req,briefMode:'new'},other)).creativeVariation,undefined);
+ config.shareCreativeHistory=true;
+ const pro=await use('brief',{...req,goal:'专业模式制作商品 CGI 广告',briefMode:'new'},other);
+ assert.equal(pro.creativeVariation,undefined);
+ assert.equal(pro.cgiCreativeRoutes.candidateCount,3);
+ const proId=use('draft_open',{title:source.title,compact:true},other).draftId;
+ selection.selectedRoute=selection.candidates[0].route;
+ microStage(a=>use('draft_patch',a,other),proId,source);
+ const rejected=await use('compile_draft',{draftId:proId},other);
+ assert.notEqual(rejected.quality?.readyForReview,true);
+ assert.match(JSON.stringify(rejected),/CREATIVE_PRO_REQUIRED|专业创作需要/);
+ delete selection.candidates[0].swapLoss;
+ const id=drafts.open({title:'缺失换品理由',compact:true},req,'missing').draftId;
+ microStage(a=>drafts.patch(a,'missing'),id,source);
+ assert.throws(()=>drafts.read(id,'missing',{production:true}),/swapLoss/);
+});
+
+test('普通任务尊重用户拒绝多方案，严格还原和参考风格仍需专业流程',async()=>{
+ const {creativeDepth}=await import('../src/businesses/director/cgi-creative-lab.js');
+ assert.equal(creativeDepth({goal:'无需三案，快速制作'}),'quick');
+ assert.equal(creativeDepth({goal:'提供三种创意'}),'professional');
+ assert.equal(creativeDepth({productFidelity:'reference_required'}),'professional');
+ assert.equal(creativeDepth({referenceStyleRequired:true}),'professional');
+});

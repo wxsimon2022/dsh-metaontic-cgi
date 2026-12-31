@@ -103,3 +103,73 @@ test('中间修订不重复发布分镜卡，状态查询仍能看到最新内�
   assert.equal(status().scriptPreview.lines[0].text,'最新稿');
   assert.doesNotMatch(draftWriteOutput.render({},revised)[0].text,/timelineRevision|最新稿/);
 });
+
+test('用户指定的原名自动引用，外观和新增属性不能从品名推断，显式证据不覆盖',()=>{
+ const drafts=createDirectorDrafts(),owner='facts';
+ const id=drafts.open({title:'商品',compact:true},{subject:'民勤人参果'},owner).draftId;
+ const write=fields=>drafts.patch({draftId:id,section:'subject',entryId:'fruit',fields},owner);
+ const fields=(i,aspect,statement)=>['basis','aspect','statement'].map((key,j)=>({path:'knowledge.facts.'+i+'.'+key,text:['user',aspect,statement][j]}));
+ const facts=()=>drafts.read(id,owner).storyboard.visualBible.subjects[0].knowledge.facts;
+ write([{path:'kind',text:'product'},...fields(0,'identity','民勤人参果（用户指定的商品名称）')]);
+ assert.equal(facts()[0].evidence,'民勤人参果');
+ const bad=write([...fields(1,'exterior','果皮紫纹'),...fields(2,'identity','民勤人参果特级')]);
+ assert.deepEqual(bad.creativeWarnings.map(w=>w.path),[1,2].map(i=>'subject.fruit.knowledge.facts.'+i+'.evidence'));
+ assert.equal(facts()[1].evidence,undefined);
+ write([{path:'knowledge.facts.0.evidence',text:'其他商品'}]);
+ assert.equal(facts()[0].evidence,'其他商品');
+});
+
+test('整镜字段可用于局部修订，真实镜数在同一轮同一草稿卡上更新',()=>{
+ const {draftId,patch,read}=setup();
+ const shot=n=>patch('shot',[{path:'endMs',number:n*4000},{path:'action',text:'果实落定'},
+   {path:'composition',text:'主体居中'},{path:'subjectMotion',text:'subject'}],n);
+ const event=(value,seq)=>({type:'tool/result',seq,data:{turn:2,meta:draftWriteOutput.presentationMeta({draftId},value),message:{role:'tool',source:{kind:'tool'}}}});
+ const a=event(shot(1),1),b=event(shot(2),2);
+ assert.equal(progressDefinition.match(a).id,progressDefinition.match(b).id);
+ const state=progressDefinition.update({state:progressDefinition.start(null,{event:a})},{event:b});
+ assert.match(state.summary,/2 个镜头.*建稿后/);
+ b.data.turn++;
+ assert.notEqual(progressDefinition.match(a).id,progressDefinition.match(b).id);
+ const motion=patch('motionEvent',[{path:'response',text:'表皮受到压力'},{path:'driver',text:'下落冲击'},
+   {path:'kind',text:'reveal'},{path:'turnMs',number:5000}],1);
+ assert.ok(motion.creativeWarnings.some(w=>w.code==='MOTION_TURN_RANGE'));
+ const s=read().storyboard;
+ assert.equal(s.visualDesign.motionDesign.events[0].causality.response,'表皮受到压力');
+ assert.equal(s.shots[0].beat.visibleChange,s.shots[0].action);
+});
+
+test('15 秒开场缺少独立效果时立即指出具体字段，改文案或扫光仍不通过',()=>{
+ const {patch,status}=setup();
+ patch('visualDesign',[{path:'approach',text:'cgi_tvc'}]);
+ const first=patch('shot',[{path:'endMs',number:1500},{path:'action',text:'晨光滑过紫纹'}],1);
+ const issue=result=>result.creativeWarnings?.find(w=>w.code==='CGI_HOOK_TOO_LATE');
+ assert.equal(issue(first).path,'effect.shot_1.technique');
+ assert.match(issue(first).message,/2500.*effect.*technique/);
+ patch('shot',[{path:'action',text:'光从果底滑向果肩'}],1);
+ patch('effect',[{path:'technique',text:'light_reveal'}],1);
+ assert.ok(issue(status()));
+ patch('shot',[{path:'action',text:'沙粒沿紫纹脊线卷起，露出完整轮廓'}],2);
+ patch('effect',[{path:'technique',text:'particles'}],2);
+ assert.equal(issue(status()),undefined);
+});
+
+test('校验暂停卡只展示草稿规格和原因，不复述整段脚本或要求正文回复',async()=>{
+  const {makeTools}=await import('../src/platform/dsh.js');
+  const {mountDraftProgress}=await import('../src/ui/draft-progress.js');
+  const name='cgi_director_compile_draft';
+  const output=makeTools({}, {},{productionTools:true}).find(t=>t.name===name).output;
+  const pausedDraft={title:'沙海金纹',durationSeconds:15,ratio:'16:9',shotCount:7,opening:true,prompt:'内部提示词'};
+  const meta=output.presentationMeta({},{recovery:{stopRetry:true},pausedDraft});
+  const event={type:'tool/result',seq:22,data:{turn:1,name,meta,message:{role:'tool',source:{kind:'tool'}}}};
+  const state=progressDefinition.start(null,{event});
+  const node=progressDefinition.buildViewNode({...progressDefinition.match(event),state});
+  let view;
+  const scope={effect:f=>f(),slots:{inject:(_,f)=>f(),register:(_,render)=>{view=render;}}};
+  mountDraftProgress(scope,{events:{register:()=>{}}},{createElement:(tag,props,...children)=>({tag,props,children})});
+  const text=JSON.stringify(view({node}));
+  assert.match(text,/沙海金纹.*校验暂停.*15 秒.*16:9.*7 个镜头.*开场.*草稿已保留.*尚未生成视频/);
+  assert.doesNotMatch(text,/回复|内部提示词|待确认/);
+  event.data.name='cgi_director_draft_patch';
+  assert.equal(progressDefinition.start(null,{event}).paused,null);
+  assert.equal(output.presentationMeta({},{recovery:{stopRetry:true},pausedDraft:{...pausedDraft,title:'token=private'}}).metaonticCgiPaused,undefined);
+});
