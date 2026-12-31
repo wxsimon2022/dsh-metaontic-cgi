@@ -98,7 +98,7 @@ export function createDraftGuide(sections,lists){
     return {
       ...(previous&&next?.includes('visualDesign')?featureSources(source.storyboard):{}),
       ...(next?{fieldGuide:lookup({sections:next}).sections}:{}),
-      fieldHelp:'批量优先用 values 扁平路径键值，关联模块合写。高潮 effect.technique 沿用选中效果，motionEvent.element 可沿用同镜 effect.element。缺项用 cgi_director_draft_fields 定向查询，数组用数字索引，entryId 代替条目 ID；shot/effect/motionEvent 可改用同一 shotNo。'
+      fieldHelp:'一次只写一个模块，values 扁平键值，texts 也用 .0 等连续索引。高潮 effect.technique 沿用选中效果，motionEvent.element 可沿用同镜 effect.element。缺项用 cgi_director_draft_fields 定向查询，数组用数字索引，entryId 代替条目 ID；shot/effect/motionEvent 可改用同一 shotNo。'
     };
   }
   return {parameters,validate,lookup,guide};

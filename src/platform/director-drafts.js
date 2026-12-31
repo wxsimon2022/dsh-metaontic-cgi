@@ -118,7 +118,7 @@ function fieldHint(schema,identity){
   if(schema.type==='object')return '按子路径分别写入，可用字段 '+Object.keys(schema.properties).filter(k=>k!==identity).join('、');
   if(schema.type==='array'){
     if(schema.items.type!=='string')return '用数字索引逐项写入，从 0 开始';
-    return '用 texts 写字符串数组，最多 '+Math.min(draftPacketLimits.items,schema.maxItems??draftPacketLimits.items)+' 项'+(schema.items.enum?'，可选值 '+schema.items.enum.join('、'):'');
+    return '按 .0、.1 连续索引写入文本，最多 '+Math.min(draftPacketLimits.items,schema.maxItems??draftPacketLimits.items)+' 项'+(schema.items.enum?'，可选值 '+schema.items.enum.join('、'):'');
   }
   if(schema.type==='string')return schema.enum?'用 text，可选值 '+schema.enum.join('、'):'用 text，'+(schema.maxLength?'合计最多 '+schema.maxLength:'每段最多 '+draftPacketLimits.text)+' 字符';
   return schema.type==='integer'?'用 number 写整数':'用 flag 写布尔值';

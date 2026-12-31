@@ -520,3 +520,50 @@ test('10.0 新生产草稿提示逐案补项，修改胜案后可在编译前定
  const result=patch('candidates.0.payoff','水珠沿棱线滑落，滚进盘子');
  assert.ok(result.creativeWarnings.some(x=>x.code==='CGI10_DECISION'&&x.message.includes('辅助')));
 });
+
+test('生产参数全链路无数组，扁平分镜从简报写入到冻结正文与原始方案一致',async()=>{
+ const source=decisionSource(),drafts=createDirectorDrafts();
+ const tools=new Map(makeTools({}, {},{productionTools:true,drafts,configSource:cfg}).map(t=>[t.name,t]));
+ for(const [name,t] of tools)assert.doesNotMatch(JSON.stringify(t.parameters),/"type":"array"/,name);
+ function scalarOnly(v){
+   if(v===null||typeof v!=='object')return;
+   assert(!Array.isArray(v));
+   Object.values(v).forEach(scalarOnly);
+ }
+ function send(name,args){
+   scalarOnly(args);
+   return tools.get('cgi_director_'+name).execute(JSON.parse(JSON.stringify(args)),exec);
+ }
+ function indexed(v){
+   if(!v||typeof v!=='object')return v;
+   return Object.fromEntries(Object.entries(v).map(([k,item])=>[k,indexed(item)]));
+ }
+ await send('brief',indexed(source.creative.request));
+ const {draftId}=send('draft_open',{title:source.title});
+ const hint=send('draft_fields',{section:'shot',refresh:true});
+ scalarOnly(hint.example);
+ microStage(({fields,...base})=>{
+   let values={};
+   const flush=()=>{
+     if(!Object.keys(values).length)return;
+     const r=send('draft_batch',{...base,values});
+     assert.equal(r.committed,true,JSON.stringify(r.issues));
+     values={};
+   };
+   const put=(key,value)=>{
+     if(Object.keys(values).length>=16)flush();
+     values[key]=value;
+   };
+   for(const op of fields){
+     if('chunk' in op||op.empty){flush();assert.equal(send('draft_patch',{...base,...op}).committed,true);}
+     else if(op.texts)op.texts.forEach((v,i)=>put(op.path+'.'+i,v));
+     else put(op.path,op.text??op.number??op.flag);
+   }
+   flush();
+ },draftId,source);
+ const result=await send('compile_draft',{draftId,includeDetails:true,includePrompts:true});
+ assert.equal(result.quality.readyForReview,true,JSON.stringify(result.quality.issues));
+ const direct=await makeTools({}, {},{configSource:cfg}).find(t=>t.name==='cgi_director_compile').execute({...source,includePrompts:true},exec);
+ assert.equal(result.previewDigest,direct.previewDigest);
+ assert.deepEqual(result.segments,direct.segments);
+});
