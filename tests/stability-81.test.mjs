@@ -128,3 +128,47 @@ test('按镜号乱序写入时根据推导时间识别首镜，删除衔接不�
   assert.equal(events[0].handoff,undefined);
   assert.equal(events[1].handoff.connection,fields[1].text);
 });
+
+test('宿主 JSON 截断不会进入插件，查进度后逐字段恢复，完整重放不重复追加',async()=>{
+  const {run,drafts,owner}=host();
+  await run('brief',{scene:'food',subject:'人参果',goal:'广告',durationSeconds:15,ratio:'16:9',facts:{0:'金黄色果皮'}});
+  const {draftId}=run('draft_open',{title:'人参果'});
+  const base={draftId,section:'shot',shotNo:1};
+  const write=values=>run('draft_batch',{...base,values});
+  const read=()=>drafts.read(draftId,owner).storyboard.shots;
+  const fields={'subjectIds.1':'b','subjectIds.0':'a',startMs:0,action:'中文，含 "引号"、反斜线 \\ 与换行\n🍈'};
+  for(let i=0;i<2;i++)assert.equal(write(fields).committed,true);
+  assert.deepEqual(read()[0].subjectIds,['a','b']);
+  assert.equal(read()[0].action,fields.action);
+  const before=read();
+  for(const invalid of [{'camera.size':'错误',action:'不能保留'}, {action:['非法数组']},{'subjectIds.4':'越界'}, {'__proto__.bad':'非法'},{action:'长'.repeat(1200)},Object.fromEntries(Array.from({length:17},(_,i)=>['subjectIds.'+i,String(i)]))]){
+    assert.equal(write(invalid).committed,false);
+    assert.deepEqual(read(),before);
+  }
+  const start={...base,path:'action',text:'清风',chunk:0,more:true};
+  run('draft_patch',start);
+  const finish={...base,path:'action',text:'拂过果皮',chunk:1};
+  assert.throws(()=>run('draft_patch',JSON.parse(JSON.stringify(finish).slice(0,-1))),SyntaxError);
+  const status=run('draft',{action:'status',draftId});
+  assert.equal(status.unfinished[0].nextChunk,1);
+  for(let i=0;i<2;i++)assert.equal(run('draft_patch',finish).committed,true);
+  assert.equal(read()[0].action,'清风拂过果皮');
+});
+
+test('生产适配按原定义还原多层列表，拒绝缺号、超长和重复值，不修改原参数',async()=>{
+  const {productionInput}=await import('../src/platform/tool-input.js');
+  let calls=0;
+  const ids={type:'array',items:{type:'string'},maxItems:2,uniqueItems:true};
+  const tool=productionInput({name:'sample',parameters:{type:'object',properties:{
+    checks:{type:'array',minItems:1,items:{type:'object',properties:{frameIds:ids}}}
+  }},execute:args=>{calls++;return args;}});
+  const input={checks:{0:{frameIds:{1:'f2',0:'f1'}}}};
+  const result=tool.execute(input);
+  assert.deepEqual(result,{checks:[{frameIds:['f1','f2']}]});
+  assert.equal(Array.isArray(input.checks),false);
+  for(const frameIds of [{0:'a',2:'b'},{0:'a',1:'a'},{0:'a',1:'b',2:'c'},{'01':'a'}]){
+    assert.throws(()=>tool.execute({checks:{0:{frameIds}}}),/frameIds/);
+  }
+  assert.throws(()=>tool.execute({checks:{}}),/checks/);
+  assert.equal(calls,1);
+});
