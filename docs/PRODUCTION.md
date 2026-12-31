@@ -33,7 +33,7 @@ UI 未保存密钥时支持上述新的 CGI 环境变量和直接宿主配置；
 - 所有提问统一使用宿主弹窗。方案和模式选择、参考素材歧义、改稿澄清等使用 ask_user_question。规格、审核、费用等使用对应的专用工具，普通选择不能代替独立授权。已明确的内容不重复询问。
 - 视频时长和画幅均由用户明确选择；缺失时宿主弹窗询问，两个字段都缺失时合并为一次问答。时长优先提供5、10、15秒中当前单段支持的选项，实际可用范围和其他合法整秒以渠道为准。无法取得有效选择时返回 DURATION_CHOICE_REQUIRED / RATIO_CHOICE_REQUIRED，暂停相关步骤，禁止改用正文询问，不默认15秒或比例。480p及原生音频仍根据内容与能力推荐，明确要求优先；不支持规格集中返回 blockers，不静默替换。已保存项目使用原冻结规格；旧项目原始简报未记录时长，重新编译需要用户确认。无法读取合法渠道配置仍允许设计草案，不能提交制作。
 - 返回 request、decision、sources（user_stated / director_proposed / user_choice_required）、ratioOptions、durationOptions、ratioSelection、durationSelection、模型/能力、分段建议和警告。选择不等同于制作审核/费用授权。同一当前创作通过稳定会话标识记住实际选择，补资料、轮次变化、并发调用不重复询问。briefMode=new 独立新片；continue 当前创作；reselect 重新选择画幅、reselect_duration 重新选择时长、reselect_both 重新选择两者（各自在用户明确要求且未指定值时使用）。重新选择一个参数保留另一个已确认值。状态仅在当前插件会话进程中维护，不从历史作品推断新片规格。取消、无效答复或宿主不可用不自动代选，也不立即重复弹窗。缺少时长或画幅的方案无法编译或保存。canPrepare 仅说明配置与简报允许保存草案，不代表渠道已探活或用户已审核。
-- 新制作方案通过 cgi_director_draft_open 从当前导演简报建立草稿（仅传 title），cgi_director_draft_patch 分字段写入 treatment 与完整 storyboard，cgi_director_compile_draft 返回 previewDigest，cgi_video_prepare_draft 只传同一 draftId 及 previewDigest（P3 编译预览摘要）；六项 treatment 为核心表达、开场、发展、结尾、视觉风格及声音设计。实际规格按当前 route 重新推荐并校验一致性；source 与 decision 由服务端计算。未决冲突不保存，台词按原文及顺序检查（说话人文本须明确出现在相应台词前；不等同于真实音色/口型审核）。台词时长仅作粗略提示。
+- 新制作方案通过 cgi_director_draft_open 从当前导演简报建立草稿（仅传 title），先用 cgi_director_draft_outline 直接传 draftId、hook、development、ending，每段一句，最多 160 字。初稿独立保存并显示，重复调用保留已有文字。传输异常先用 status 查 scriptPreview 和未完成片段，复用原稿。用 cgi_director_draft_patch 分开补充视觉与声音、写入完整 storyboard，cgi_director_compile_draft 返回 previewDigest，cgi_video_prepare_draft 只传同一 draftId 及 previewDigest（P3 编译预览摘要）；六项 treatment 为核心表达、开场、发展、结尾、视觉风格及声音设计。实际规格按当前 route 重新推荐并校验一致性；source 与 decision 由服务端计算。未决冲突不保存，台词按原文及顺序检查（说话人文本须明确出现在相应台词前；不等同于真实音色/口型审核）。台词时长仅作粗略提示。
 - 方案摘要包含导演核心表达及推荐规格，Agent 先展示面向用户的核心创意、规格、分镜、原始台词/声音和参考素材用途，再通过 cgi_video_review 一次确认内容和规格；cgi_video_submit 仍单独取得本段费用授权。新简报及创意归入生产 digest，改稿不会沿用旧审核。P1 已保存项目继续支持查询、审核和提交，新制作须按 P4 契约。
 - 当前仅生成独立片段，长片无法保证合成；只写剧本/分镜/提示词时不触发视频生成。
 
@@ -44,7 +44,7 @@ UI 未保存密钥时支持上述新的 CGI 环境变量和直接宿主配置；
 
 ## P3 专业分镜与镜头编译
 - 同一 Agent 根据题材策略设计结构化 storyboard：统一视觉档案（风格、主体、场景）、完整时间轴，以及可选的真实图片素材、生成段分组。每镜明确叙事目的、主体与场景、动作、景别、机位、运镜路径、构图、焦点、光色、声音、入镜与出镜状态及转场。镜头语言由 Agent 选择，编译器执行结构与一致性校验，不是第二个 Agent。
-- 新制作仅使用 cgi_director_draft_open / cgi_director_draft_patch。同一条目的短字段在限额内合并写入，每次最多12项，JSON 字符数 ≤900、UTF-8 字节数 ≤1800，单项文本 ≤240字符；长字段按 chunk:0、1… 与 more 标记无损分段，支持幂等重试、拒绝跳段与冲突，未完片段不得编译/准备。同一条目 ID 局部更新保留其他字段。motionEvent 改成 hold 时清除旧 turnMs，也可对 turnMs 单独传 empty:true 清除，整次调用原子保存。路径由既有导演 schema 约束，不接受任意 JSON 文本；cgi_director_draft status 查看条目与未完片段，失败仅补写更小字段。草稿限当前会话；内存空闲一小时，生产运行时最近一份现代草稿在24小时本地检查点内可恢复。删除条目、换商品或重构须新建草稿。旧 start/write 与完整编译/准备实现保留内部兼容；默认 DSH 仅暴露短字段流程，旧草稿入口只接受 status。宿主在工具执行前拒绝无效 JSON 时插件无法拦截，缩小参数旨在降低解析失败风险，仍需真实 DSH 回归。
+- 单模块 patch 用 values 扁平路径键值，分段或删除改用 fields。多模块才用 batch，主体和场景各传 entryId。每包最多 48 项，单项文本上限 1000 字符且受字段定义限制，批量最多 8 包，单次最多 19200 字节；长字段按 chunk:0、1… 与 more 标记无损分段，支持幂等重试、拒绝跳段与冲突，未完片段不得编译/准备。同一条目 ID 局部更新保留其他字段。motionEvent 改成 hold 时清除旧 turnMs，也可对 turnMs 单独传 empty:true 清除，整次调用原子保存。路径由既有导演 schema 约束，不接受任意 JSON 文本；cgi_director_draft status 查看条目与未完片段，失败仅补写更小字段。草稿限当前会话；内存空闲一小时，生产运行时最近一份现代草稿在24小时本地检查点内可恢复。删除条目、换商品或重构须新建草稿。旧 start/write 与完整编译/准备实现保留内部兼容；默认 DSH 仅暴露短字段流程，旧草稿入口只接受 status。宿主在工具执行前拒绝无效 JSON 时插件无法拦截，缩小参数旨在降低解析失败风险，仍需真实 DSH 回归。
 - cgi_director_compile_draft 按当前合法渠道能力校验时间轴、素材与原话，编译 Seedance 提示词。无参考时按合法镜头切点自动分组；有参考时显式绑定每段图片顺序和用途。连续镜头必须匹配场景与相邻状态，不能从连续动作中间跨请求切开；单镜超过时长上限时先调整分镜。
 - previewDigest 绑定实际规格、简报、视觉档案、分镜及生成提示词。正常对话和工具返回仅展示方案/分镜摘要，实际执行提示词留在编译和保存层；用户明确要求查看时，cgi_director_compile_draft（或兼容的 cgi_director_compile）、cgi_video_revise_shot(s) 或 cgi_video_projects read 可传 includePrompts=true，读取完整原文。展示开关不改变摘要、实际请求或审核。禁止用宿主不支持的 HTML 折叠标签包裹提示词。预览不请求生成、不保存制作项目，素材 URL 预览仅展示标识、角色及主机名。准备项目时重新编译完整源数据，拒绝旧摘要或自行修改的提示词。
 - cgi_video_revise_shot 指定已有项目及单镜，先 preview 再 prepare（提供匹配的新摘要），可修改动作、摄影、光色、声音、首尾状态或转场细节；不改变镜头时间、角色身份、素材、原始台词或其他镜头。返回受影响生成段，新计划保持独立，不继承旧审核、生成任务或下载结果。
@@ -85,7 +85,7 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 ## 工具
 - cgi_director_brief：只读需求简报、画幅及时长选择、规格推荐及冲突检查
 - cgi_director_rules / cgi_director_validate：本地导演知识、时间轴校验
-- cgi_director_draft_open / cgi_director_draft_patch / cgi_director_compile_draft：短字段暂存、短 ID 编译、创意质量报告及只读预览（cgi_director_draft status 核对状态，兼容旧编译入口）
+- cgi_director_draft_open / cgi_director_draft_outline / cgi_director_draft_patch / cgi_director_draft_batch / cgi_director_compile_draft：短字段暂存、短 ID 编译、创意质量报告及只读预览（cgi_director_draft status 核对状态，兼容旧编译入口）
 - cgi_video_config / cgi_video_plan：读取配置、计算合法生成段
 - cgi_video_prepare_draft / cgi_video_review（兼容 cgi_video_prepare）：重新编译校验摘要、保存与真实方案审核
 - cgi_video_revise_shot / cgi_video_revise_shots：单镜或多镜联合改稿预览与新草案

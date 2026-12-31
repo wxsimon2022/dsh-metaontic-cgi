@@ -99,7 +99,10 @@ export function makeTools(ctx,config={},dependencies={}) {
       return recovery.track(owner,args.draftId,'write',result);
     }
     catch(error){
-      if(error instanceof DraftFieldError)return recovery.track(owner,args.draftId,'write',error.result);
+      if(error instanceof DraftFieldError){
+        if(method==='outline')Object.assign(error.result,{retry:'resend_outline',notice:'初稿未写入。只修正报错字段，保留其他原句，重发扁平初稿。'});
+        return recovery.track(owner,args.draftId,'write',error.result);
+      }
       throw error;
     }
   }
@@ -223,19 +226,25 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_draft_open',
-      description:'新版正式制作入口：先完成 cgi_director_brief、选择比例与时长并解决阻塞，再仅传短标题 title（不重传 creative 或 request）。自动复用当前会话简报原文和规格，返回 draftId、fieldGuide、fieldHints 和紧凑草稿的 preflight 缺项，无需立即查 status。新流程 compact=true，然后优先短字段批量写入。无生成、无计费。',
+      description:'新版正式制作入口：先完成 cgi_director_brief、选择比例与时长并解决阻塞，再仅传短标题 title（不重传 creative 或 request）。自动复用当前会话简报原文和规格，返回 draftId、fieldGuide、fieldHints 和紧凑草稿的 preflight 缺项，无需立即查 status。新流程 compact=true，新稿下一步只用 cgi_director_draft_outline。无生成、无计费。',
       parameters:directorDraftOpenSchema,
       execute(args,exec){guard(exec,ctx);const owner=sessionOwner(exec);return guideResult(owner,drafts.open(dependencies.productionTools?{...args,compact:true}:args,intent.draftRequest(exec),owner,intent.creationId?.(exec)));},
     },
     {
+      name:'cgi_director_draft_outline',output:draftWriteOutput,
+      description:'建稿后立即写脚本初稿。仅 draftId、hook 开场、development 展开、ending 收尾，每段一句可见画面。无嵌套，不带声音和风格。已有内容不覆盖，重试先查 status，沿用原句。',
+      parameters:object({draftId:str,...Object.fromEntries(['hook','development','ending'].map(k=>[k,{type:'string',minLength:1,maxLength:160}]))},['draftId','hook','development','ending']),
+      execute(args,exec){return writeDraft('outline',args,exec);},
+    },
+    {
       name:'cgi_director_draft_patch',output:draftWriteOutput,
-      description:'字段不明先查 cgi_director_draft_fields。微包回退与定点修复方式，必须使用真实 draftId。section 选模块，重复条目用 entryId。shot/effect/motionEvent 也可用 shotNo 从1连续编号，自动关联 shot_1 等，按镜头 endMs 推导相邻起点。'+writeInstructions+'path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 和首镜误填的 handoff 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。committed=false 按 retry 处理：resend_patch 修正后重发本次全部字段，split_request 拆小请求。传输结果未知先查 status 和 nextChunk。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
+      description:'字段不明先查 cgi_director_draft_fields。单模块首选 values 扁平键值，尤其 visualDesign 按候选案分次写。分段或删除才改用 fields 数组。必须使用真实 draftId。section 选模块，重复条目用 entryId。shot/effect/motionEvent 也可用 shotNo 从1连续编号，自动关联 shot_1 等，按镜头 endMs 推导相邻起点。'+writeInstructions+'path 是相对字段（如 camera.path、beat.roles、knowledge.facts.0.statement），文本用 text，整数用 number，布尔用 flag，字符串数组用 texts，空数组用 empty:true，motionEvent.turnMs 和首镜误填的 handoff 也可用 empty:true 清除；对象数组按 .0.field 索引逐项写，根数组用空 path 表示数组本身。超长单个文本分段：同一路径 chunk:0、1、2…，未写完时 more:true，最后省略 more 或 false；重试同一段不重复追加。只写相同字段会替换，不覆盖其他字段；禁止整个 shot/creative、大 JSON 或编码字符串。committed=false 按 retry 处理：resend_patch 修正后重发本次全部字段，split_request 拆小请求。传输结果未知先查 status 和 nextChunk。全部模块完整后使用短 ID 编译。不会截断、提交或计费。',
       parameters:directorDraftPatchSchema,
       execute(args,exec){return writeDraft('patch',args,exec);},
     },
     {
       name:'cgi_director_draft_batch',output:draftWriteOutput,
-      description:'未知路径或枚举先查 cgi_director_draft_fields。同一草稿合并多镜 packets，优先 values 扁平键值，分段和删除用 fields。'+writeInstructions+'原子写入。resend_batch 修正后整批重发，split_request 拆小请求。JSON传输失败查 status 再用微包。无生成或计费。',
+      description:'未知路径或枚举先查 cgi_director_draft_fields。初稿后同一草稿合并多镜 packets，subject/location 必须各传 entryId，优先 values 扁平键值，分段和删除用 fields。'+writeInstructions+'原子写入。resend_batch 修正后整批重发，split_request 拆小请求。JSON传输失败查 status 再用微包。无生成或计费。',
       parameters:directorDraftBatchSchema,
       execute(args,exec){return writeDraft('batch',args,exec);},
     },

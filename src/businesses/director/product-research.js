@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {cleanEvidenceText} from './product-knowledge.js';
-const MAX_SOURCES=6,TTL=30*60*1000,MAX_RECEIPTS=64;
+const MAX_SOURCES=6,TTL=30*60*1000,MAX_RECEIPTS=64,COOLDOWN=60000;
 const facets={agriculture:'品种 外观',food:'食材 外观',product:'官方 外观 规格',commercial:'商品 外观',general:'商品 外观'};
 const sensitive=/https?:\/\/|bearer\s+|(?:api[_ -]?key|token|secret|password)\s*[:=]|\bsk-[A-Za-z0-9_-]{10,}/iu;
 const safeText=(v,n)=>typeof v==='string'?cleanEvidenceText(v).slice(0,n):'';
@@ -20,7 +20,7 @@ export function createProductResearch(getWebService,{now=Date.now,timeoutMs=2500
   const receipts=new Map(),pending=new Map(),failedAttempts=new Map();
   function sweep(){
     for(const [id,r] of receipts)if(now()-r.createdAt>=TTL)receipts.delete(id);
-    for(const [key,r] of failedAttempts)if(now()-r.createdAt>=TTL)failedAttempts.delete(key);
+    for(const [key,r] of failedAttempts)if(now()>=r.expires)failedAttempts.delete(key);
     while(failedAttempts.size>MAX_RECEIPTS)failedAttempts.delete(failedAttempts.keys().next().value);
     while(receipts.size>MAX_RECEIPTS)receipts.delete(receipts.keys().next().value);
   }
@@ -37,6 +37,10 @@ export function createProductResearch(getWebService,{now=Date.now,timeoutMs=2500
     for(const r of receipts.values())if(r.key===key)return {...structuredClone(r.public),cached:true};
     const failureKey=Number.isSafeInteger(turn)?JSON.stringify([key,turn]):null;
     if(failureKey&&failedAttempts.has(failureKey))return {...structuredClone(failedAttempts.get(failureKey).result),cached:true};
+    // Across turns, suppress only short-lived service failures for the same
+    // session, subject and scene. Never turn failed searches into evidence.
+    const cooldownKey=JSON.stringify([key,'cooldown']);
+    if(failedAttempts.has(cooldownKey))return {...structuredClone(failedAttempts.get(cooldownKey).result),cached:true};
     if(pending.has(key))return pending.get(key);
     if(pending.size>=16)return unavailable('unavailable','RESEARCH_BUSY');
     const work=(async()=>{
@@ -73,7 +77,11 @@ export function createProductResearch(getWebService,{now=Date.now,timeoutMs=2500
     pending.set(key,work);
     try{
       const result=await work;
-      if(failureKey&&['empty','failed'].includes(result.status)){failedAttempts.set(failureKey,{createdAt:now(),result});sweep();}
+      if(failureKey&&['empty','failed'].includes(result.status))
+        failedAttempts.set(failureKey,{expires:now()+TTL,result:structuredClone(result)});
+      if(result.status==='failed'||result.code==='DSH_WEB_NOT_READY')
+        failedAttempts.set(cooldownKey,{expires:now()+COOLDOWN,result:structuredClone(result)});
+      sweep();
       return result;
     }finally{pending.delete(key);}
   }

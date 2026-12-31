@@ -128,3 +128,46 @@ test('按镜号乱序写入时根据推导时间识别首镜，删除衔接不�
   assert.equal(events[0].handoff,undefined);
   assert.equal(events[1].handoff.connection,fields[1].text);
 });
+
+test('扁平初稿独立形成卡片，传输重试、后续模块失败都不改写原句',async()=>{
+  const {run,tools}=host();
+  await run('brief',{scene:'food',subject:'人参果',goal:'商品 CGI 广告',durationSeconds:15,ratio:'16:9'});
+  const {draftId,nextAction}=run('draft_open',{title:'循纹见实'});
+  assert.match(nextAction,/draft_outline/);
+  const args={draftId,hook:'紫纹占满画面。',development:'露珠滑落，果实缓慢旋转。',ending:'果肩落在暖光中。'};
+  const bad=run('draft_outline',{...args,ending:' '});
+  assert.equal(bad.retry,'resend_outline');
+  const status=()=>run('draft',{action:'status',draftId});
+  assert.equal(status().scriptPreview,undefined);
+  const saved=run('draft_outline',args);
+  assert.equal(saved.committed,true);
+  assert.match(saved.creativeHint,/可见转折/);
+  const tool=tools.get('cgi_director_draft_outline');
+  const meta=tool.output.presentationMeta(args,saved);
+  assert.equal(meta.metaonticCgiScript.kind,'outline');
+  assert.equal(meta.metaonticCgiScript.lines[0].text,args.hook);
+  const {progressDefinition}=await import('../src/ui/draft-progress.js');
+  const event={type:'tool/result',seq:3,data:{name:tool.name,turn:1,meta,message:{role:'tool',source:{kind:'tool'}}}};
+  assert.ok(progressDefinition.match(event));
+  const retry=run('draft_outline',{...args,hook:'另一版'});
+  assert.equal(retry.status,'retained');
+  assert.deepEqual(tool.output.presentationMeta(args,retry),{});
+  assert.equal(run('draft_batch',{draftId,packets:[{section:'subject',values:{kind:'product'}}]}).committed,false);
+  assert.deepEqual(status().scriptPreview,saved.scriptPreview);
+  assert.equal(run('draft_patch',{draftId,section:'treatment',fields:[{path:'soundDesign',text:'一声轻响'}]}).committed,true);
+  assert.equal(status().scriptPreview.sound,'一声轻响');
+});
+
+test('单模块不需要 packets 数组，扁平补写保留已存视觉设计，冲突时回滚',async()=>{
+  const {run,drafts,owner}=host();
+  await run('brief',{scene:'food',subject:'人参果',goal:'商品广告',durationSeconds:15,ratio:'16:9'});
+  const {draftId}=run('draft_open',{title:'果纹'});
+  const patch=values=>run('draft_patch',{draftId,section:'visualDesign',values});
+  assert.equal(patch({approach:'cgi_tvc'}).committed,true);
+  assert.equal(patch({artDirection:'奶金果皮，青灰粗陶'}).committed,true);
+  assert.equal(patch({artDirection:'不应写入',badField:'错误'}).committed,false);
+  assert.equal(run('draft_patch',{draftId,section:'visualDesign',values:{approach:'cgi_tvc'},fields:[]}).committed,false);
+  const design=drafts.read(draftId,owner).storyboard.visualDesign;
+  assert.equal(design.approach,'cgi_tvc');
+  assert.equal(design.artDirection,'奶金果皮，青灰粗陶');
+});

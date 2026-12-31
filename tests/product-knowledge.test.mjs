@@ -197,3 +197,19 @@ test('检索缺失仍可制作具体商品创意草案；必须独立真实确�
   assert.match(questions[2].question,/已确认的创意示意/);
   await service.submit(id,seg,owner,exec);assert.equal(posts,1);
 });
+
+test('检索故障短时复用失败提示，隔离会话，恢复后允许新轮次检索',async()=>{
+  let time=0,calls=0;
+  const r=createProductResearch(()=>({searchReady:async()=>{calls++;return time>=60000;},search:async()=>({sources:[]})}),{now:()=>time});
+  const args={subject:'人参果',scene:'food'};
+  const first=await r.search(args,owner,exec,1);
+  assert.equal(first.code,'DSH_WEB_NOT_READY');
+  first.sources.push({title:'污染'});
+  const cached=await r.search(args,owner,exec,2);
+  assert.equal(cached.cached,true);assert.deepEqual(cached.sources,[]);
+  await r.search(args,'other',other,1);
+  assert.equal(calls,2);
+  time=60001;
+  assert.equal((await r.search(args,owner,exec,3)).status,'empty');
+  assert.equal(calls,3);
+});

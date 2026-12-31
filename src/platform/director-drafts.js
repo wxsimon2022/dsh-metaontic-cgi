@@ -1,6 +1,6 @@
 import {shotLinks} from './draft-recovery.js';
 import {draftScript} from './draft-script.js';
-import {decisionLimits,decisionHelp} from '../businesses/director/ad-decision.js';
+import {decisionLimits,decisionHelp,outlineAdvice} from '../businesses/director/ad-decision.js';
 import {creativeWarnings,primaryProduct} from './draft-creative.js';
 import {deriveDraftLinks} from './draft-links.js';
 import {handoffIssue} from '../businesses/director/motion-design.js';
@@ -327,7 +327,29 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     if(JSON.stringify(source).length>maxDraft)throw Error('导演草稿容量超限');
     prune();if(drafts.size>=maxDrafts)throw Error('临时导演草稿容量已满，请稍后重试');
     const id=randomUUID(),d={id,owner,source,fragments:new Map(),modern:true,compact:input.compact===true,creationId,touched:now()};persist(d);drafts.set(id,d);
-    return openSummary(d);
+    return {...openSummary(d),...(d.compact?{nextAction:'先调用 cgi_director_draft_outline 写三句画面，暂不提交其他模块。'}:{})};
+  }
+  // A transport retry may arrive after the first write committed. Never
+  // replace earlier text, partial chunks or a more advanced timeline here.
+  function outline(input,owner){
+    const paths=['hook','development','ending'];
+    checkKeys(input,['draftId',...paths]);
+    const {draftId}=input,d=get(draftId,owner);
+    const treatment=d.source.creative.treatment;
+    if(paths.some(path=>own(treatment,path)||d.fragments.has(JSON.stringify(['treatment','',path])))){
+      const preview=draftScript(d.source,d.fragments);
+      return {draftId,status:'retained',committed:false,
+        ...(preview?{scriptPreview:preview}:{}),
+        notice:'已有脚本或片段，已保留原文。查 status 后只用 patch 补缺或按用户要求修改。'};
+    }
+    const fields=paths.map(path=>({path,text:input[path]}));
+    for(const {path,text} of fields){
+      if(typeof text!=='string'||!text.trim()||[...text].length>160||/https?:\/\/|Bearer\s|[\x00-\x08]/iu.test(text))
+        throw new DraftFieldError([{code:'DRAFT_VALUE',section:'treatment',path,message:'请写一句 1–160 字的纯画面描述，不含链接或凭据。'}],false);
+    }
+    const result=write({draftId,section:'treatment',fields},owner,false);
+    return {...result,progressHint:'三段初稿已保存。沿用原文，先补 coreMessage、visualStyle 和 style，再单独补 soundDesign。subject 和 location 各用独立 entryId。',
+      ...outlineAdvice(input,d.source.creative.request)};
   }
   function write(input,owner,batch){
     // Authentication, expiry and failed persistence are not field revisions.
@@ -345,7 +367,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     const written=packets.map((raw,i)=>{
       const index=batch?i:undefined;
       try{
-        if(batch&&isObject(raw)&&own(raw,'values')){
+        if(isObject(raw)&&own(raw,'values')){
           const {values,...rest}=raw;
           if(!isObject(values)||own(rest,'fields'))throw Error('values 用扁平路径键值，与 fields 二选一');
           const fields=Object.entries(values).map(([path,value])=>{
@@ -374,7 +396,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
       }
       const ready=(value,parts)=>['coreMessage','hook','ending'].every(key=>
         value.creative.treatment[key]?.trim()&&parts.get(JSON.stringify(['treatment','',key]))?.done!==false);
-      if(ready(source,fragments)&&!ready(d.source,d.fragments)){
+      if(ready(source,fragments)&&!ready(d.source,d.fragments)&&!draftScript(d.source,d.fragments)){
         const chars=Array.from(source.creative.treatment.coreMessage);
         guidance.progressSummary=chars.slice(0,160).join('')+(chars.length>160?'…':'');
         guidance.progressHint='核心信息、开场和结尾已暂存。简述创意后继续分镜，不等确认。';
@@ -400,7 +422,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
         if(next&&!isDeepStrictEqual(next,prior)&&(!prior||next.kind==='timeline')){
           guidance.scriptPreview=next;
           guidance.progressSummary??=next.kind==='timeline'?'分镜时间线已暂存。':'脚本初稿已暂存。';
-          guidance.progressHint=next.kind==='outline'?'脚本已暂存。现在用三句中文展示开场、展开和收尾，再继续分镜，不等确认。':'分镜脚本已暂存。按 shotLinkIssues 修正衔接，继续校验。';
+          guidance.progressHint=next.kind==='outline'?'三段初稿已暂存，继续分镜，不重复卡片内容。':'分镜脚本已暂存。按 shotLinkIssues 修正衔接，继续校验。';
         }
       }
     }
@@ -510,7 +532,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     }
     return source;
   }
-  return {execute,open,patch,batch,read,compactMode,assertCreation(id,owner,creationId){const d=get(id,owner);if(d.creationId&&d.creationId!==creationId)throw Error('草稿属于其他创作，请使用当前创作的草稿ID');},clear:()=>drafts.clear()};
+  return {execute,open,outline,patch,batch,read,compactMode,assertCreation(id,owner,creationId){const d=get(id,owner);if(d.creationId&&d.creationId!==creationId)throw Error('草稿属于其他创作，请使用当前创作的草稿ID');},clear:()=>drafts.clear()};
 }
 
 // Only exact duplicate contract fields. No guessed facts, timing, action,

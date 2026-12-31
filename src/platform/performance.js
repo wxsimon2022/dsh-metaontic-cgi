@@ -40,6 +40,7 @@ export function createPerformanceTracker({clock=()=>performance.now(),epoch=perf
     if(name==='cgi_director_brief')timeline.firstBriefMs??=elapsed;
     if(result?.committed&&result.scriptPreview){
       timeline.firstScriptMs??=elapsed;
+      if(timeline.firstBriefMs!==undefined)timeline.briefToScriptMs??=elapsed-timeline.firstBriefMs;
       if(result.scriptPreview.kind==='timeline')timeline.firstTimelineMs??=elapsed;
     }
     if(name.includes('compile')&&result?.quality?.readyForReview)timeline.firstPlanMs??=elapsed;
@@ -93,5 +94,5 @@ export function createPerformanceTracker({clock=()=>performance.now(),epoch=perf
     }};
   }
   return {wrap,markBrief,report(owner){const phases=Object.fromEntries(sessions.get(owner)??[]);
-    return {phases:structuredClone(phases),creations:structuredClone(Object.fromEntries(creations.get(owner)??[])),scope:'当前会话、当前插件运行期。timeline 从首次简报所在轮的用户消息起算，缺少时间时从简报调用起算，依次记录首次简报、可审核方案和首次返回原片的实际间隔，含等待与工具间隔。wallMs 为工具耗时之和，并行会重复计时。failures 仅统计异常。字节与字符仅表示工具 JSON 体积，不代表模型 tokens。'};},clear:()=>{sessions.clear();creations.clear();}};
+    return {phases:structuredClone(phases),creations:structuredClone(Object.fromEntries(creations.get(owner)??[])),scope:'当前会话、当前插件运行期。timeline 从首次简报所在轮的用户消息起算，缺少时间时从简报调用起算，briefToScriptMs 单独统计首次简报返回到首稿的间隔。记录首次简报、脚本、可审核方案和首次返回原片的实际间隔，含等待与工具间隔。wallMs 为工具耗时之和，并行会重复计时。failures 仅统计异常。字节与字符仅表示工具 JSON 体积，不代表模型 tokens。'};},clear:()=>{sessions.clear();creations.clear();}};
 }

@@ -6,7 +6,7 @@ export const toolTitles=Object.freeze({
   cgi_materials:'查看当前素材',cgi_product_assets:'核对商品资料',cgi_product_research:'检索商品资料',
   cgi_director_brief:'整理创作需求',cgi_director_rules:'加载导演规则',cgi_director_validate:'校验时间线',
   cgi_director_draft_open:'建立创意草稿',cgi_director_draft_fields:'核对分镜要求',cgi_director_draft:'查看草稿进度',
-  cgi_director_draft_batch:'编写分镜草稿',cgi_director_draft_patch:'调整分镜草稿',
+  cgi_director_draft_outline:'编写脚本初稿',cgi_director_draft_batch:'编写分镜草稿',cgi_director_draft_patch:'调整分镜草稿',
   cgi_director_compile_draft:'校验创作方案',cgi_director_compile:'校验完整方案',
   cgi_keyframes_config:'检查关键帧配置',cgi_keyframes_plan:'规划关键帧',cgi_keyframes_revise:'修改关键帧',
   cgi_keyframes_submit:'提交关键帧任务',cgi_keyframes_status:'查询关键帧进度',cgi_keyframes_get:'获取关键帧',
@@ -66,6 +66,12 @@ const states=new Map([
 
 export function summarizeTool(name,value){
   if(!value||typeof value!=='object')return '已返回结果';
+  if(name==='cgi_director_draft_outline'&&value.status==='retained')return '已保留原脚本，未重复写入';
+  if(name==='cgi_director_draft_open'&&value.status==='staging')return value.resumed?'已恢复草稿':'已建稿，下一步编写三段脚本';
+  if(name==='cgi_product_research'){
+    if(value.status==='found')return value.cached?'已复用本会话资料，待核实':'已找到候选资料，待核实';
+    if(value.offline&&value.status!=='cancelled')return (errorLabels.get(value.code)??'未取得外部资料')+'，未核实的外观仅作示意';
+  }
   const error=errorLabels.get(value.deliveryError?.code??value.code);
   if(error)return error;
   if(name==='cgi_keyframes_submit'||name==='cgi_keyframes_status'){
@@ -101,7 +107,6 @@ export function summarizeTool(name,value){
     if(Number.isSafeInteger(durationSeconds)&&/^\d+:\d+$/.test(ratio))return durationSeconds+' 秒 · '+ratio;
   }
   if(name==='cgi_materials'&&Array.isArray(value.images))return value.images.length?'找到 '+value.images.length+' 张图片':'未发现图片';
-  if(name==='cgi_product_research'&&value.status==='found')return '已找到候选资料，待核实';
   if(name==='cgi_director_compile_draft'&&value.quality?.readyForReview)return '方案校验通过';
   return states.get(value.status)??states.get(value.state)??'已返回结果';
 }

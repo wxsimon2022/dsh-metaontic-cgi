@@ -105,6 +105,7 @@ test('首份脚本与首份时间轴分开计时，未提交写入不计入',()=
   }
   const {timeline}=tracker.report(sessionOwner(exec)).creations[creationId];
   assert.equal(timeline.firstScriptMs,40);
+  assert.equal(timeline.briefToScriptMs,40);
   assert.equal(timeline.firstTimelineMs,166);
   assert.equal(timeline.firstPlanMs,undefined);
 });

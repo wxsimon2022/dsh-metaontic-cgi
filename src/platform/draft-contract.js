@@ -28,13 +28,13 @@ export const fieldSchema=object({
 },['path']);
 export const directorDraftOpenSchema=object({title:{type:'string',maxLength:80},compact:{type:'boolean'}},['title']);
 const shotNo={type:'integer',minimum:1,maximum:sb.shots.maxItems,description:'shot、motionEvent、effect 可用连续镜号代替 entryId，自动对应 shot_1、shot_2…'};
-export const directorDraftPatchSchema=object({
-  draftId:str,shotNo,section:{type:'string',enum:Object.keys(patchSections)},entryId:{type:'string',maxLength:draftPacketLimits.entryId},
-  fields:{type:'array',minItems:1,maxItems:draftPacketLimits.fields,items:fieldSchema}
-},['draftId','section','fields']);
-const batchPacketSchema=object({shotNo,section:directorDraftPatchSchema.properties.section,entryId:directorDraftPatchSchema.properties.entryId,fields:directorDraftPatchSchema.properties.fields,
+const packetProperties={
+  shotNo,section:{type:'string',enum:Object.keys(patchSections)},entryId:{type:'string',maxLength:draftPacketLimits.entryId},
+  fields:{type:'array',minItems:1,maxItems:draftPacketLimits.fields,items:fieldSchema},
   values:{type:'object',minProperties:1,maxProperties:draftPacketLimits.fields,description:'与 fields 二选一。扁平路径键值，如 {"camera.size":"macro","startMs":0}，可用字符串、整数、布尔值、字符串数组。',additionalProperties:{anyOf:[fieldSchema.properties.text,fieldSchema.properties.number,fieldSchema.properties.flag,fieldSchema.properties.texts]}}
-},['section']);
+};
+export const directorDraftPatchSchema=object({draftId:str,...packetProperties},['draftId','section']);
+const batchPacketSchema=object(packetProperties,['section']);
 export const directorDraftBatchSchema=object({draftId:str,packets:{type:'array',minItems:1,maxItems:draftBatchLimits.packets,items:batchPacketSchema}},['draftId','packets']);
 export const draftCompileSchema=object({draftId:str},['draftId']);
 export const draftPrepareSchema=object({draftId:str,previewDigest:str},['draftId','previewDigest']);

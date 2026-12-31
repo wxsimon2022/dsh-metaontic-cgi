@@ -13,6 +13,14 @@ const key=v=>String(v??'').toLowerCase().replace(/[\s\p{P}]/gu,'');
 export function hasDecision(selection){
   return selection?.candidates?.some(c=>Object.keys(decisionLimits).some(k=>c?.[k]!==undefined));
 }
+// Early advice only. Full candidate comparison remains part of compilation.
+export function outlineAdvice({hook,development,ending},request){
+  const text=[hook,development,ending].join('。');
+  const brief=[request.goal,request.style,...(request.constraints??[])].join(' ');
+  if(request.referenceStyleRequired||(request.visualApproach&&request.visualApproach!=='cgi_tvc')||
+    change.test(text)||!stock.some(re=>re.test(text)&&!re.test(brief)))return {};
+  return {creativeHint:'后续分镜让具体商品特征决定一次可见转折，说明换成同类商品会失去什么。滑落、旋转和光效只辅助，保留用户指定动作。'};
+}
 export function decideAds(story,request){
   const d=story.visualDesign,s=d.creativeSelection;
   const peak=story.shots.find(x=>x.id===d.climaxShotId);
