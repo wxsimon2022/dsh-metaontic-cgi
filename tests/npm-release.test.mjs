@@ -195,7 +195,15 @@ test('verify 必须先按 tag 同步再安装构建；后续只校验并发布�
  assert.ok(verify.indexOf('npm-release.mjs validate')<verify.indexOf('npm ci'));
  assert.ok(verify.indexOf('npm ci')<verify.indexOf('npm run check'));
  assert.doesNotMatch(rest,/npm-release\.mjs prepare/);
- assert.doesNotMatch(workflow,/git (?:push|tag|commit)\b|contents: write|npm version/);
+ const [npmJobs,github]=workflow.split('\n  github-release:');
+ assert.doesNotMatch(workflow,/git (?:push|tag|commit)\b|npm version/);
+ assert.doesNotMatch(npmJobs,/contents: write/);
+ assert.match(github,/needs: finalize/);
+ assert.match(github,/contents: write/);
+ assert.match(github,/actions\/download-artifact@.*\n.*\n +name: npm-release/);
+ assert.match(github,/sha256sum --check SHA256SUMS/);
+ assert.match(github,/node scripts\/github-release.mjs/);
+ assert.doesNotMatch(github,/id-token: write|npm (?:publish|pack|ci|dist-tag)/);
 });
 
 test('CI 在已推送标签的分离 HEAD 上校验 master、发布说明和下一版本',()=>{

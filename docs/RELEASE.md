@@ -55,7 +55,7 @@ git tag -a "${TAG:?}" -m "Release $TAG" refs/remotes/origin/master &&
 git push origin "refs/tags/$TAG"
 ```
 
-fetch 失败时停止。未指定版本时在 fetch 成功后选取版本，再执行后两条命令。推送成功即完成本次操作，报告标签和提交，说明 npm 发布由 CI 接手。无需再次确认、运行本地测试或打包、安装验收、人工查看 npm Versions 或 Actions，也无需等待 CI。`release:plan` 和 `release:preflight` 仅供排查时选用。推送失败时先确认远端状态，禁止强推或自动换号重发。
+fetch 失败时停止。未指定版本时在 fetch 成功后选取版本，再执行后两条命令。推送成功即完成本次操作，报告标签和提交，说明 npm 和 GitHub 发行版由 CI 接手。无需再次确认、运行本地测试或打包、安装验收、人工查看 npm Versions 或 Actions，也无需等待 CI。`release:plan` 和 `release:preflight` 仅供排查时选用。推送失败时先确认远端状态，禁止强推或自动换号重发。
 
 ### CI 自动发布
 
@@ -65,26 +65,38 @@ fetch 失败时停止。未指定版本时在 fetch 成功后选取版本，再�
 
 `verify` 在完整检出后、改写版本前自动执行预检。标签指向的提交、HEAD 与检出时的远端 master 必须一致，CI 工作树须干净。`docs/CHANGELOG.md` 的“待发布”章节至少应有一条以 `- ` 开头的说明。计算下一版本时仅排除本次推送的标签，保留其他正式标签（含失败标签）及 npm 公开正式版本。跳号、回退和重复版本均阻止上传。公开 registry 可能暂未列出审核中的版本，上传状态不明时按异常恢复流程处理。
 
-### 自动化发版状态（verify → publish → finalize）
+### 自动化发版状态（verify → publish → finalize → github-release）
 
 | 阶段 | 实际动作 | 完成含义 |
 | --- | --- | --- |
 | verify | Node 22，执行 `ci-preflight`，检查最新 master、标签、发布身份、锁文件、发布说明和公开 registry；仅在临时 checkout 按 Tag 同步根包三处版本，严格校验，npm ci、构建、测试、dry-run、实际 tgz 白名单、内部版本及 SHA512/SHA256 | 产物验收通过，尚未发布 |
 | publish | 下载同一产物、检查 SHA256、再次查 registry；Node 24（可信发布最低 Node 22.14.0、npm 11.5.1），仅 OIDC `npm publish <tgz> --ignore-scripts --access public --tag latest` | npm 已接收上传；新版本可能仍在自动审核，不能直接宣布上架 |
 | finalize | 独立下载同一产物；等待版本公开、核对 SHA512；检查包元数据及 `latest`；若指向旧版/缺失且新版本为最高正式版本，使用 OIDC `npm dist-tag add dsh-metaontic-cgi@<version> latest`；最后重新验证 `latest` 和 SHA512 | 公开版本可安装，且默认安装指向该版本 |
+| github-release | 下载同一份已验证的 npm 包，再次核对 npm latest、SHA512 和标签提交，上传发行版草稿并核对三份附件的 SHA256 | 发布正式版并核对 GitHub 最新版入口 |
+
+### GitHub 发行版和固定下载
+
+仅此任务获得 `contents: write`，仅发布步骤使用短期 GitHub Token。使用已存在的正式标签，不重新构建安装包。取当前标签与上一正式标签之间“待发布”章节新增的条目作为中文说明。仅补齐相同草稿缺少的附件，已有附件内容冲突则停止。
+
+- [最新版安装包](https://github.com/wxsimon2022/dsh-metaontic-cgi/releases/latest/download/dsh-metaontic-cgi.tgz) 与带版本号的安装包字节相同。
+- [最新版 SHA256SUMS](https://github.com/wxsimon2022/dsh-metaontic-cgi/releases/latest/download/SHA256SUMS) 列出上述两个文件名及摘要。单独下载其中一份时可用 `sha256sum --ignore-missing -c SHA256SUMS`。
+- [全部发行版](https://github.com/wxsimon2022/dsh-metaontic-cgi/releases) 可下载特定版本，地址格式为 `https://github.com/wxsimon2022/dsh-metaontic-cgi/releases/download/vX.Y.Z/dsh-metaontic-cgi-X.Y.Z.tgz`。流水线变更从下一个正式标签生效，不自动补建旧版。
+
+### npm 权限与校验
 
 仅 publish 与 finalize 具备 `id-token: write`，共用固定的 `npm-publish` 环境，不注入 npm Token；publish 和需要写入 latest 的步骤必须具备 GitHub OIDC 身份。收尾的 dist-tag 写入使用固定 npm 11.21.3（OIDC dist-tag 支持 npm 11.21.0+ 或 12.2.0+），只允许 `latest`、本次已验证的包及版本；写入前重新读 registry，任何更高正式版本、异常标签或完整性不符均禁止推进。若 latest 已正确，跳过写入。
 
 本地 `npm publish` 的生命周期脚本会主动报错，阻止误从源码目录发布；CI 仅发布已经过 verify 验收的同一 tgz，不执行其生命周期脚本。不得使用参数或其他客户端绕过该约定；该脚本不是 npm 账号级访问控制。
 
-发布后公开查询每 15 秒重试，版本/包元数据各最多等待 10 分钟，latest 更新后最多等待 3 分钟。404、408、429、5xx 或临时网络故障予以等待，权限异常、元数据异常、SHA512 不一致则立即阻断。若超时，finalize 明确提示仍待核实；publish 已成功的状态不会被改写。Actions Summary 仅在公开版本完整性和 latest 都核验后标记完整发布。
+发布后公开查询每 15 秒重试，版本/包元数据各最多等待 10 分钟，latest 更新后最多等待 3 分钟。404、408、429、5xx 或临时网络故障予以等待，权限异常、元数据异常、SHA512 不一致则立即阻断。若超时，finalize 明确提示仍待核实；publish 已成功的状态不会被改写。npm 校验结果与 GitHub 发行版结果分别记录，两个阶段通过后才算完整发布。
 
 ### 异常恢复与操作边界
 
+- GitHub 发行版步骤失败时，在原产物有效期内只重跑失败的 github-release 任务。不得重新上传 npm、移动标签、删除历史附件或覆盖不匹配的发行版。
 - 版本已存在、标签无效或低于更高正式 Git 标签、源码包与锁文件自身不一致、测试失败、包清单异常、OIDC 未配置/绑定过期或 registry 预检失败均停止，不发布或覆盖。
 - 上传阶段失败：查日志和 npm Versions（包含审核中），只有确认未被接收且修复问题后，才能重试已授权标签的失败发布任务。
 - 上传成功但 finalize 失败：**仅重跑失败的 finalize job**，不重跑 publish、不重新推标签。审核未通过/尚在 Validating 时等待；若 SHA512 不一致或 npm 显示更高版本，先人工核对，不自动推进。
 - 历史标签与旧工作流的发布记录仅供核对，禁止重跑其上传步骤或执行旧的修复命令。遗留异常若无法通过当前独立 finalize 解决，停止并提交维护者核查，不切换认证方式，不重发已接受版本。
-- 只在 `latest` 和公开版本都确认后报告完整发版成功；若 npm 已接收上传但尚在审核或标签同步，报告该状态。禁止强推历史标签。若平台需同时创建 GitHub Release 才能创建标签，必须获得额外明确授权；未经授权不生成 GitHub Release、不部署、不执行真实付费请求。普通开发、PR、打包不触发发布。
+- 只在 `latest` 和公开版本都确认后报告完整发版成功；若 npm 已接收上传但尚在审核或标签同步，报告该状态。禁止强推历史标签。若平台需同时创建 GitHub Release 才能创建标签，必须获得额外明确授权；除上述已授权正式标签的自动发行外，不擅自生成 GitHub Release、不部署、不执行真实付费请求。普通开发、PR、打包不触发发布。
 
 具体凭据说明参考 [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) 与 [GitHub Actions npm publishing](https://docs.github.com/en/actions/tutorials/publish-packages/publish-nodejs-packages)。

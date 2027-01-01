@@ -1,4 +1,4 @@
-name: Publish npm on version tag
+name: Publish npm and GitHub Release on version tag
 
 on:
   push:
@@ -173,8 +173,38 @@ jobs:
           CONFIRMED: ${{ steps.confirmed.outcome }}
         run: |
           if [ "$CONFIRMED" = success ]; then
-            echo "## ✅ ${GITHUB_REF_NAME} publicly available and latest verified" >> "$GITHUB_STEP_SUMMARY"
+            echo "## ✅ ${GITHUB_REF_NAME} npm publicly available and latest verified" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "## ⚠️ Upload accepted; public release / latest not fully confirmed" >> "$GITHUB_STEP_SUMMARY"
             echo "Check the npm package Versions tab. Re-run **only the failed finalize job**; never re-publish an accepted version or move its Git tag." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  github-release:
+    needs: finalize
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout tagged sources
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Download tested package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: npm-release
+          path: ${{ runner.temp }}/npm-release/
+      - name: Verify downloaded checksums
+        working-directory: ${{ runner.temp }}/npm-release
+        run: sha256sum --check SHA256SUMS
+      - name: Publish verified package and permanent download links
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/github-release.mjs "$RUNNER_TEMP/npm-release/pack.json"
