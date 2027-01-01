@@ -4,7 +4,11 @@
 
 ## 商品 CGI 创意引擎（新短字段方案）
 
-- 新稿优先用 outline 写三句画面，再补风格和声音。批量完成三句也触发创意提示。单主体或单场景省略 entryId 时自动创建或沿用唯一条目，后续镜头引用返回的编号。新增其他条目必须传新编号，多条时必须指定目标。
+- 新建候选可调用 cgi_director_draft_concepts，同一商品同一条特征只引用一次。已知特征用 factIndex，示意外观沿用 appearance。不同依据仍可分别写入 visualDesign。快速模式允许一案，三案时至少两种主效果，已写候选用局部修改。
+- 三案预检先验证商品依据与路线。重复方案退回修改，特征不符、转折或物理关系不合格的方案不得自动胜出。合格方案按依据 20、可见转折 25、换品关系 20、执行条件 20、减少套路 15 计算规则分。同分保留输入顺序。首镜写入前修改候选会重新择优，首镜写入后锁定路线，后续修改不自动换案。已明确指定的路线优先且仍须合格。仅描述静态外观不能替代转折，用户明确要求静物或定格时除外。规则分仅供内部选择创意使用。
+- 紧凑草稿自动识别本模块前缀、数字下标、仅大小写不同的唯一枚举和无歧义的整数字符串。带单位的数字、跨模块字段和冲突路径仍需修订。
+
+- 新稿优先将三句画面随标题一起写入，再补风格和声音。批量完成三句也触发创意提示。单主体或单场景省略 entryId 时自动创建或沿用唯一条目，后续镜头引用返回的编号。新增其他条目必须传新编号，多条时必须指定目标。
 - 颜色纹路不能直接推断真实导流槽。只有已知结构依据才能支持物理导流，光影匹配可用示意外观。
 - 高级设置中的搜索检查只读取宿主配置，不查询余额。近一分钟同渠道的 HTTP 402 单独提示。计费失败短时缓存按会话和渠道隔离，备用搜索仍需弹窗同意。
 
@@ -46,7 +50,7 @@ UI 未保存密钥时支持上述新的 CGI 环境变量和直接宿主配置；
 - 所有提问统一使用宿主弹窗。参考素材歧义、改稿澄清等使用 ask_user_question。生产工具 cgi_video_prepare_draft 在同一弹窗中单选确认方案和模式，空选、取消、超时或无效时保留草稿并暂停。仅明确要求只保存时传 saveOnly=true，不自动进入审核。规格、审核、费用等使用对应的专用工具，普通选择不能代替独立授权。已明确的内容不重复询问。
 - 视频时长和画幅均由用户明确选择；缺失时宿主弹窗询问，两个字段都缺失时合并为一次问答。时长优先提供5、10、15秒中当前单段支持的选项，实际可用范围和其他合法整秒以渠道为准。无法取得有效选择时返回 DURATION_CHOICE_REQUIRED / RATIO_CHOICE_REQUIRED，暂停相关步骤，禁止改用正文询问，不默认15秒或比例。480p及原生音频仍根据内容与能力推荐，明确要求优先；不支持规格集中返回 blockers，不静默替换。已保存项目使用原冻结规格；旧项目原始简报未记录时长，重新编译需要用户确认。无法读取合法渠道配置仍允许设计草案，不能提交制作。
 - 返回 request、decision、sources（user_stated / director_proposed / user_choice_required）、ratioOptions、durationOptions、ratioSelection、durationSelection、模型/能力、分段建议和警告。选择不等同于制作审核/费用授权。同一当前创作通过稳定会话标识记住实际选择，补资料、轮次变化、并发调用不重复询问。briefMode=new 独立新片；continue 当前创作；reselect 重新选择画幅、reselect_duration 重新选择时长、reselect_both 重新选择两者（各自在用户明确要求且未指定值时使用）。重新选择一个参数保留另一个已确认值。状态仅在当前插件会话进程中维护，不从历史作品推断新片规格。取消、无效答复或宿主不可用不自动代选，也不立即重复弹窗。缺少时长或画幅的方案无法编译或保存。canPrepare 仅说明配置与简报允许保存草案，不代表渠道已探活或用户已审核。
-- 新制作方案通过 cgi_director_draft_open 从当前导演简报建立草稿（仅传 title），先用 cgi_director_draft_outline 传 draftId、hook、development、ending，每段最多 160 字。重复调用保留已有脚本。再用 cgi_director_draft_batch 或 cgi_director_draft_patch 分字段写入 treatment 与完整 storyboard，cgi_director_compile_draft 返回 previewDigest，cgi_video_prepare_draft 只传同一 draftId 及 previewDigest（P3 编译预览摘要）；六项 treatment 为核心表达、开场、发展、结尾、视觉风格及声音设计。实际规格按当前 route 重新推荐并校验一致性；source 与 decision 由服务端计算。未决冲突不保存，台词按原文及顺序检查（说话人文本须明确出现在相应台词前；不等同于真实音色/口型审核）。台词时长仅作粗略提示。
+- 新制作方案通过 cgi_director_draft_open 从当前导演简报建立草稿（传 title、hook、development、ending），如仅传标题则用 cgi_director_draft_outline 补三句画面，每段最多 160 字。重复调用保留已有脚本。再用 cgi_director_draft_batch 或 cgi_director_draft_patch 分字段写入 treatment 与完整 storyboard，cgi_director_compile_draft 返回 previewDigest，cgi_video_prepare_draft 只传同一 draftId 及 previewDigest（P3 编译预览摘要）；六项 treatment 为核心表达、开场、发展、结尾、视觉风格及声音设计。实际规格按当前 route 重新推荐并校验一致性；source 与 decision 由服务端计算。未决冲突不保存，台词按原文及顺序检查（说话人文本须明确出现在相应台词前；不等同于真实音色/口型审核）。台词时长仅作粗略提示。
 - 方案摘要包含导演核心表达及推荐规格，Agent 先展示面向用户的核心创意、规格、分镜、原始台词/声音和参考素材用途，再通过 cgi_video_review 一次确认内容和规格；cgi_video_submit 仍单独取得本段费用授权。新简报及创意归入生产 digest，改稿不会沿用旧审核。P1 已保存项目继续支持查询、审核和提交，新制作须按 P4 契约。
 - 当前仅生成独立片段，长片无法保证合成；只写剧本/分镜/提示词时不触发视频生成。
 
@@ -101,7 +105,7 @@ POST 丢失响应、进程异常终止、HTTP异常等置 submission_unknown 或
 ## 工具
 - cgi_director_brief：只读需求简报、画幅及时长选择、规格推荐及冲突检查
 - cgi_director_rules / cgi_director_validate：本地导演知识、时间轴校验
-- cgi_director_draft_open / cgi_director_draft_outline / cgi_director_draft_shot / cgi_director_draft_batch / cgi_director_draft_patch / cgi_director_compile_draft：短字段暂存、短 ID 编译、创意质量报告及只读预览（cgi_director_draft status 核对状态，兼容旧编译入口）
+- cgi_director_draft_open / cgi_director_draft_outline / cgi_director_draft_concepts / cgi_director_draft_shot / cgi_director_draft_batch / cgi_director_draft_patch / cgi_director_compile_draft：短字段暂存、短 ID 编译、创意质量报告及只读预览（cgi_director_draft status 核对状态，兼容旧编译入口）
 - cgi_video_config / cgi_video_plan：读取配置、计算合法生成段
 - cgi_video_prepare_draft / cgi_video_review（兼容 cgi_video_prepare）：重新编译校验摘要、保存与真实方案审核
 - cgi_video_revise_shot / cgi_video_revise_shots：单镜或多镜联合改稿预览与新草案

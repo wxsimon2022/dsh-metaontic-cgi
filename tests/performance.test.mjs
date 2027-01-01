@@ -132,6 +132,37 @@ test('分镜和方案三分钟目标分别计数，首轮校验按创作去重�
   creationId='c'.repeat(36);
   call('cgi_director_brief',{creationId});
   call('cgi_director_draft_patch',{committed:false});
-  assert.deepEqual(report().planning,{targetMs:180000,timeline:{completed:1,withinTarget:1},
+  assert.deepEqual(report().planning,{targetMs:180000,script:{targetMs:45000,completed:1,withinTarget:0},timeline:{completed:1,withinTarget:1},
     reviewable:{completed:2,withinTarget:1},checked:2,firstPassed:1,firstPassPercent:50});
+});
+
+test('离线回放仅执行白名单，按宿主时间对比，忽略失败写入与收费工具，不泄露正文',async()=>{
+  const {replay,compareReports}=await import('../scripts/replay-director.mjs');
+  const lines=[{type:'turn/start',time:1000}],token='private-replay-content';
+  let id=0;
+  function step(name,args,result,time,kind,isError=false){
+    const callId=String(++id);
+    lines.push({type:'tool/call',time:time-1,data:{callId,name:'cgi_'+name,arguments:JSON.stringify(args)}},
+      {type:'tool/result',time,data:{message:{toolCallId:callId,isError,content:[{text:isError?result:JSON.stringify(result)}]},
+        meta:kind?{metaonticCgiScript:{kind}}:{}}});
+  }
+  const request={goal:'商品广告',scene:'food',subject:'樱桃',ratio:'16:9',durationSeconds:15};
+  step('director_brief',request,{request},1500);
+  step('director_draft_open',{title:token,hook:'果皮',development:'果肩',ending:'整果'},{draftId:token,committed:true},46000,'outline');
+  step('director_draft_open',{title:token},{draftId:token,resumed:true},47000);
+  step('director_draft_patch',{draftId:token},{committed:false},48000);
+  step('video_submit',{draftId:token},{},49000);
+  step('director_compile_draft',{draftId:token},'value is not lossless JSON',50000,null,true);
+  const result=await replay(lines.map(e=>JSON.stringify(e)));
+  const {observed,replay:run}=result[0];
+  assert.equal(observed.calls,5);
+  assert.equal(observed.scriptMs,45000);
+  assert.equal(observed.invalidOutputs,1);
+  assert.equal(run.calls,3);
+  assert.equal(run.skipped,2);
+  assert.equal(run.invalidOutputs,0);
+  assert.ok(!JSON.stringify(result).includes(token));
+  const delta=compareReports(observed,{...observed,scriptMs:41000});
+  assert.equal(delta.scriptMs,-4000);
+  assert.equal(delta.reviewMs,null);
 });

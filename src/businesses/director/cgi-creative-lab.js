@@ -166,7 +166,7 @@ export function assessCreativeSelection(story,brief,add){
     notice:'设计目标，不是已生成画面。先检查真实视觉预演，再由用户决定是否生成。'
   };
   return {designed:true,creativeProof:proofPlan,selectedRoute:s.selectedRoute,label:CGI_ROUTES[s.selectedRoute].label,candidateCount:s.candidates.length,
-    selectedConcept:selected?.concept??null,notice:'候选去重、事实锚点和实际镜头绑定为确定性检查；路线优劣由单 Agent 定性选择，不是实际视频评分。'};
+    selectedConcept:selected?.concept??null,notice:'候选去重、事实锚点和实际镜头绑定为确定性检查；预检排序只评价文字承诺，保留指定路线。'};
 }
 
 // Shared by draft guidance and final validation. A combined climax/hero

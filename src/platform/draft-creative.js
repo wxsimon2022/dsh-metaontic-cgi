@@ -3,7 +3,7 @@ import {recommendCgiIndustry} from '../businesses/director/cgi-industry.js';
 import {recommendShotPacing} from '../businesses/director/shot-pacing.js';
 import {checkEffect,missingOpeningEffect} from '../businesses/director/visual-direction.js';
 import {cleanEvidenceText} from '../businesses/director/product-knowledge.js';
-import {decideAds,decisionLimits,physicalAdvice} from '../businesses/director/ad-decision.js';
+import {decideAds,decisionLimits,physicalAdvice,physicalConflicts,rankAds} from '../businesses/director/ad-decision.js';
 import {parts} from './draft-contract.js';
 import {checkCandidates,creativeDepth,fluidUnknown,peakConflict,combinedPeakAdvice} from '../businesses/director/cgi-creative-lab.js';
 import {effectOnly,matchesProductName,revealSupported} from '../businesses/director/product-idea.js';
@@ -44,17 +44,19 @@ export function conceptPreflight({storyboard:s,creative:{request}},pending){
     const path=root+'candidates.'+i+'.';
     if(missing.length)return fail(path+missing[0],'在 visualDesign 补 '+path+' 下的 '+missing.join('、')+'。用商品特征设计转折，说明换品会破坏什么。');
   }
-  const selectedRoute=selection.selectedRoute??(count===1?items[0].route:undefined);
-  if(!items.some(c=>c.route===selectedRoute))return fail(root+'selectedRoute','指定胜出候选的路线。');
   let first;
   checkCandidates(selection,product,request,(code,severity,message,repair)=>{
     if(severity==='error')first??=fail(root+'candidates',message+repair,code);
   });
   if(first)return first;
+  const ranking=count===3?rankAds(items,request):undefined;
+  const selectedRoute=selection.selectedRoute??(count===1?items[0].route:ranking.recommendedRoute);
+  if(!selectedRoute)return {...fail(root+'candidates','没有合格候选，请按淘汰原因重构转折。','CGI10_DECISION'),ranking};
+  if(!items.some(c=>c.route===selectedRoute))return fail(root+'selectedRoute','指定胜出候选的路线。');
   const {duplicate,winner}=decideAds({...s,shots:[],visualDesign:{...s.visualDesign,creativeSelection:{...selection,selectedRoute}}},request);
   if(duplicate)return fail(root+'candidates','三案须有不同的转折和换品理由。','CGI10_REPEAT');
-  if(winner.problems.length)return fail(root+'candidates.'+items.findIndex(c=>c.route===winner.route),winner.problems.join('。'),'CGI10_DECISION');
-  return {ready:true,...(winner.warnings.length?{warning:winner.warnings[0]}:{})};
+  if(winner.problems.length)return {...fail(root+'candidates.'+items.findIndex(c=>c.route===winner.route),winner.problems.join('。'),'CGI10_DECISION'),...(ranking?{ranking}:{})};
+  return {ready:true,selectedRoute,...(ranking?{ranking}:{}),...(winner.warnings.length?{warning:winner.warnings[0]}:{})};
 }
 
 // Advisory only. Partial drafts can be written out of order.
@@ -143,7 +145,9 @@ export function creativeWarnings({storyboard:s,creative,title}){
     const shot=s.shots.find(x=>x.id===event.shotId);
     if(!shot||!event.kind)continue;
     const path='motionEvent.'+event.shotId;
-    const physics=physicalAdvice([shot.action,event.causality?.driver,event.causality?.response].join('。'),creative.request);
+    const motionText=[shot.action,event.causality?.driver,event.causality?.response,event.trajectory].join('。');
+    for(const conflict of physicalConflicts(motionText,creative.request))add('CGI10_PHYSICS',path+'.causality.driver',conflict);
+    const physics=physicalAdvice(motionText,creative.request);
     if(physics)add('MOTION_FORCE_REVIEW',path+'.causality.driver',physics);
     if(event.turnMs!==undefined&&(event.kind==='hold'||event.turnMs<=shot.startMs||event.turnMs>=shot.endMs))
       add('MOTION_TURN_RANGE',path+'.turnMs','留停不填转折时点，运动转折必须严格位于本镜起止之间，使用全片毫秒。');

@@ -58,7 +58,7 @@ export function flatInput(method,input){
   const entries=entriesOf(rest);
   if(entries.length>fieldCount)fail('单次最多 '+fieldCount+' 个字段',true);
   // Populate index 0 before 1 even if the model reverses the field order.
-  entries.sort(([a],[b])=>order.compare(a,b));
+  entries.sort(([a],[b])=>order.compare(canonicalDraftPath(section,a),canonicalDraftPath(section,b)));
   const seen=new Set();
   const fields=entries.map(([path,value])=>{
     const target=canonicalDraftPath(section,path);

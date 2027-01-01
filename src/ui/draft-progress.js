@@ -6,7 +6,7 @@ function fromEvent(event){
   if(event?.type!=='tool/result'||!Number.isSafeInteger(event.seq)||event.seq<0||
     !Number.isSafeInteger(d?.turn)||d.turn<0||m?.role!=='tool'||m.source?.kind!=='tool'||m.isError||d.isError)return null;
   const name=d.name??d.call?.name??m.source.name;
-  if(name!==undefined&&!['cgi_director_draft_outline','cgi_director_draft_patch','cgi_director_draft_batch','cgi_director_draft_shot','cgi_director_compile_draft'].includes(name))return null;
+  if(name!==undefined&&!['cgi_director_draft_open','cgi_director_draft_concepts','cgi_director_draft_outline','cgi_director_draft_patch','cgi_director_draft_batch','cgi_director_draft_shot','cgi_director_compile_draft'].includes(name))return null;
   return progressText(d.meta?.metaonticCgiProgress);
 }
 export const progressDefinition={

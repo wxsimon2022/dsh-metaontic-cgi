@@ -1,3 +1,4 @@
+import {conceptSchema,conceptPacket} from './draft-concepts.js';
 import {shotSchema,shotBatch} from './draft-shot.js';
 import {productionInput} from './tool-input.js';
 import {withArgumentStats} from './argument-stats.js';
@@ -62,6 +63,7 @@ export function selectedPreset(context,ctx) {
 }
 export const isDirector=(context,ctx)=>selectedPreset(context,ctx)===AGENT_ID;
 const str={type:'string'}, int={type:'integer'};
+const outlineFields=Object.fromEntries(['hook','development','ending'].map(k=>[k,{type:'string',minLength:1,maxLength:160}]));
 const object=(properties,required)=>({type:'object',properties,required,additionalProperties:false});
 function guard(exec,ctx){if(!isDirector(exec,ctx))throw new Error('请切换至 CGI广告导演预设再使用该工具。');}
 export const draftWriteOutput={
@@ -116,7 +118,8 @@ export function makeTools(ctx,config={},dependencies={}) {
       // advertise nested array inputs in the production schema.
       const legacy=Object.hasOwn(args,method==='batch'?'packets':'fields');
       const single=flat&&!legacy&&method!=='outline';
-      const result=guideResult(owner,method==='shot'?drafts.batch(shotBatch(args),owner):
+      const result=guideResult(owner,method==='concepts'?drafts.patch(conceptPacket(args,drafts.read(args.draftId,owner)),owner):
+        method==='shot'?drafts.batch(shotBatch(args),owner):
         single?drafts.patch(flatInput(method,args),owner):drafts[method](args,owner));
       if(result.committed&&result.scriptPreview?.kind==='outline'){
         const id=intent.creationId?.(exec);
@@ -148,6 +151,7 @@ export function makeTools(ctx,config={},dependencies={}) {
           error.result.nextPatch={draftId:args.draftId,section:'visualDesign',path};
           error.result.notice='本次未写入。全片构图属于 visualDesign 的 '+path+'，不带镜号。其余未保存的镜头字段仍按原镜号单独补写。';
         }
+        if(method==='concepts')Object.assign(error.result,{retry:'revise_concepts',notice:'未写入新候选。按提示补足依据或修正方案，已有候选用 visualDesign 局部修改。'});
         if(method==='shot')Object.assign(error.result,{retry:'split_request',nextTool:'cgi_director_draft_batch',
           notice:'该镜未写入。按同一 shotNo 分开写 shot 和 motionEvent，长文用单字段续写。'});
         if(method==='outline')Object.assign(error.result,{retry:'resend_outline',notice:'初稿未写入。只修正报错字段，保留其他原句，重发扁平初稿。'});
@@ -306,14 +310,25 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_draft_open',
-      description:'新版正式制作入口：先完成 cgi_director_brief、选择比例与时长并解决阻塞，再仅传短标题 title（不重传 creative 或 request）。自动复用当前会话简报原文和规格，新稿先返回 draftId 和初稿字段，写入后自动提供后续定义，无需立即查 status。新流程 compact=true，新稿下一步只用 cgi_director_draft_outline。无生成、无计费。',
-      parameters:directorDraftOpenSchema,
-      execute(args,exec){guard(exec,ctx);const owner=sessionOwner(exec);return guideResult(owner,drafts.open(dependencies.productionTools?{...args,compact:true}:args,intent.draftRequest(exec),owner,intent.creationId?.(exec)));},
+      output:{...draftWriteOutput,presentationMeta(args,value){
+        return draftWriteOutput.presentationMeta({...args,draftId:value?.draftId},value);
+      }},
+      description:'简报规格确认且无阻塞后，传 title、hook、development、ending，一次建稿并展示三句画面。暂缺初稿可只传 title 再用 cgi_director_draft_outline。已有初稿不会覆盖，不生成、不计费。',
+      parameters:flat?{...directorDraftOpenSchema,properties:{...directorDraftOpenSchema.properties,...outlineFields}}:directorDraftOpenSchema,
+      execute(args,exec){
+        guard(exec,ctx);
+        const owner=sessionOwner(exec),{hook,development,ending,...base}=args;
+        const opened=guideResult(owner,drafts.open(flat?{...base,compact:true}:args,intent.draftRequest(exec),owner,intent.creationId?.(exec)));
+        if(!flat||![hook,development,ending].some(v=>v!==undefined))return opened;
+        const {draftId}=opened;
+        const saved=writeDraft('outline',{draftId,hook,development,ending},exec);
+        return saved.status==='retained'?opened:{...saved,draftId};
+      },
     },
     {
       name:'cgi_director_draft_outline',output:draftWriteOutput,
       description:'建稿后立即写脚本初稿。仅 draftId、hook 开场、development 展开、ending 收尾，每段一句可见画面。无嵌套，不带声音和风格。已有内容不覆盖，重试先查 status，沿用原句。',
-      parameters:object({draftId:str,...Object.fromEntries(['hook','development','ending'].map(k=>[k,{type:'string',minLength:1,maxLength:160}]))},['draftId','hook','development','ending']),
+      parameters:object({draftId:str,...outlineFields},['draftId','hook','development','ending']),
       execute(args,exec){return writeDraft('outline',args,exec);},
     },
     {
@@ -323,8 +338,12 @@ export function makeTools(ctx,config={},dependencies={}) {
       execute(args,exec){return writeDraft('patch',args,exec);},
     },
     ...(flat?[{
+      name:'cgi_director_draft_concepts',output:draftWriteOutput,parameters:conceptSchema,
+      description:'新商品创意优先一次写入。快速写 route1、technique1、concept1、anchor1、payoff1、swapLoss1，专业再写同名 2、3 三案。共用商品事实 factIndex（从0开始），明确示意外观则省略。仅指定路线时传 selectedRoute，否则自动择优。已有候选用 visualDesign 修改。',
+      execute(args,exec){return writeDraft('concepts',args,exec);}
+    },{
       name:'cgi_director_draft_shot',output:draftWriteOutput,
-      description:'单主体 CGI 新镜优先使用。每次按 shotNo 一并暂存画面、摄影、节拍和动态事件，顶层标量，最多 7680 UTF-8 字节，尽量精简。subjectId 传本镜已建主体，role 与可选 secondRole 为节拍角色。逐镜给 endMs 和 exitState，首镜给 entryState，后续给 transitionIn、transitionDetail、via、connection，非连续切镜补 entryState。visibleChange 同 action 时省略。运动给 turnMs、driver、response，静止写 holdReason。开场和高潮优先同时写 effectTechnique、effectElement、effectMotion、effectStart、effectEnd、effectGuard 六项，超限时整组另写 effect。多主体或修改用 batch/patch。失败整镜回滚，不生成、不收费。',
+      description:'单主体 CGI 新镜优先使用。每次按 shotNo 一并暂存画面、摄影、节拍和动态事件，顶层标量，最多 7680 UTF-8 字节，尽量精简。subjectId 传本镜已建主体，role 与可选 secondRole 为节拍角色。逐镜给 endMs 和 exitState，首镜给 entryState，后续给 transitionIn、transitionDetail、via、connection，非连续切镜补 entryState。visibleChange 同 action 时省略。运动给 turnMs、driver、response，静止写 holdReason。开场和高潮合写时 element 同 effectElement 可省略。优先同时写 effectTechnique、effectElement、effectMotion、effectStart、effectEnd、effectGuard 六项，超限时整组另写 effect。多主体或修改用 batch/patch。失败整镜回滚，不生成、不收费。',
       parameters:shotSchema,execute(args,exec){return writeDraft('shot',args,exec);}
     }]:[]),
     {
@@ -471,7 +490,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       return {...status,resumeHint:'解析失败后核对 lastWrite 最近保存的路径及 preflight 缺项。只用 cgi_director_draft_patch 逐字段补缺，不重发整批或重开草稿。'};
     }
   }:t):toolList;
-  return [...exposed.map(t=>performance.wrap(flat?productionInput(t):t)),{name:'cgi_performance_report',description:'只读当前会话分镜三分钟达标数、首次校验通过率、首次原片交付、工具耗时、宿主参数重试次数与 JSON 体积；非模型token或供应商测速，不联网、不计费。',parameters:object({},[]),execute(_a,e){guard(e,ctx);return withArgumentStats(e,performance.report(sessionOwner(e)));}}];
+  return [...exposed.map(t=>performance.wrap(flat?productionInput(t):t)),{name:'cgi_performance_report',description:'只读当前会话首稿45秒、分镜三分钟达标数、首次校验通过率、首次原片交付、工具耗时、宿主参数重试次数与 JSON 体积；非模型token或供应商测速，不联网、不计费。',parameters:object({},[]),execute(_a,e){guard(e,ctx);return withArgumentStats(e,performance.report(sessionOwner(e)));}}];
 }
 export function mount(ctx,config={},dependencies={}) {
   const cleanups=[];

@@ -7,7 +7,7 @@ export const toolTitles=Object.freeze({
   cgi_materials:'查看当前素材',cgi_product_assets:'核对商品资料',cgi_product_research:'检索商品资料',
   cgi_director_brief:'整理创作需求',cgi_director_rules:'加载导演规则',cgi_director_validate:'校验时间线',
   cgi_director_draft_open:'建立创意草稿',cgi_director_draft_fields:'核对分镜要求',cgi_director_draft:'查看草稿进度',
-  cgi_director_draft_outline:'编写脚本初稿',cgi_director_draft_shot:'编写镜头与动作',cgi_director_draft_batch:'编写分镜草稿',cgi_director_draft_patch:'调整分镜草稿',
+  cgi_director_draft_concepts:'比较商品创意',cgi_director_draft_outline:'编写脚本初稿',cgi_director_draft_shot:'编写镜头与动作',cgi_director_draft_batch:'编写分镜草稿',cgi_director_draft_patch:'调整分镜草稿',
   cgi_director_compile_draft:'校验创作方案',cgi_director_compile:'校验完整方案',
   cgi_keyframes_config:'检查关键帧配置',cgi_keyframes_plan:'规划关键帧',cgi_keyframes_revise:'修改关键帧',
   cgi_keyframes_submit:'提交关键帧任务',cgi_keyframes_status:'查询关键帧进度',cgi_keyframes_get:'获取关键帧',

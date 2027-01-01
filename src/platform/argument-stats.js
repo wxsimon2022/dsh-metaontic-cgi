@@ -14,7 +14,7 @@ export function withArgumentStats(exec,report){
       const match=/^Tool call "(cgi_[a-z0-9_]+)":/.exec(failure.message);
       if(!match)continue;
       invalidArguments++;
-      if(/^cgi_director_draft_(outline|batch|patch)$/.test(match[1]))draftWrites++;
+      if(/^cgi_director_draft_(outline|concepts|shot|batch|patch)$/.test(match[1]))draftWrites++;
     }
     return {...report,hostRetries:{available:true,invalidArguments,draftWrites,
       scope:'当前会话宿主记录的 CGI 参数无效重试次数，含草稿写入子集；不含未触发重试的失败。插件校验拒绝另见 phases.draft.rejected。'}};

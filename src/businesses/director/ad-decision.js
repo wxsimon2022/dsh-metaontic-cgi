@@ -18,6 +18,10 @@ const featureNames=[
   /(?:棱线|棱边)/u,/(?:网纹|网状纹路)/u,/(?:接缝|拼缝)/u,/(?:卡扣|扣件)/u
 ];
 const outcome=/形成|拼出|连成|合成|显出|显现|构成|对准|对上|正对|归正|接续|align/iu;
+// Distinguish a static description from an actual change of state. A
+// requested still composition remains valid even with no motion verb.
+const staticOnly=/清晰可见|清楚可见|清晰可辨|清楚可辨|一览无余|静止不动|保持不变|静态展示|定格展示|保持静止|始终可见|清晰展示|清晰呈现/;
+const revealAction=/露出|揭示|显露|拉伸|聚成|浮现|亮起|对焦|点亮|绽开|开启|打开|由暗到亮|从.{1,10}到/;
 const scenery=/背景|布景|灯光|远山|天空|摄影机|镜头|background/iu;
 function featureResult(payoff,anchor){
   const parts=payoff.split(/[，,。；;！!\n]/u).map(p=>p.trim());
@@ -49,8 +53,32 @@ export function unsupportedFlow(text,feature){
     !/(?:不是|没有|不形成|并非|禁止|不使用|不得|不作为|不变成).{0,8}(?:槽|导流|引流|毛细管)/.test(line));
 }
 const flowRepair='颜色纹路不能证明导流结构。保留果皮形态，用光影沿纹路移动，露珠只随重力和曲面运动。';
+function positiveInstructions(request){
+  return [request.goal,request.style,...(request.constraints??[])].join('。').split(/[，。；,;！!]|但是?|而是|改为/iu)
+    .filter(t=>!/不要|禁止|避免|不想|不能|不得|不使用|不用|不允许|不需要|without|\bno\b/iu.test(t));
+}
+// Only explicit contradictions block. Unspecified support or an off-screen
+// force remains reviewable, including stylised and reference-led briefs.
+export function physicalConflicts(text,request={}){
+  const result=new Set();
+  const stylized=request.referenceStyleRequired||positiveInstructions(request).some(t=>/反重力|魔法|逆放|超现实物理/.test(t));
+  // Keep causal fragments together but don't let an unrelated camera
+  // instruction, negation or exterior detail cancel a preceding conflict.
+  for(const line of String(text??'').split(/[。；;！？\n]|但是?|而是|改为|[，,](?=\s*(?:镜头|背景|外壁|瓶外|禁止|避免|不得|不允许|不会|不能|不要|并非|不出现|不让|不做|不使用))/)){
+    if(/禁止|避免|不得|不允许|不会|不能|不要|并非|不出现|不让|不做|不使用/.test(line))continue;
+    if(/(?:硬质玻璃|刚性金属|硬质陶瓷|陶瓷盘|玻璃瓶)(?:本身|整体|瓶身|边缘|表面|主体)?(?:受压后?|受力后?|被挤压后?|开始|突然|逐渐|如同|像|被|，)?(?:橡胶般|像软糖|柔软地|弹性拉伸|揉成一团)/.test(line)&&!/投影|倒影|影子|光影|软化|熔融|加热/.test(line))
+      result.add('硬质材料与柔性变形矛盾。保持实体轮廓，用倒影或外部柔性介质表现变形。');
+    if(/(?:密封完好|完全封闭|未开封|无孔且密封).{0,20}(?:内部|瓶内|罐内|内容物|果汁|饮料).{0,10}(?:流出|渗出|喷出|涌出)/.test(line)&&!/开盖|打开|破裂|撕开|外壁|投影/.test(line))
+      result.add('密封状态无法解释内部液体流出。先交代开口，或改用外部水滴。');
+    if(!stylized&&/(?:仅靠重力|只靠重力|重力驱动|重力作用下).{0,16}(?:上坡|向上加速|逆坡而上|向上流动|逆重力上升)/.test(line)&&!/惯性|反弹|回弹|毛细|虹吸|逆放|泵压|浮力/.test(line))
+      result.add('重力方向与上升运动冲突。补充真实的初速度、支撑或外力，或调整运动方向。');
+    if(!stylized&&/(?:完全静止|从静止开始|初速为零).{0,12}(?:无外力|不受力|没有任何外力).{0,12}(?:加速|自行滚动|突然飞起|开始旋转)/.test(line))
+      result.add('静止物体缺少起动原因。交代支撑变化、接触力或驱动来源。');
+  }
+  return [...result];
+}
 export function physicalAdvice(text,request){
-  if(request.referenceStyleRequired||/拟人|魔法|反重力|违反物理|超现实物理/.test([request.goal,request.style,...(request.constraints??[])].join(' ')))return;
+  if(request.referenceStyleRequired||positiveInstructions(request).some(t=>/拟人|魔法|反重力|违反物理|超现实物理/.test(t)))return;
   const causes=/(?:清露|悬露|露重|水珠|露珠|水滴|露水|液滴)[^。；]{0,25}(?:压得|压动|压倒|推动|推着|带动|撞得|触发|使|让)[^。；]{0,14}(?:整果|水果|果实|果身|人参果|苹果|重心)[^。；]{0,14}(?:倾|滚|越过|偏移|翻|移动|失衡)/u;
   if(causes.test(text)&&!/临界平衡|临界支点|已在失衡边缘/.test(text))
     return '单颗露珠通常不足以推动整果。交代支点和失衡条件，例如沙坡支撑塌落后果实受重力滚动，露珠只作视觉呼应。同步改动作和受力原因。';
@@ -63,6 +91,7 @@ export function outlineAdvice({hook,development,ending},request){
   if(!change.test(text)&&stock.some(re=>re.test(text)&&!re.test(brief)))
     advice.push('先让具体商品特征决定一次可见转折，说明换成同类商品会失去什么。滑落、旋转和光效只辅助，保留用户指定动作。');
   if(unsupportedFlow(text))advice.push(flowRepair);
+  advice.push(...physicalConflicts(text,request));
   const physics=physicalAdvice(text,request);
   if(physics)advice.push(physics);
   return advice.length?{creativeHint:advice.join(''),revisionHint:'在继续分镜前用 treatment 局部修改初稿，保留用户明确要求。'}:{};
@@ -70,14 +99,15 @@ export function outlineAdvice({hook,development,ending},request){
 export function decideAds(story,request){
   const d=story.visualDesign,s=d.creativeSelection;
   const peak=story.shots.find(x=>x.id===d.climaxShotId);
-  const limits=[request.goal,request.style,...(request.constraints??[])].join(' ').split(/[，。；,;！!]/u)
-    .filter(t=>!/不要|禁止|避免|不想|不能|不得|without|\bno\b/iu.test(t));
+  const limits=positiveInstructions(request);
   const constrained=request.referenceStyleRequired||d.motionDesign?.referenceTransfer;
+  const stillRequested=limits.some(t=>!/尾镜|片尾|结尾|收尾|最后/.test(t)&&/静物|静态|静止|定格|固定画面|still life|freeze frame/iu.test(t));
   const rows=s.candidates.map(c=>{
     const {anchor='',payoff='',swapLoss='',concept=''}=c;
     const selected=c.route===s.selectedRoute;
     const problems=[],warnings=[];
     if([concept,payoff,selected?peak?.action:''].some(line=>unsupportedFlow(line,c.feature)))problems.push(flowRepair);
+    problems.push(...physicalConflicts([concept,payoff,selected?peak?.action:''].join('。'),request));
     const result=anchor&&featureResult(payoff,anchor);
     if(key(anchor).length<2||generic.test(anchor)||!c.feature?.statement?.includes(anchor)||(!payoff.includes(anchor)&&!result))
       problems.push('从事实原文取具体特征，让它出现在可见转折中');
@@ -90,6 +120,9 @@ export function decideAds(story,request){
     const groundedChange=Boolean(result);
     if(result==='linked')warnings.push('采用了特征简称或跨句转折，请复核画面中是否能辨认同一特征及变化。');
     const routine=!groundedChange&&[payoff,action,concept].some(text=>text&&stock.some(re=>re.test(text)&&!limits.some(t=>re.test(t))));
+    if(!constrained&&!stillRequested&&!groundedChange&&!routine&&staticOnly.test(payoff)&&
+      !revealAction.test(payoff)&&!stock.some(re=>re.test(payoff)&&limits.some(t=>re.test(t))))
+      problems.push('仅描述了静态外观。写出商品特征如何从前一状态转为可辨认的新画面。');
     if(!constrained&&routine){
       const separated=anchor&&payoff.includes(anchor)&&change.test(payoff);
       problems.push(separated?
@@ -108,10 +141,40 @@ export function decideAds(story,request){
   });
   return {rows,winner,duplicate,alternatives:rows.filter(r=>!r.selected&&!r.problems.length).map(r=>r.route)};
 }
+// Rank written proposals only. Scores express the strength of the written
+// commitments, never the quality of an unseen render. Preserve input order on ties.
+export function rankAds(candidates,request){
+  const rows=candidates.map(c=>{
+    const {route,concept,payoff,anchor,swapLoss,feature}=c;
+    const selection={candidates:[c],selectedRoute:route};
+    const {winner}=decideAds({shots:[],visualDesign:{creativeSelection:selection}},request);
+    const changeType=featureResult(payoff,anchor);
+    const force=physicalAdvice(concept+'。'+payoff,request);
+    const scores={
+      evidence:feature.basis==='known_feature'?20:12,
+      payoff:changeType==='direct'?25:changeType?20:revealAction.test(payoff)?15:0,
+      specificity:/失去|失效|不再|无法|破坏|消失|缺少|不能|没有|断开/.test(swapLoss)?20:10,
+      execution:force?0:payoff.length>65&&request.durationSeconds<=10?10:20,
+      variety:stock.some(re=>re.test(concept+payoff)&&!re.test(request.goal??''))?5:15
+    };
+    return {route,eligible:!winner.problems.length,score:Object.values(scores).reduce((a,b)=>a+b,0),
+      scores,...(winner.problems.length?{reasons:winner.problems}:{}),...(force?{warning:force}:{})};
+  });
+  const best=rows.filter(r=>r.eligible).sort((a,b)=>b.score-a.score)[0];
+  return {recommendedRoute:best?.route??null,rows};
+}
 export function validateAds(story,request,add){
   const s=story.visualDesign.creativeSelection;
   if(!hasDecision(s))return;
   const {rows,winner,duplicate,alternatives}=decideAds(story,request);
+  for(const shot of story.shots){
+    const motion=story.visualDesign.motionDesign?.events?.find(event=>event.shotId===shot.id);
+    const text=[shot.action,motion?.causality?.driver,motion?.causality?.response,motion?.trajectory].join('。');
+    for(const issue of physicalConflicts(text,request))
+      add('CGI10_PHYSICS','error',issue,'同步核对镜头动作、轨迹与受力原因。',[shot.id]);
+    const force=physicalAdvice(text,request);
+    if(force)add('CGI10_FORCE_REVIEW','warning',force,'核对受力条件。',[shot.id]);
+  }
   const feature=s.candidates.find(c=>c.route===s.selectedRoute)?.feature;
   const unsupported=story.shots.filter(shot=>shot.id!==story.visualDesign.climaxShotId&&unsupportedFlow(shot.action,feature));
   if(unsupported.length)add('CGI10_FLOW_UNSUPPORTED','error','非高潮镜头将颜色纹路当作导流结构。',flowRepair,unsupported.map(shot=>shot.id));

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {decideAds,validateAds} from '../src/businesses/director/ad-decision.js';
+import {decideAds,validateAds,rankAds} from '../src/businesses/director/ad-decision.js';
 import {assessCommercialSamples} from '../src/businesses/director/commercial-direction.js';
 import {commercialReview} from '../src/businesses/director/commercial-review.js';
 
@@ -105,4 +105,26 @@ test('色纹不能作为导流结构依据，保留光学揭晓和有依据的�
   s.visualDesign.creativeSelection.candidates[0].feature={statement:'紫色纵纹处有导流槽',basis:'known_feature'};
   assert.deepEqual(decideAds(s,{}).winner.problems,[]);
   assert.deepEqual(decideAds(design('紫色纵纹与晨光边缘重合，露珠沿果肩曲面滑落'),{}).winner.problems,[]);
+});
+
+test('物理冲突覆盖硬质变形、密封、重力、受力，并保留有依据的例外',async()=>{
+  const {physicalConflicts}=await import('../src/businesses/director/ad-decision.js');
+  for(const text of ['水滴仅靠重力向上流动，镜头不使用分屏','未开封的瓶内饮料从瓶口流出，外壁有水珠','玻璃瓶像软糖一样拉伸','密封完好的瓶内饮料流出','水珠仅靠重力向上加速','果实从静止开始无外力自行滚动'])
+    assert.equal(physicalConflicts(text).length,1,text);
+  for(const text of ['玻璃瓶旁边的软管弹性拉伸','玻璃瓶里的软糖像软糖一样弹性拉伸','玻璃瓶倒影像软糖一样拉伸','未开封瓶身外壁的水珠流出画面','禁止水珠仅靠重力向上加速','惯性驱动果实上坡'])
+    assert.deepEqual(physicalConflicts(text),[],text);
+  assert.deepEqual(physicalConflicts('水珠仅靠重力向上加速',{goal:'反重力风格'}),[]);
+  assert.equal(physicalConflicts('水珠仅靠重力向上加速',{goal:'不要反重力特效'}).length,1);
+});
+
+test('只陈述外观的候选不能自动胜出，尊重静物指令和有变化的揭晓',()=>{
+  const s=design('紫色纵纹清晰可见');
+  const candidates=s.visualDesign.creativeSelection.candidates;
+  assert.match(decideAds(s,{}).winner.problems.join(''),/静态外观/);
+  assert.equal(rankAds(candidates,{}).rows[0].eligible,false);
+  assert.equal(rankAds(candidates.slice(0,1),{}).recommendedRoute,null);
+  assert.equal(rankAds(candidates,{goal:'不要静物展示'}).rows[0].eligible,false);
+  assert.equal(rankAds(candidates,{goal:'静物定格展示'}).rows[0].eligible,true);
+  assert.equal(rankAds(candidates,{goal:'最后一秒定格'}).rows[0].eligible,false);
+  assert.deepEqual(decideAds(design('光影移开露出紫色纵纹，果肩清晰可见'),{}).winner.problems,[]);
 });

@@ -45,6 +45,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node --test tests/*.test.mjs",
+    "replay:director": "node scripts/replay-director.mjs",
     "check": "npm run build && npm test",
     "prepack": "npm run check",
     "release:check": "npm run check && npm pack --dry-run --ignore-scripts",

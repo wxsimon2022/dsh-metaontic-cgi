@@ -56,7 +56,7 @@ export function soundPlan(brief,story,treatment){
   const requested=musicChoice([...(r.constraints??[]),r.style,r.goal]);
   const custom=requested??musicChoice([authored]);
   const turn=d.motionDesign.events.find(e=>e.shotId===d.climaxShotId)?.turnMs;
-  return {...plan,...(plan.score&&custom?{style:custom,requested,signature:'同音色短句'}:{}),
+  return {...plan,...(plan.score&&custom?{style:custom,...(requested!==undefined?{requested}:{}),signature:'同音色短句'}:{}),
     heroMs:story.shots.find(s=>s.id===d.heroShotId)?.startMs,turnMs:turn??null,peakId:d.climaxShotId,proofId:d.productIdea.proofShotId,heroId:d.heroShotId,
     openingId:story.shots[0].id};
 }

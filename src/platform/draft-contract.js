@@ -22,7 +22,10 @@ export const patchSections={treatment:treatmentSchema,...parts};
 // Resolve shorthand before duplicate detection as well as before writing.
 export function canonicalDraftPath(section,path){
   if(typeof path!=='string')return path;
-  if(section==='visualDesign'&&path.startsWith('visualDesign.'))path=path.slice('visualDesign.'.length);
+  // Accept one matching module prefix and numeric bracket notation only.
+  // Keep cross-module paths and arbitrary expressions invalid.
+  if(section&&path.startsWith(section+'.'))path=path.slice(section.length+1);
+  path=path.replace(/\[(0|[1-9]\d*)\](?=\.|$)/g,'.$1');
   if(section==='motionEvent'){
     if(['driver','response'].includes(path))return 'causality.'+path;
     if(['via','connection'].includes(path))return 'handoff.'+path;

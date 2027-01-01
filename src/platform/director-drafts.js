@@ -164,12 +164,13 @@ function validString(schema,value){
   if(typeof value!=='string'||schema.enum&&!schema.enum.includes(value))throw Error('导演草稿文本或枚举不符合字段规范');
   if(schema.maxLength!==undefined&&value.length>schema.maxLength)throw Error('字段总长度超过 '+schema.maxLength+'，分段也须满足总上限');
 }
-function writeField(target,op,fragments,fragmentKey){
+function writeField(target,op,fragments,fragmentKey,compact){
   checkKeys(op,Object.keys(fieldSchema.properties));
   const {parent,key,schema}=target;
   const types=['text','number','flag','texts','empty'].filter(k=>own(op,k));
   if(types.length!==1)throw Error('每个短字段必须恰有一种值');
-  const type=types[0],chunked=own(op,'chunk');
+  let type=types[0];
+  const chunked=own(op,'chunk');
   if(own(op,'more')&&(!chunked||typeof op.more!=='boolean'))throw Error('more 仅用于分段文本');
   if(chunked){
     if(type!=='text'||schema.type!=='string'||schema.enum||!shortText(op.text)||!op.text||!Number.isSafeInteger(op.chunk)||op.chunk<0||op.chunk>=120)
@@ -197,6 +198,17 @@ function writeField(target,op,fragments,fragmentKey){
     return;
   }
   let value=op[type];
+  // Only convert unambiguous scalar encodings for the declared target.
+  if(compact&&type==='text'&&typeof value==='string'){
+    if(schema.type==='integer'&&/^(?:0|[1-9]\d*)$/.test(value)&&Number.isSafeInteger(Number(value))){
+      type='number';value=Number(value);
+    }else if(schema.type==='boolean'&&['true','false'].includes(value)){
+      type='flag';value=value==='true';
+    }else if(schema.enum&&!schema.enum.includes(value)){
+      const matches=schema.enum.filter(item=>typeof item==='string'&&item.toLowerCase()===value.trim().toLowerCase());
+      if(matches.length===1)value=matches[0];
+    }
+  }
   if(type==='text'&&schema.type==='string'&&shortText(value))validString(schema,value);
   else if(type==='number'&&schema.type==='integer'&&Number.isSafeInteger(value)){}
   else if(type==='flag'&&schema.type==='boolean'&&typeof value==='boolean'){}
@@ -329,7 +341,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     const summary=summarize(d.id,d.source);
     if(!d.compact)return {...summary,...handoffWarnings(d.source)};
     const source=structuredClone(d.source);
-    deriveExactFields(source);
+    deriveExactFields(source,unfinished(d.fragments));
     const guide=draftGuide.guide(source);
     if(source.storyboard.visualBible.subjects.length&&needsConcept(d)){
       guide.conceptPreflight=conceptPreflight(source,unfinished(d.fragments));
@@ -408,7 +420,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
         }
         if(batch)checkKeys(raw,['section','entryId','shotNo','fields']);
         const packet=validatePacket(raw,d.compact?source.storyboard:null);
-        const fields=applyPacket(source,fragments,packet,issues,index);
+        const fields=applyPacket(source,fragments,packet,issues,index,d.compact);
         return {section:packet.section,...(packet.entryId?{entryId:packet.entryId}:{}),written:fields.map(f=>f?.path)};
       }catch(error){
         issues.push({code:'DRAFT_PACKET',...(batch?{packet:i}:{}),message:(batch?'packets['+i+'] ':'')+error.message});
@@ -421,10 +433,18 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
       const addingShot=source.storyboard.shots.length>d.source.storyboard.shots.length;
       if((addingShot||!source.storyboard.shots.length&&source.storyboard.visualBible.subjects.length)&&needsConcept(d)){
         const check=conceptPreflight(view,unfinished(fragments));
+        // Keep the automatic choice provisional until the first shot commits.
+        // An authored route always stays in the source and wins over ranking.
+        const choice=source.storyboard.visualDesign?.creativeSelection;
+        if(check.ready&&check.ranking&&!choice.selectedRoute){
+          if(addingShot)choice.selectedRoute=check.selectedRoute;
+          else view.storyboard.visualDesign.creativeSelection={...choice,selectedRoute:check.selectedRoute};
+        }
         if(addingShot&&!check.ready)return {draftId:input.draftId,status:'needs_revision',committed:false,
           conceptPreflight:check,issues:[check],nextTool:'cgi_director_draft_batch',notice:'本次未写入。先补创意，再重发本镜。'};
         if(!addingShot){
-          guidance.conceptPreflight=check;
+          const {ranking,...summary}=check;
+          guidance.conceptPreflight=ranking&&written.some(w=>w.section==='visualDesign'&&w.written.some(p=>p.startsWith('creativeSelection.candidates.')))?check:summary;
           if(guidance.fieldGuide?.editorial||!primaryProduct(d.source.storyboard)&&primaryProduct(source.storyboard))
             guidance.fieldGuide={...guidance.fieldGuide,...draftGuide.lookup({sections:['visualDesign','motionArt']}).sections};
           if(!check.ready&&guidance.fieldGuide?.shot)
@@ -500,12 +520,12 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
   }
   const patch=(input,owner)=>write(input,owner,false);
   const batch=(input,owner)=>write(input,owner,true);
-  function applyPacket(source,fragments,input,issues,packet){
+  function applyPacket(source,fragments,input,issues,packet,draftCompact){
     const fields=[];
     // Split on field boundaries only. All groups share the uncommitted clone.
     let group=[],bytes=2;
     const flush=()=>{
-      fields.push(...applyFields(source,fragments,{...input,fields:group},issues,packet,fields.length));
+      fields.push(...applyFields(source,fragments,{...input,fields:group},issues,packet,fields.length,draftCompact));
       group=[];bytes=2;
     };
     for(const op of input.fields){
@@ -524,7 +544,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     }
     return fields;
   }
-  function applyFields(source,fragments,input,issues,packet,offset){
+  function applyFields(source,fragments,input,issues,packet,offset,draftCompact){
     const [root,key]=sectionTarget(source,input.section,input.entryId);
     const identity=listSections[input.section]?.[0];
     const fields=input.fields.map(op=>{
@@ -552,7 +572,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
         if(input.section==='effect'&&(path==='handoff'||path.startsWith('handoff.')))
           throw Error('衔接属于 motionEvent，请用相同 entryId 修改 motionEvent。首镜禁止 handoff，后续镜头填写上一镜如何进入本镜。');
         target=leafTarget(root,key,patchSections[input.section],op?.path,identity);
-        writeField(target,op,fragments,JSON.stringify([input.section,input.entryId??'',op.path]));
+        writeField(target,op,fragments,JSON.stringify([input.section,input.entryId??'',op.path]),draftCompact);
       }catch(error){
         const hint=target?'。'+fieldHint(target.schema,path?null:identity):'';
         issues.push({field:offset+field,...(input.entryId?{entryId:input.entryId}:{}),code:!target?'DRAFT_PATH':target.schema.enum?'DRAFT_ENUM':own(op,'chunk')?'DRAFT_CHUNK':'DRAFT_VALUE',...(packet===undefined?{}:{packet}),section:input.section,path,message:label+' '+error.message+hint});
@@ -602,7 +622,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
 // Only exact duplicate contract fields. No guessed facts, timing, action,
 // direction or overriding authored conflicting fields; the full compiler
 // continues to validate all derived fields and the preview digest.
-function deriveExactFields(source){
+function deriveExactFields(source,pending=[]){
   deriveDraftLinks(source);
   const product=primaryProduct(source.storyboard);
   if(product&&!Object.hasOwn(product,'name')&&source.creative.request.subject)
@@ -617,6 +637,10 @@ function deriveExactFields(source){
   const choice=v.creativeSelection;
   if(choice?.candidates?.length===1&&creativeDepth(source.creative.request)==='quick')
     fill(choice,'selectedRoute',choice.candidates[0]?.route);
+  if(!s.shots.length&&choice?.candidates?.length===3&&!choice.selectedRoute){
+    const check=conceptPreflight(source,pending);
+    if(check.ready)fill(choice,'selectedRoute',check.selectedRoute);
+  }
   const selected=choice?.candidates?.find(c=>c?.route===choice.selectedRoute);
   if(selected?.feature?.aspect&&selected.feature.basis&&selected.feature.statement)fill(v.productIdea,'feature',selected.feature);
   if(typeof selected?.concept==='string')fill(s.campaign,'concept',selected.concept);

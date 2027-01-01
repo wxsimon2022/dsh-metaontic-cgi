@@ -76,3 +76,12 @@ test('无台词广告也检查音轨，信号提示不能自动验收',async()=>
   assert.match((await review({status:'unavailable'})).reviewPrompts.join(),/播放原片/);
   assert.equal(job.acceptance,undefined);
 });
+
+test('仅导演填写弦乐时，审核结果不含 undefined，宿主能无损接收',()=>{
+  const s=source();
+  s.creative.treatment.soundDesign='原创木质拨奏与轻脉冲弦乐';
+  const sound=compile(s).spec.quality.cgiDirector3.commercial.sound;
+  assert.match(sound.style,/弦乐/);
+  assert.equal(Object.hasOwn(sound,'requested'),false);
+  assert.deepEqual(JSON.parse(JSON.stringify(sound)),sound);
+});
