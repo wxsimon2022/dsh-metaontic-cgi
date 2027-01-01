@@ -76,7 +76,7 @@ fetch 失败时停止。未指定版本时在 fetch 成功后选取版本，再�
 
 ### GitHub 发行版和固定下载
 
-仅此任务获得 `contents: write`，仅发布步骤使用短期 GitHub Token。使用已存在的正式标签，不重新构建安装包。取当前标签与上一正式标签之间“待发布”章节新增的条目作为中文说明。仅补齐相同草稿缺少的附件，已有附件内容冲突则停止。
+仅此任务获得 `contents: write`，仅发布步骤使用短期 GitHub Token。使用已存在的正式标签，不重新构建安装包。取当前标签与上一正式标签之间“待发布”章节新增的条目作为中文说明。创建成功后直接使用返回的发行版 ID，不依赖列表立即刷新。附件和 latest 同步延迟时仅重试读取，累计退避最多各 30 秒。仅补齐相同草稿缺少的附件，已有附件内容冲突则停止。
 
 - [最新版安装包](https://github.com/wxsimon2022/dsh-metaontic-cgi/releases/latest/download/dsh-metaontic-cgi.tgz) 与带版本号的安装包字节相同。
 - [最新版 SHA256SUMS](https://github.com/wxsimon2022/dsh-metaontic-cgi/releases/latest/download/SHA256SUMS) 列出上述两个文件名及摘要。单独下载其中一份时可用 `sha256sum --ignore-missing -c SHA256SUMS`。

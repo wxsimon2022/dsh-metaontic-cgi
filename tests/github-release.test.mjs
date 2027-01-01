@@ -1,7 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {basename} from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {releaseAssets,releaseNotes,publishAssets} from '../scripts/github-release.mjs';
 
@@ -21,63 +20,96 @@ test('固定链接与版本包内容一致，清单只列公开附件，中文�
   assert.doesNotMatch(notes,/旧说明|更早说明/);
 });
 
+const root='/repos/wxsimon2022/dsh-metaontic-cgi/releases';
 function fixture(){
-  const state={mutations:[],uploads:[]};
-  function call(args,body){
-    const [verb,action,ref]=args;
+  const state={mutations:[],uploads:[],waits:[],lists:0};
+  async function call(path,{method='GET',body}={}){
     const r=state.release;
-    if(verb==='api'&&action.includes('/git/ref/tags/'))return state.changed?'other':'commit';
-    if(verb==='api')return JSON.stringify(action==='--paginate'?[r?[r]:[]]:state.latest??r);
-    assert.equal(verb,'release');
-    assert.equal(ref,tag);
-    assert.ok(!args.includes('--clobber'));
-    state.mutations.push(action);
-    if(action==='create'){
-      assert.ok(args.includes('--verify-tag')&&args.includes('--draft'));
-      state.release={id:123,draft:true,prerelease:false,tag_name:tag,name:args[args.indexOf('--title')+1],body,assets:[]};
-    }else if(action==='upload'){
-      assert.equal(r.draft,true);
-      for(const file of args.slice(args.indexOf('--repo')+2)){
-        const key=basename(file);
-        state.uploads.push(key);
-        r.assets.push({name:key,state:'uploaded',digest:sha(files.get(key))});
-        if(state.interrupt)throw Error('中断');
-      }
-    }else{
-      assert.equal(action,'edit');
-      assert.ok(args.includes('--draft=false')&&args.includes('--latest'));
-      assert.equal(r.assets.length,3);
-      r.draft=false;
+    if(path.endsWith('/git/ref/tags/'+tag))return {object:{sha:state.changed?'other':'commit'}};
+    if(path.startsWith(root+'?')){
+      state.lists++;
+      return r?[r]:[];
     }
+    if(path===root){
+      assert.equal(method,'POST');
+      assert.equal(body.draft,true);
+      assert.equal(body.tag_name,tag);
+      state.mutations.push('create');
+      return state.release={...body,id:123,assets:[]};
+    }
+    if(path.startsWith(root+'/123/assets?name=')){
+      assert.equal(method,'POST');
+      assert.equal(r.draft,true);
+      const key=decodeURIComponent(path.split('=')[1]);
+      assert.deepEqual(body,files.get(key));
+      state.uploads.push(key);
+      r.assets.push({name:key,state:'uploaded',digest:sha(body)});
+      if(state.interrupt)throw Error('中断');
+      return;
+    }
+    if(path===root+'/latest'){
+      if(state.lagLatest){state.lagLatest=false;return {id:1,tag_name:'v0.1.36'};}
+      return state.latest??r;
+    }
+    assert.equal(path,root+'/123');
+    if(method==='GET'){
+      if(state.lagAssets){state.lagAssets=false;return {...r,assets:[]};}
+      if(state.missing)throw Object.assign(Error('not found'),{status:404});
+      if(state.moveTag)state.changed=true;
+      return r;
+    }
+    assert.equal(method,'PATCH');
+    assert.deepEqual(body,{draft:false,make_latest:'true'});
+    assert.equal(r.assets.length,3);
+    state.mutations.push('publish');
+    r.draft=false;
+    return r;
   }
-  state.run=()=>publishAssets({tag,notes,files,dir:'.',tagObject:'commit',call});
+  state.run=()=>publishAssets({tag,notes,files,tagObject:'commit',call,wait:async ms=>state.waits.push(ms)});
   return state;
 }
-test('先建草稿，附件齐全后公开，重跑已完成任务不重复写入',()=>{
+test('创建后只按返回 ID 操作，附件和 latest 延迟只重试读，成功后重跑不重复写入',async()=>{
   const s=fixture();
-  s.run();s.run();
-  assert.deepEqual(s.mutations,['create','upload','edit']);
+  s.lagAssets=s.lagLatest=true;
+  await s.run();
+  assert.equal(s.lists,1);
+  assert.deepEqual(s.waits,[1000,1000]);
+  await s.run();
+  assert.deepEqual(s.mutations,['create','publish']);
   assert.deepEqual(s.uploads,[name,alias,'SHA256SUMS']);
   s.latest={...s.release,id:234};
-  assert.throws(s.run,/身份/);
+  await assert.rejects(s.run,/身份/);
 });
-test('上传中断后仅补缺少的附件，摘要冲突时不得发布或覆盖',()=>{
+test('上传中断后仅补缺少的附件，摘要冲突时不得发布或覆盖',async()=>{
   const s=fixture();
   s.interrupt=true;
-  assert.throws(s.run,/中断/);
+  await assert.rejects(s.run,/中断/);
   s.interrupt=false;
   const a=s.release.assets[0],digest=a.digest;
   a.digest='bad';
-  assert.throws(s.run,/SHA256/);
+  await assert.rejects(s.run,/SHA256/);
   assert.equal(s.release.draft,true);
   a.digest=digest;
-  s.run();
+  await s.run();
   assert.deepEqual(s.uploads,[name,alias,'SHA256SUMS']);
-  assert.deepEqual(s.mutations,['create','upload','upload','edit']);
+  assert.deepEqual(s.mutations,['create','publish']);
 });
-test('远端标签变化时不能创建发行版',()=>{
+test('远端标签变化时不能创建或公开发行版',async()=>{
   const s=fixture();
   s.changed=true;
-  assert.throws(s.run,/远端标签/);
+  await assert.rejects(s.run,/远端标签/);
   assert.deepEqual(s.mutations,[]);
+  s.changed=false;s.moveTag=true;
+  await assert.rejects(s.run,/远端标签/);
+  assert.deepEqual(s.mutations,['create']);
+});
+test('草稿读取超时保留原件，说明不符不接管',async()=>{
+  const s=fixture();
+  s.missing=true;
+  await assert.rejects(s.run,/未在等待期内同步/);
+  assert.equal(s.waits.length,5);
+  s.release.body='他人维护';
+  await assert.rejects(s.run,/说明不符/);
+  assert.deepEqual(s.mutations,['create']);
+  assert.equal(s.uploads.length,3);
 });
