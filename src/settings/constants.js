@@ -27,3 +27,4 @@ export const modelErrors={
   unavailable:'暂时无法校验模型，请检查网络和渠道服务后重试。',
   host:'无法连接宿主模型校验服务，请重新加载插件。',
 };
+export const versionChannel='/metaontic-cgi/version-status';

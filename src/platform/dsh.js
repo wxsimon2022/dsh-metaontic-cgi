@@ -7,6 +7,7 @@ import {availablePreview} from './plan-choice.js';
 import {progressText,scriptPreview,compiledPlan,pausedPreview} from '../shared/draft-progress.js';
 import {checkHandoffs,createDraftRecovery} from './draft-recovery.js';
 import {createReferenceVideoAnalysis,referenceVideoTools} from './reference-video.js';
+import {registerVersionCheck} from './version.js';
 import {registerSearchCheck} from './search-check.js';
 import {registerModelCheck} from './check-model.js';
 import {VISUAL_APPROACHES} from '../businesses/director/visual-direction.js';
@@ -565,6 +566,7 @@ export function mount(ctx,config={},dependencies={}) {
     // 启动时校验核心资源存在，避免发布空提示词。
     corePrompt();
     add(registerModelCheck(ctx,config));
+    try{add(registerVersionCheck(ctx));}catch{/* Optional on older hosts. */}
     const store=dependencies.store??createStore();
     try{add(registerVideoPlayback(ctx,store));}catch{/* Older hosts retain local-file fallback. */}
     add(ctx.inject(['systemPrompt'],promptCtx=>promptCtx.systemPrompt.section({

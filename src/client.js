@@ -1,3 +1,4 @@
+import {versionMonitor,versionLabel,restartHint} from './ui/version.js';
 import {searchLabels,searchCheckChannel,searchStatusText} from './shared/search.js';
 import {PLUGIN_PACKAGE,PLUGIN_ID,DEFAULT_MODEL} from './settings/constants.js';
 import {viewOf,draftOf,editProvider,persistForm} from './settings/form.js';
@@ -23,11 +24,15 @@ window.__ModuleLoader__.load({
     return {inject:['slots','configForms'],apply(ctx){
       mountVideoResults(ctx,React);
       mountAssetLibrary(ctx,React);
+      const versions=versionMonitor(ctx);
+      ctx.effect(versions.start,PLUGIN_ID+': version');
       const form=ctx.configForms.get(PLUGIN_ID);
       function Page(props){
         const subscribe=React.useCallback(listener=>form.subscribe(listener),[form]);
         const getSnapshot=React.useCallback(()=>form.getSnapshot(),[form]);
         const snapshot=React.useSyncExternalStore(subscribe,getSnapshot,getSnapshot);
+        const version=React.useSyncExternalStore(versions.subscribe,versions.snapshot,versions.snapshot);
+        React.useEffect(()=>{versions.check();},[]);
         const view=viewOf(snapshot);
         const [draft,setDraft]=React.useState(()=>draftOf(snapshot));
         const [advanced,setAdvanced]=React.useState(()=>view.provider==='ark');
@@ -71,7 +76,7 @@ window.__ModuleLoader__.load({
           finally{saving.current=false;setBusy(false);}
         }
         const keyState=view.storedKey?'已保存密钥':view.credentialProvider?'已清除密钥':'未保存密钥';
-        if(props?.view==='summary')return h('span',null,channel(view.provider)+' · '+keyState);
+        if(props?.view==='summary')return h('span',null,channel(view.provider)+' · '+keyState+(version?.restartRequired?' · 需要重启 DSH':''));
         const ready=snapshot?.status==='ready'&&snapshot.writable!==false&&snapshot.revision!=null;
         const switched=draft.provider!==view.provider;
         const disabled=!ready||busy;
@@ -91,7 +96,9 @@ window.__ModuleLoader__.load({
               h('span',{className:'mcgi-mark'},icon(icons.film,23)),
               h('div',{className:'mcgi-provider'},
                 h('strong',null,channel(draft.provider)),
-                h('small',null,defaultModel?'默认 Seedance 2.0 mini（可由环境覆盖）':draft.model||'尚未填写模型'))),
+                h('small',null,defaultModel?'默认 Seedance 2.0 mini（可由环境覆盖）':draft.model||'尚未填写模型'),
+                h('small',null,versionLabel(version)),
+                version?.restartRequired?h('small',{role:'status',style:{color:'var(--mcgi-warning)'}},restartHint):null)),
             h('section',{className:'mcgi-body','aria-label':'API 密钥配置'},
               h('div',{className:'mcgi-field'},
                 h('div',{className:'mcgi-label-row'},
