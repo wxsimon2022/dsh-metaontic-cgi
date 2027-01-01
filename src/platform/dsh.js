@@ -1,3 +1,5 @@
+import {createResearchChoice} from './research-choice.js';
+import {SevenInputError,sevenBlocker,sevenFields,sevenEligible,sevenGuide} from './seven-shot.js';
 import {conceptSchema,conceptPacket} from './draft-concepts.js';
 import {shotSchema,shotBatch} from './draft-shot.js';
 import {productionInput} from './tool-input.js';
@@ -10,8 +12,8 @@ import {createReferenceVideoAnalysis,referenceVideoTools} from './reference-vide
 import {registerVersionCheck} from './version.js';
 import {registerSearchCheck} from './search-check.js';
 import {registerModelCheck} from './check-model.js';
-import {VISUAL_APPROACHES} from '../businesses/director/visual-direction.js';
-import {CAMPAIGN_TYPES} from '../businesses/director/creative-engine.js';
+import {recommendVisualDirection,VISUAL_APPROACHES} from '../businesses/director/visual-direction.js';
+import {recommendCreativeDirection,CAMPAIGN_TYPES} from '../businesses/director/creative-engine.js';
 import {AGENT_ID,SCENES,TASKS,MODELS,KNOWLEDGE} from '../core/manifest.js';
 import {corePrompt} from '../core/prompt-loader.js';
 import {createRuleDelivery} from './rule-delivery.js';
@@ -39,7 +41,7 @@ import {createDirectorDrafts,draftGuide,DraftFieldError,directorDraftSchema,draf
 import {writeInstructions,parts} from './draft-contract.js';
 import {createGuideDelivery,featureSources} from './draft-guide.js';
 import {createPerformanceTracker} from './performance.js';
-import {createDirectorIntent,turnContext,supportsOrigin,plainProductVideo} from './director-intent.js';
+import {createDirectorIntent,currentTurn,turnContext,supportsOrigin,plainProductVideo} from './director-intent.js';
 import {createCreationCheckpoints} from './creation-checkpoints.js';
 import {createCompilerCache} from './compiler-cache.js';
 
@@ -109,6 +111,10 @@ export function makeTools(ctx,config={},dependencies={}) {
   dependencies.addCleanup?.(()=>history.clear());
   const directions=new Map();
   dependencies.addCleanup?.(()=>directions.clear());
+  const choice=createResearchChoice(createQuestionAdapter(ctx));
+  const paused=new Map();
+  const stoppedDrafts=new Map();
+  dependencies.addCleanup?.(()=>{choice.clear();paused.clear();stoppedDrafts.clear();});
   const recovery=createDraftRecovery();
   dependencies.addCleanup?.(()=>recovery.clear());
   function writeDraft(method,args,exec){
@@ -131,6 +137,18 @@ export function makeTools(ctx,config={},dependencies={}) {
           const [hook,development,ending]=result.scriptPreview.lines.map(line=>line.text);
           const repeat=request&&history.rememberOutline(owner,id,request,{hook,development,ending});
           if(repeat)result.creativeHint=[result.creativeHint,repeat].filter(Boolean).join('');
+        }
+      }
+      if(flat&&['concepts','batch','patch'].includes(method)&&result.conceptPreflight?.ready){
+        const advice=result.conceptPreflight.peakAdvice;
+        if(advice)return recovery.track(owner,args.draftId,'write',{...result,nextTool:'cgi_director_draft_batch',notice:advice.message});
+        const request=intent.outlineRequest?.(exec);
+        const direction=request&&recommendVisualDirection(request,recommendCreativeDirection(request).type);
+        if(request&&sevenEligible(request,direction)&&!result.unfinishedCount&&!args.route2&&!result.conceptPreflight.ranking){
+          const blocker=sevenBlocker(drafts.read(args.draftId,owner),direction);
+          if(blocker)return recovery.track(owner,args.draftId,'write',{...result,notice:blocker});
+          const {fieldGuide,...saved}=result;
+          return recovery.track(owner,args.draftId,'write',{...saved,nextTool:'cgi_director_compile_draft',notice:sevenGuide});
         }
       }
       return recovery.track(owner,args.draftId,'write',result);
@@ -214,11 +232,32 @@ export function makeTools(ctx,config={},dependencies={}) {
         if(args.checkOnly!==undefined&&typeof args.checkOnly!=='boolean')throw Error('checkOnly 必须为布尔值');
         if(args.checkOnly===true)return research.check(exec);
         const {checkOnly,...query}=args;
-        const {turn,userText}=await turnContext(exec);
+        const {turn,userText,uploadIds}=await turnContext(exec);
+        const request=intent.outlineRequest?.(exec),creation=intent.creationId?.(exec);
         const origin=intent.researchOrigin?.(exec,args.subject,turn);
         if(origin&&args.origin&&origin!==args.origin.trim())throw Error('检索产地与当前简报不一致');
         if(!origin&&userText&&query.origin&&!supportsOrigin(userText,args.subject,query.origin))delete query.origin;
-        return research.search(origin?{...query,origin}:query,sessionOwner(exec),exec,turn);
+        const owner=sessionOwner(exec);
+        const result=await research.search(origin?{...query,origin}:query,owner,exec,turn);
+        if(!flat||!creation||turn==null||request?.subject!==args.subject||uploadIds?.length||request.facts?.length||
+          !['empty','unavailable','failed'].includes(result.status)||result.fallback==='declined'||exec.signal?.aborted||
+          creation!==intent.creationId?.(exec))return result;
+        // Block concurrent writes and plan preparation while the host dialog is open.
+        const strict=request.productFidelity==='reference_required';
+        const pending={turn,creation,decision:{nextAction:'pause',stopRetry:true,notice:'正在等待商品外观依据选择。'}};
+        if(paused.size>=64&&!paused.has(owner))paused.delete(paused.keys().next().value);
+        paused.set(owner,pending);
+        const decision=await choice.choose(owner,creation,turn,exec,strict);
+        if(exec.signal?.aborted||turn!==await currentTurn(exec)||creation!==intent.creationId?.(exec)||
+          strict!==(intent.outlineRequest?.(exec)?.productFidelity==='reference_required')){
+          if(paused.get(owner)===pending)paused.delete(owner);
+          return {...result,nextAction:'pause',stopRetry:true,notice:'创作上下文已变化，不沿用先前的选择。'};
+        }
+        if(paused.get(owner)===pending){
+          if(decision.stopRetry)pending.decision=decision;
+          else paused.delete(owner);
+        }
+        return {...result,...decision};
       }
     },
     {
@@ -321,6 +360,7 @@ export function makeTools(ctx,config={},dependencies={}) {
           await rules.deliver({scene:brief.request.scene,task:'creative'},exec):null;
         const result={...summary,creationId,
           ...(quickRules?{quickRules}:{}),
+          ...(flat&&!resumableDraft&&!resumableProject&&!brief.blockers.length&&sevenEligible(brief.request,brief.visualDirection)?{sevenGuide}:{}),
           ...(currentMaterials?{currentMaterials}:{}),
           ...(quick?{quickPlan:{endMs:[1500,3000,5200,7500,10700,13000,15000],
             instruction:'普通商品视频，按原意自然摄影。建稿后用 bundle 合写视听七项，主体分两批，场景与 editorial 各一批。每镜只写一个可见变化与一个机位动作，短句写齐，最后直接编译。无需广告创意候选、特效、精确计数或反复变形。'}}:{}),
@@ -419,7 +459,7 @@ export function makeTools(ctx,config={},dependencies={}) {
           const tracking=args?.draftId?{metaonticCgiDraftId:args.draftId}:{};
           if(value?.quality?.readyForReview&&value.previewDigest){
             const plan=compiledPlan(value);
-            return {...tracking,metaonticCgiProgress:'分镜已通过方案校验，待展示和确认。',...(plan?{metaonticCgiPlan:plan}:{})};
+            return {...tracking,metaonticCgiProgress:progressText(value.progressSummary)??'分镜已通过方案校验，待展示和确认。',...(plan?{metaonticCgiPlan:plan}:{})};
           }
           if(value?.recovery?.stopRetry){
             const paused=pausedPreview(value.pausedDraft);
@@ -431,19 +471,33 @@ export function makeTools(ctx,config={},dependencies={}) {
               '开场仍缺少动态效果，需要重新设计开场镜头。':'正在核对开场动作与独立动态效果。'};
           if(value?.recovery?.redesignShotId)
             return {...tracking,metaonticCgiProgress:'高潮与商品动作仍有冲突，需要重新设计相关镜头。'};
+          if(value?.status==='needs_revision'&&value.progressSummary)
+            return {...tracking,metaonticCgiProgress:progressText(value.progressSummary)};
           return {};
         }
       },
-      description:'推荐的正式制作编译入口，只传实际草稿 draftId，不重发分镜。与 cgi_director_compile 执行完全相同的校验、素材绑定、质量规则及 Seedance 编译；错误按字段修复暂存模块后重试。禁止用系统工具查找插件源码、日志或草稿文件。正常制作省略 includePrompts，用户明确索取才 true。返回 previewDigest；质量通过后先展示方案，制作时用 draftId、previewDigest 调用 cgi_video_prepare_draft 弹窗确认。',
-      parameters:promptVisibilitySchema({...draftCompileSchema,properties:{...draftCompileSchema.properties,includeDetails:{type:'boolean'}}}),
+      description:'七镜合写仅在简报有 sevenGuide 且胜案通过后使用。传 draftId、openingState、physicalGuard、peakTurn 和 action1 到 action7、result1 到 result7 各6至90字。每镜写商品动作和不同的可见结果，首镜沿表面揭示、第三镜特征证据、第六镜兑现胜案、第七镜定格。已有分镜只传 draftId，不重发分镜。与 cgi_director_compile 执行完全相同的校验、素材绑定、质量规则及 Seedance 编译；错误按字段修复暂存模块后重试。禁止用系统工具查找插件源码、日志或草稿文件。正常制作省略 includePrompts，用户明确索取才 true。返回 previewDigest；质量通过后先展示方案，制作时用 draftId、previewDigest 调用 cgi_video_prepare_draft 弹窗确认。',
+      parameters:promptVisibilitySchema({...draftCompileSchema,properties:{...draftCompileSchema.properties,...(flat?sevenFields:{}),includeDetails:{type:'boolean'}}}),
       execute(args,exec){
         guard(exec,ctx);
-        const {source:{draftId,includeDetails},includePrompts}=splitPromptVisibility(args);
+        const {source:{draftId,includeDetails,...seven},includePrompts}=splitPromptVisibility(args);
         const owner=sessionOwner(exec);
         let draft;
         const finish=result=>{
           const tracked=recovery.track(owner,draftId,'compile',result,draft?.storyboard);
-          if(!draft||!tracked.recovery?.stopRetry)return tracked;
+          if(flat&&draft&&tracked.previewDigest&&tracked.quality?.readyForReview&&drafts.progress)
+            return {...tracked,progressSummary:'分镜已通过方案校验，待展示和确认 · '+drafts.progress(draftId,owner)};
+          const peakId=draft?.storyboard.visualDesign?.climaxShotId;
+          if(flat&&tracked.recovery?.stopRetry&&peakId&&tracked.recovery.repeat?.entryId===peakId){
+            if(stoppedDrafts.size>=64)stoppedDrafts.delete(stoppedDrafts.keys().next().value);
+            // Resuming an old draft does not necessarily create another brief.
+            stoppedDrafts.set(owner,{draftId,creation:intent.creationId?.(exec),turn:currentTurn(exec)});
+          }
+          if(!draft||!tracked.recovery?.stopRetry){
+            if(draft&&tracked.status==='needs_revision'&&drafts.progress)
+              return {...tracked,progressSummary:'方案校验待修正 · '+drafts.progress(draftId,owner)};
+            return tracked;
+          }
           const {durationSeconds,ratio}=draft.creative.request;
           const pausedDraft=pausedPreview({title:draft.title,durationSeconds,ratio,shotCount:draft.storyboard.shots.length,
             opening:tracked.recovery.repeat?.code==='CGI_HOOK_TOO_LATE'});
@@ -451,6 +505,15 @@ export function makeTools(ctx,config={},dependencies={}) {
         };
         try{
           drafts.assertCreation?.(draftId,owner,intent.creationId?.(exec));
+          if(flat&&Object.keys(seven).length){
+            try{drafts.seven(draftId,owner,seven);}
+            catch(error){
+              if(!(error instanceof SevenInputError))throw error;
+              return finish({status:'needs_revision',canPrepare:false,committed:false,
+                quality:{readyForReview:false,issues:[{code:'SEVEN_INPUT',severity:'error',message:error.message}]},
+                notice:'本次未写入，已保留原稿。已有镜头仅传 draftId，合写不适用时按原流程逐镜写入。'});
+            }
+          }
           draft=drafts.read(draftId,owner,{production:true});
           const design=draft.storyboard.visualDesign;
           if(design&&!design.artDirection?.trim()&&flat)return finish({status:'needs_revision',canPrepare:false,
@@ -552,7 +615,27 @@ export function makeTools(ctx,config={},dependencies={}) {
       return {...status,resumeHint:'解析失败后核对 lastWrite 最近保存的路径及 preflight 缺项。只用 cgi_director_draft_patch 逐字段补缺，不重发整批或重开草稿。'};
     }
   }:t):toolList;
-  return [...exposed.map(t=>performance.wrap(flat?productionInput(t):t)),{name:'cgi_performance_report',description:'只读当前会话首稿45秒、分镜三分钟达标数、首次校验通过率、首次原片交付、工具耗时、宿主参数重试次数与 JSON 体积；非模型token或供应商测速，不联网、不计费。',parameters:object({},[]),execute(_a,e){guard(e,ctx);return withArgumentStats(e,performance.report(sessionOwner(e)));}}];
+  function guardedDraft(tool){
+    if(tool.name!=='cgi_video_prepare_draft'&&!/^cgi_director_(?:draft_(?:open|outline|concepts|shot|batch|patch)|compile_draft)$/.test(tool.name))return tool;
+    return {...tool,execute(args,exec){
+      guard(exec,ctx);
+      const owner=sessionOwner(exec),stop=stoppedDrafts.get(owner),wait=paused.get(owner);
+      const blocked=stop&&(stop.draftId===args.draftId||tool.name==='cgi_director_draft_open'&&stop.creation===intent.creationId?.(exec));
+      const waiting=wait&&wait.creation===intent.creationId?.(exec);
+      if(!blocked&&!waiting)return tool.execute(args,exec);
+      return Promise.all([currentTurn(exec),stop?.turn]).then(([turn,stoppedTurn])=>{
+        if(waiting&&(turn==null||turn===wait.turn))return {status:'paused',committed:false,...wait.decision};
+        if(blocked&&(turn==null||turn===stoppedTurn))return {status:'paused',committed:false,stopRetry:true,canPrepare:false,notice:'本轮已达重试上限，保留草稿，尚未生成视频。'};
+        if(waiting&&paused.get(owner)===wait)paused.delete(owner);
+        if(blocked&&stoppedDrafts.get(owner)===stop){
+          stoppedDrafts.delete(owner);
+          recovery.reset(owner,stop.draftId);
+        }
+        return tool.execute(args,exec);
+      });
+    }};
+  }
+  return [...exposed.map(t=>performance.wrap(flat?guardedDraft(productionInput(t)):t)),{name:'cgi_performance_report',description:'只读当前会话首稿45秒、分镜三分钟达标数、首次校验通过率、首次原片交付、工具耗时、宿主参数重试次数与 JSON 体积；非模型token或供应商测速，不联网、不计费。',parameters:object({},[]),execute(_a,e){guard(e,ctx);return withArgumentStats(e,performance.report(sessionOwner(e)));}}];
 }
 export function mount(ctx,config={},dependencies={}) {
   const cleanups=[];

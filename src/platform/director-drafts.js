@@ -1,3 +1,4 @@
+import {buildSeven} from './seven-shot.js';
 import {shotLinks} from './draft-recovery.js';
 import {draftScript} from './draft-script.js';
 import {decisionLimits,decisionHelp,outlineAdvice} from '../businesses/director/ad-decision.js';
@@ -547,6 +548,12 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
         }
       }
     }
+    if(d.compact&&!guidance.progressSummary&&Number.isFinite(d.startedAt)&&!isDeepStrictEqual(source,d.source)){
+      const seconds=Math.max(0,Math.floor((now()-d.startedAt)/1000));
+      const done=source.storyboard.shots.filter(x=>x.action&&x.camera?.composition&&x.beat?.subjectMotion).length;
+      const stage=done?'核对镜头衔接':source.storyboard.visualDesign?.creativeSelection?'设计商品动作':'整理商品与美术资料';
+      if(seconds>=30)guidance.progressSummary=stage+' · 已写 '+done+' 镜 · 建稿后 '+seconds+' 秒';
+    }
     // Only persist the paths of the latest committed change. Failed or
     // replayed requests cannot advance this checkpoint.
     const lastWrite=written.at(-1);
@@ -627,6 +634,19 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     persist({...d,...change});
     Object.assign(d,change);
   }
+  function seven(id,owner,input){
+    const d=get(id,owner);
+    if(!d.compact||!d.modern)throw Error('请沿用当前草稿的逐镜写入方式');
+    const source=read(id,owner,{production:true});
+    const request=source.creative.request;
+    buildSeven(source,input,recommendVisualDirection(request,recommendCreativeDirection(request).type));
+    commit(d,source,d.fragments,{section:'shot',entryId:'shot_7',paths:['action']});
+  }
+  function progress(id,owner){
+    const d=get(id,owner);
+    const count=d.source.storyboard.shots.filter(s=>s.action&&s.camera?.composition&&s.beat?.subjectMotion).length;
+    return '已写 '+count+' 镜'+(Number.isFinite(d.startedAt)?' · 建稿后 '+Math.max(0,Math.floor((now()-d.startedAt)/1000))+' 秒':'');
+  }
   function compactMode(id,owner){return get(id,owner).compact===true;}
   function read(id,owner,{production=false}={}){
     const d=get(id,owner),source=structuredClone(d.source),fragments=new Map(d.fragments);
@@ -657,7 +677,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     }
     return source;
   }
-  return {execute,open,outline,patch,batch,read,compactMode,isPhoto:(id,owner)=>natural(get(id,owner)),assertCreation(id,owner,creationId){const d=get(id,owner);if(d.creationId&&d.creationId!==creationId)throw Error('草稿属于其他创作，请使用当前创作的草稿ID');},clear:()=>drafts.clear()};
+  return {execute,open,outline,patch,batch,read,seven,progress,compactMode,isPhoto:(id,owner)=>natural(get(id,owner)),assertCreation(id,owner,creationId){const d=get(id,owner);if(d.creationId&&d.creationId!==creationId)throw Error('草稿属于其他创作，请使用当前创作的草稿ID');},clear:()=>drafts.clear()};
 }
 
 // Only exact duplicate contract fields. No guessed facts, timing, action,

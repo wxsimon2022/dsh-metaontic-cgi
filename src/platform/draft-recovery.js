@@ -56,6 +56,10 @@ const redesignCodes=new Set(['CGI_HOOK_TOO_LATE','CGI10_DECISION','CREATIVE_EFFE
 
 export function createDraftRecovery(now=Date.now){
   const recent=new Map();
+  // A single redesign can take longer than the generic five-minute window.
+  // Scope creative failures to the draft lifetime and the actual peak shot.
+  const peakCodes=new Set(['CGI_CLIMAX_TOO_PASSIVE','MOTION_PRODUCT_EVENT_MISSING','CGI_IDEA_EFFECT_ONLY',
+    'CGI9_EMPTY_PEAK','CREATIVE_EFFECT_EVENT_MISMATCH','CREATIVE_SELECTED_NOT_EXECUTED']);
   // After two failed checks, an unchanged opening cannot pass a third one.
   // Re-run the full compiler as soon as any eligible dynamic effect is present.
   function blockedOpening(owner,id,story){
@@ -72,21 +76,27 @@ export function createDraftRecovery(now=Date.now){
     if(result.status!=='needs_revision'){recent.delete(key);return result;}
     const issues=result.issues??result.quality?.issues??[];
     const prior=recent.get(key),time=now(),counts=new Map();
-    let attempts=1,repeat,opening;
+    let attempts=1,repeat,opening,peakAttempts=0;
     for(const issue of issues){
       if(issue.severity==='warning')continue;
       const ids=issue.shotIds?.length?issue.shotIds:[issue.entryId??issue.packet];
       for(const id of ids){
-        const fingerprint=issue.code==='BRIEF_CHANGED'?issue.code:digest([issue.code??issue.message,issue.section,id,issue.path]);
+        const peak=phase==='compile'&&peakCodes.has(issue.code)&&id&&id===story?.visualDesign?.climaxShotId;
+        const fingerprint=peak?'peak:'+id:issue.code==='BRIEF_CHANGED'?issue.code:digest([issue.code??issue.message,issue.section,id,issue.path]);
         if(counts.has(fingerprint))continue;
-        const count=prior&&time-prior.time<300000?(prior.counts.get(fingerprint)??0)+1:1;
+        const count=prior&&time-prior.time<(peak?3600000:300000)?(prior.counts.get(fingerprint)??0)+1:1;
         counts.set(fingerprint,count);
         if(issue.code==='CGI_HOOK_TOO_LATE'&&count>=2)opening=id;
-        if(count>attempts||count===2&&attempts===2&&redesignCodes.has(issue.code)){
+        if(peak)peakAttempts=count;
+        if(count>attempts||count===attempts&&count>=2&&(peak||!peakAttempts&&redesignCodes.has(issue.code))){
           attempts=count;
           repeat={code:issue.code??'UNKNOWN',...(typeof id==='string'?{entryId:id}:{})};
         }
       }
+    }
+    // Partial validation can report a different blocker before reaching the peak.
+    if(prior&&time-prior.time<3600000)for(const [k,n] of prior.counts){
+      if(k.startsWith('peak:')&&!counts.has(k))counts.set(k,n);
     }
     recent.delete(key);
     if(recent.size>=96)recent.delete(recent.keys().next().value);
@@ -121,6 +131,11 @@ export function createDraftRecovery(now=Date.now){
       return {...result,recovery,notice:'开场再次未通过。先按 openingRepair 重新设计一个合格镜头，补齐独立动态效果，再校验。不要改其他无关镜头。'};
     }
     if(redesign)recovery.redesignShotId=repeat.entryId;
+    if(phase==='compile'&&peakCodes.has(repeat.code)&&repeat.entryId===story?.visualDesign?.climaxShotId){
+      recovery.redesignShotId=repeat.entryId;
+      recovery.strategy='switch_peak_route';
+      return {...result,recovery,notice:'同一高潮已两次失败。停止微调，改用有依据的另一种商品动作方案。联动更新候选、主效果、动作和事件，保留其他镜头。只再校验一次。'};
+    }
     if(redesign&&['CGI9_EMPTY_PEAK','CGI10_DECISION'].includes(repeat.code))
       return {...result,recovery,notice:'先重构商品特征带来的转折，同步选中候选 concept、payoff、campaign.concept 和高潮 action、受力反馈，保留无关镜头。未改动不要重编。'};
     return {...result,recovery,notice:repeatedNotice(redesign)};
@@ -129,5 +144,5 @@ export function createDraftRecovery(now=Date.now){
     return redesign?'停止试换枚举。重新设计该镜头的商品动作、节拍、主效果和动态事件，一批写入后复核，仅同步必要的相邻衔接和落点。':
       '同一问题再次出现。核对出错条目的当前值和预期要求，只改相关字段。不要重复刷新定义或原样重试。';
   }
-  return {track,blockedOpening,clear:()=>recent.clear()};
+  return {track,blockedOpening,reset:(owner,id)=>recent.delete(JSON.stringify([owner,id,'compile'])),clear:()=>recent.clear()};
 }

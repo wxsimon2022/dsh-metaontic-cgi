@@ -1,11 +1,11 @@
 import {travelOnly} from '../businesses/director/commercial-gates.js';
 import {recommendCgiIndustry} from '../businesses/director/cgi-industry.js';
 import {recommendShotPacing} from '../businesses/director/shot-pacing.js';
-import {checkEffect,missingOpeningEffect} from '../businesses/director/visual-direction.js';
+import {dynamicEffect,checkEffect,missingOpeningEffect} from '../businesses/director/visual-direction.js';
 import {cleanEvidenceText} from '../businesses/director/product-knowledge.js';
 import {decideAds,decisionLimits,physicalAdvice,physicalConflicts,rankAds} from '../businesses/director/ad-decision.js';
 import {parts} from './draft-contract.js';
-import {checkCandidates,creativeDepth,fluidUnknown,peakConflict,combinedPeakAdvice} from '../businesses/director/cgi-creative-lab.js';
+import {CGI_ROUTES,checkCandidates,creativeDepth,fluidUnknown,peakConflict,combinedPeakAdvice} from '../businesses/director/cgi-creative-lab.js';
 import {effectOnly,matchesProductName,revealSupported} from '../businesses/director/product-idea.js';
 import {allowedPeakTargets} from '../businesses/director/cgi-production-design.js';
 import {activeMotions,flatRhythm,stableHeroKind} from '../businesses/director/motion-design.js';
@@ -53,10 +53,18 @@ export function conceptPreflight({storyboard:s,creative:{request}},pending){
   const selectedRoute=selection.selectedRoute??(count===1?items[0].route:ranking.recommendedRoute);
   if(!selectedRoute)return {...fail(root+'candidates','没有合格候选，请按淘汰原因重构转折。','CGI10_DECISION'),ranking};
   if(!items.some(c=>c.route===selectedRoute))return fail(root+'selectedRoute','指定胜出候选的路线。');
+  const chosen=items.find(c=>c.route===selectedRoute);
+  let peakAdvice;
+  if(!dynamicEffect(chosen)||effectOnly('feature_reveal',chosen.technique,'subject','cgi_tvc',request)){
+    const alternatives=CGI_ROUTES[selectedRoute].techniques.filter(technique=>dynamicEffect({technique})&&
+      !effectOnly('feature_reveal',technique,'subject','cgi_tvc',request)&&['surface_travel','scale_transition','gravity_motion'].includes(technique));
+    peakAdvice=fail(root+'candidates.'+items.indexOf(chosen)+'.technique',
+      '该主效果只能辅助展示。按商品动作重新选择本路线可用的 '+alternatives.join('、')+'，同时更新转折，勿仅换枚举。','CGI_PEAK_ROUTE_CONFLICT');
+  }
   const {duplicate,winner}=decideAds({...s,shots:[],visualDesign:{...s.visualDesign,creativeSelection:{...selection,selectedRoute}}},request);
   if(duplicate)return fail(root+'candidates','三案须有不同的转折和换品理由。','CGI10_REPEAT');
   if(winner.problems.length)return {...fail(root+'candidates.'+items.findIndex(c=>c.route===winner.route),winner.problems.join('。'),'CGI10_DECISION'),...(ranking?{ranking}:{})};
-  return {ready:true,selectedRoute,...(ranking?{ranking}:{}),...(winner.warnings.length?{warning:winner.warnings[0]}:{})};
+  return {ready:true,selectedRoute,...(peakAdvice?{peakAdvice}:{}),...(ranking?{ranking}:{}),...(winner.warnings.length?{warning:winner.warnings[0]}:{})};
 }
 
 // Advisory only. Partial drafts can be written out of order.
@@ -161,6 +169,9 @@ export function creativeWarnings({storyboard:s,creative,title}){
     if(missing.length)add('MOTION_ART_REQUIRED','motionArt','请合并补齐 motionArt 的 '+missing.join('、')+'。');
   }
   if(peak){
+    const effect=v.effects?.find(e=>e.shotId===peak.id);
+    if(effect?.technique&&['cgi_tvc','hybrid_tvc'].includes(v.approach)&&!dynamicEffect(effect))
+      add('CGI_CLIMAX_TOO_PASSIVE','effect.'+peak.id+'.technique','当前效果仅用于辅助展示。让整品转动揭示特征，候选和主效果同用 surface_travel，事件用 reveal、载体 feature、本体动作 subject。若属于重力运动则改用 gravity_motion 和 gravity，并单独留尾镜。');
     if(commercial&&peak.action&&feature?.statement&&travelOnly(peak.action,feature.statement,creative.request,recommendCgiIndustry(creative.request).id))
       add('CGI9_EMPTY_PEAK','shot.'+peak.id+'.action','高潮只有位移。让镜头揭示商品特征引起的可见变化，同步候选 payoff、高潮动作和运动反馈，勿原样重编。');
     const technique=v.effects?.find(e=>e.shotId===peak.id)?.technique??selected?.technique;

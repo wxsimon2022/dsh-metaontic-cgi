@@ -46,7 +46,8 @@ function renderScript(h,script,plan,progress){
   const timed=script.kind==='timeline';
   const title=plan?.title??(timed?'分镜草稿':'脚本初稿');
   const total=script.durationSeconds+' 秒'+(timed?' · '+script.lines.length+' 个镜头':'');
-  const summary=plan?[total,plan.ratio,plan.resolution,plan.generateAudio?'原生音效':'无原生音频'].join('  ·  '):total;
+  const elapsed=progress?.match(/ · 建稿后 \d+ 秒$/)?.[0]??'';
+  const summary=plan?[total,plan.ratio,plan.resolution,plan.generateAudio?'原生音效':'无原生音频'].join('  ·  ')+elapsed:total;
   const heading=h('header',{style:{padding:'14px 17px 12px',background:plan?wash:surface,borderBottom:divider}},
     h('div',{style:{...row,alignItems:'center',justifyContent:'space-between'}},
       h('strong',{style:{fontSize:plan?17:15,letterSpacing:'.02em',fontWeight:650,minWidth:0}},title),
@@ -73,7 +74,7 @@ function renderScript(h,script,plan,progress){
     h('span',{style:caption},plan?'分镜已通过校验，待确认方案与制作模式。尚未生成视频。':'草稿待校验，尚未生成视频。'));
   if(timed&&!plan)return h('details',{'aria-label':title,style:card},
     h('summary',{style:{cursor:'pointer',padding:'10px 16px',fontSize:13,background:surface}},
-      h('strong',{style:{marginRight:12}},title),h('span',{style:caption},total+(progress?.match(/ · 建稿后 \d+ 秒$/)?.[0]??''))),
+      h('strong',{style:{marginRight:12}},title),h('span',{style:caption},total+elapsed)),
     list,footer);
   return h('section',{'aria-label':title,style:card},heading,list,footer);
 }
