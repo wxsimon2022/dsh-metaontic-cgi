@@ -1,4 +1,4 @@
-import {assessLayoutSamples,width,height} from './layout-probe.js';
+import {assessLayoutSamples,assessProductSamples,width,height} from './layout-probe.js';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {createHash} from 'node:crypto';
@@ -186,14 +186,18 @@ export function sampledTemporalFingerprint(frames,durationMs){
 
 // Bounded local probe independent of the host vision route. No image bytes
 // leave the process or enter the project. Decoder failure is not a pass.
-export async function probeCommercialLayout(file,plan,{signal,env=process.env}={}){
-  if(plan?.version!==9||plan.direction?.userLayout)return undefined;
+export async function probeCommercialLayout(file,plan,options){
+  return (await probeDelivery(file,plan,options)).layout;
+}
+export async function probeDelivery(file,plan,{signal,env=process.env,product=false}={}){
+  const layout=plan?.version===9&&!plan.direction?.userLayout;
+  if(!layout&&!product)return {};
   try{
     const {stdout}=await run(configuredBinary(env),['-nostdin','-hide_banner','-loglevel','error','-xerror',
       '-protocol_whitelist','file,pipe','-f','mov','-enable_drefs','0','-use_absolute_path','0','-threads','2','-t','60','-i',file,
       '-map','0:V:0','-an','-sn','-dn','-filter_threads','1','-vf','fps=2,scale='+width+':'+height+':flags=area,format=gray',
       '-frames:v','120','-threads','1','-f','rawvideo','pipe:1'],
       {signal,timeout:12000,maxBuffer:width*height*120+4096,windowsHide:true,encoding:'buffer'});
-    return assessLayoutSamples(stdout);
-  }catch{return {status:'unavailable'};}
+    return {...(layout?{layout:assessLayoutSamples(stdout)}:{}),...(product?{productSamples:assessProductSamples(stdout)}:{})};
+  }catch{return {...(layout?{layout:{status:'unavailable'}}:{}),...(product?{productSamples:{status:'unavailable'}}:{})};}
 }

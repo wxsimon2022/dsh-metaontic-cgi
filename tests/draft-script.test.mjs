@@ -88,6 +88,12 @@ test('确认卡仅展示成功编译的公开字段，支持真实宿主省略�
   assert.match(JSON.stringify(plan),/待确认/);
   assert.match(JSON.stringify(plan),/创意示意/);
   assert.match(JSON.stringify(plan),/无原生音频/);
+  const full='露珠沿着果皮滑下，'.repeat(12)+'落在台面';
+  value.storyboard.shots[0].action=full;
+  event.data.meta=output.presentationMeta({},value);
+  const detail=view({node:project()}).children[1].children[0].children[1].children[0];
+  assert.equal(detail.tag,'details');
+  assert.equal(detail.children[0].children[0].slice(0,-1)+detail.children[1].children[0],full);
   event.data.name='cgi_director_draft_patch';
   assert.equal(project().data.plan,null);
   for(const change of [{title:'token=private'},{totalDurationMs:14000},{previewDigest:null},{quality:{readyForReview:false}}])

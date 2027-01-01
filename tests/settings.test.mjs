@@ -224,3 +224,10 @@ test('单独切换检索渠道不校验或覆盖视频配置',async()=>{
   await persistForm(form,{...draftOf(s),searchChannel:'deepseek-official',searchFallback:false},()=>assert.fail());
   assert.deepEqual(patch({},ops),{searchChannel:'deepseek-official',searchFallback:false});
 });
+
+test('默认清晰度仅更新偏好，不覆盖渠道或凭据',()=>{
+  const original=snapshot(),draft=draftOf(original);
+  assert.equal(draft.preferredResolution,'480p');
+  assert.deepEqual(saveOps(original,{...draft,preferredResolution:'720p'}),[{op:'set',path:['preferredResolution'],value:'720p'}]);
+  assert.throws(()=>saveOps(original,{...draft,preferredResolution:'4k'}),/清晰度/);
+});

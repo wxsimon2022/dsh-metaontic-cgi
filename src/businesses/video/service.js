@@ -1,5 +1,5 @@
 import {assertVideoDuration} from './planning.js';
-import {probeCommercialLayout} from './frame-sampler.js';
+import {probeDelivery} from './frame-sampler.js';
 import {findCompiler} from '../director/compiler-versions.js';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {hash,assertConfig,publicConfig,digest} from '../../providers/seedance/config.js';
@@ -274,8 +274,9 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     if(j.state!=='succeeded'||!j.videoUrl||j.localPath!==file||!Number.isSafeInteger(j.bytes)||!await store.hasOutput(file,j.bytes))throw Error('当前生成段尚无已取件的 MP4 文件，请先下载原任务结果');
     const expected={durationSeconds:(segment.endMs-segment.startMs)/1000,ratio:p.spec.ratio,resolution:p.spec.resolution,generateAudio:p.spec.generateAudio};
     const technical=await inspectTechnicalResult(file,expected,{expectedBytes:j.bytes,route:p.route});
-    const layout=await probeCommercialLayout(file,p.spec.quality?.cgiDirector3?.commercial,{signal});
-    return {...technical,...(layout?{layout}:{}),checkedAt:now(),projectId:p.id,segmentId};
+    const product=p.spec.storyboard?.visualBible?.subjects?.some(s=>s.kind==='product');
+    const samples=await probeDelivery(file,p.spec.quality?.cgiDirector3?.commercial,{signal,product});
+    return {...technical,...samples,checkedAt:now(),projectId:p.id,segmentId};
   }
   async function inspectResult(id,segmentId,owner){
     return store.lock(id,async()=>inspectLocal(await get(id,owner),segmentId));
@@ -304,6 +305,12 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     if(review?.alignmentNotice)notes.push(review.alignmentNotice);
     if(review?.layout?.status==='check_panel')notes.push('尾镜疑似异常分屏，需复核原片。',review.layout.suggestion);
     if(review?.layout?.status==='unavailable')notes.push('未能检测尾镜占位，请人工核对完整构图。');
+    const samples=review?.productSamples;
+    if(samples?.status==='sampled'){
+      if(samples.similarEnds)notes.push('首尾抽帧构图相似，请复核结尾是否重复。');
+      if(samples.lowChangeTailMs>=2000)notes.push('末尾约 '+samples.lowChangeTailMs/1000+' 秒画面变化较小。');
+      if(samples.largeChanges<2&&p.spec.storyboard.shots.length>=5)notes.push('抽帧中显著变化较少，请复核镜头差异。');
+    }else if(samples)notes.push('本地抽帧未完成，画面未核实。');
     return {...view,delivery,deliveryAssessment:notes.join(' ')};
   }
   async function downloadResult(id,segmentId,owner,exec){

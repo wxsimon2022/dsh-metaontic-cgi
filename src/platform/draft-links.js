@@ -1,7 +1,7 @@
 // Resolve links on a cloned view. Never write inferred values to checkpoints:
 // an earlier shot, a second location or a different role can arrive later.
 export function deriveDraftLinks(source,{inferEnd=true}={}){
-  const {shots,visualBible,visualDesign:design,campaign}=source.storyboard;
+  const {shots,visualBible,visualDesign:design,campaign,references}=source.storyboard;
   const total=source.creative.request.durationSeconds*1000;
   const fill=(obj,key,value)=>{
     if(obj&&!Object.hasOwn(obj,key)&&value!==undefined)obj[key]=value;
@@ -32,4 +32,13 @@ export function deriveDraftLinks(source,{inferEnd=true}={}){
     }
   }
   if(inferEnd&&Number.isSafeInteger(total)&&total>0)fill(ordered.at(-1),'endMs',total);
+  // Only derive the single segment for original photos the director already
+  // linked to the sole product. Never select an attachment or infer its scope.
+  const product=visualBible.subjects?.length===1&&visualBible.subjects[0];
+  if(total===15000&&ordered.at(-1).endMs===total&&product?.kind==='product'&&
+    references?.length&&product.referenceIds?.length===references.length&&
+    references.every(r=>r.attachmentId&&r.role==='reference_image'&&r.source==='user_provided'&&
+      r.scope?.startsWith('product_')&&product.referenceIds.includes(r.id))){
+    fill(source.storyboard,'groups',[{id:'seg1',shotIds:ordered.map(s=>s.id),referenceIds:references.map(r=>r.id)}]);
+  }
 }

@@ -1,5 +1,6 @@
 import z from '@deepseek-ai/schemastery';
 export const Config=z.object({
+  preferredResolution:z.union(['480p','720p']).default('480p').volatile().description('新视频默认清晰度，用户明确指定时优先采用指定值'),
   searchChannel:z.union(['host','deepseek-search-api','deepseek-official']).default('host').volatile().description('商品检索渠道，使用宿主独立的联网配置'),
   shareCreativeHistory:z.boolean().default(false).volatile().description('在当前插件实例内跨会话提示同商品近期创意'),
   searchFallback:z.boolean().default(true).volatile().description('搜索失败时弹窗询问是否使用另一已配置搜索渠道一次'),

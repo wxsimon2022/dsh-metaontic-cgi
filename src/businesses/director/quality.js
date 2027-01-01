@@ -25,6 +25,22 @@ export function assessDirectorQuality(story,brief,researchEvidence=[],referenceP
   assessExecutionGuards(story,brief,add);
   const shots=story.shots,editorial=story.editorial;
   const duration=brief.decision.durationSeconds*1000;
+  if(duration===15000&&shots.length>=5&&story.visualBible.subjects.some(s=>s.kind==='product')){
+    const groups=new Map();
+    for(const s of shots){
+      const key=JSON.stringify([s.locationId,s.camera.size,s.camera.angle,s.camera.movement,compact(s.camera.composition)]);
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(s.id);
+    }
+    const repeated=[...groups.values()].sort((a,b)=>b.length-a.length)[0];
+    if(repeated.length>=3)add('PRODUCT_FRAME_REPEAT','warning','多个镜头重复同一景别、机位与构图。','核对是否有意呼应。保留主视觉，其他镜头改为局部纹理、光线或接触变化。',repeated);
+    const decorative=story.visualDesign?.effects?.filter(f=>
+      /光圈|光环|光弧|光带|光线|光弦|粒子|飘带|丝带/.test(f.element+f.motion)&&
+      !/纹路|纵纹|紫纹|果皮|表皮|棱线|瓶身|接触|折射|反射|轮廓/.test(f.element+f.motion+f.endState));
+    if(decorative?.length)add('PRODUCT_DECORATION','warning','装饰效果缺少与商品表面的明确联系。','让光效沿真实材质或接触点发生，移除脱离主体的通用光圈。',decorative.map(f=>f.shotId));
+    const precise=shots.filter(s=>/[一二三四五六七八九十0-9]+[根道条束股].{0,50}(?:逐|依次|对应|一一|复原|弯回)/u.test(s.action));
+    if(precise.length>=2)add('PRODUCT_EFFECT_COUNT','warning','多镜依赖精确计数和逐一形变，容易出现数量或位置漂移。','优先一次连贯的局部受光变化，用户明确指定时保留并提示风险。',precise.map(s=>s.id));
+  }
   const intent=recommendCreativeDirection(brief.request).type;
   const commercial=!['product_intro','demonstration','documentary'].includes(intent)&&(editorial?.intent==='commercial'||['commercial','product'].includes(brief.request.scene)||['product_ad','sales_video','regional_brand','brand_film'].includes(intent));
   const missing=shots.filter(s=>!s.beat).map(s=>s.id);

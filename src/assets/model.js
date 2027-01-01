@@ -8,13 +8,30 @@ const clean=(value,max)=>{if(typeof value!=='string'||value.length>max)throw Err
 export function emptyProduct(){return {id:uuid(),revision:0,name:'',origin:'',category:'',facts:'',pronunciation:'',mainImageId:null,images:[]};}
 export function signature(b){if([137,80,78,71,13,10,26,10].every((v,i)=>b[i]===v))return 'image/png';if(b[0]===255&&b[1]===216&&b[2]===255)return 'image/jpeg';if(String.fromCharCode(...b.slice(0,4))==='RIFF'&&String.fromCharCode(...b.slice(8,12))==='WEBP')return 'image/webp';return null;}
 export async function digest(buffer){return Array.from(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',buffer)),b=>b.toString(16).padStart(2,'0')).join('');}
-async function dimensions(blob){const url=URL.createObjectURL(blob);try{const img=new Image();img.src=url;await img.decode();return [img.naturalWidth,img.naturalHeight];}finally{URL.revokeObjectURL(url);}}
+// Encode the original bytes without canvas conversion or lossy recompression.
+function encodePhoto(bytes){
+  if(typeof bytes.toBase64==='function')return bytes.toBase64();
+  // Keep each intermediate string small and pad only the final block.
+  const blocks=[],size=3*8192;
+  for(let i=0;i<bytes.length;i+=size)
+    blocks.push(btoa(String.fromCharCode(...bytes.subarray(i,i+size))));
+  return blocks.join('');
+}
+async function dimensions(blob,base64){
+  const img=new Image();
+  img.src='data:'+blob.type+';base64,'+base64;
+  await img.decode();
+  return [img.naturalWidth,img.naturalHeight];
+}
 export async function readPhoto(file,scope='whole',{decode=dimensions,id=uuid()}={}){
   if(!(file instanceof Blob)||!file.size||file.size>LIMITS.imageBytes||!Object.hasOwn(SCOPES,scope)||!idOK(id))throw Error('请选择不超过 8 MiB 的 PNG、JPEG 或 WebP 图片');
   const bytes=await file.arrayBuffer(),type=signature(new Uint8Array(bytes));if(!type||(file.type&&file.type!==type))throw Error('图片真实格式不支持或与文件类型不符');
-  const blob=new Blob([bytes],{type});let width,height;try{[width,height]=await decode(blob);}catch{throw Error('图片无法正常解码');}
+  const blob=new Blob([bytes],{type}),base64=encodePhoto(new Uint8Array(bytes));
+  let width,height;try{[width,height]=await decode(blob,base64);}catch{throw Error('图片无法正常解码');}
   if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||width*height>LIMITS.pixels)throw Error('图片尺寸无效或超过 2500 万像素');
-  return {id,name:String(file.name??'图片').replace(/^.*[\\/]/,'').slice(0,120),type,scope,width,height,bytes:blob.size,sha256:await digest(bytes),blob};
+  const photo={id,name:String(file.name??'图片').replace(/^.*[\\/]/,'').slice(0,120),type,scope,width,height,bytes:blob.size,sha256:await digest(bytes),blob};
+  // Transient upload value only. Metadata copies and IndexedDB keep one original.
+  return Object.defineProperty(photo,'base64',{value:base64});
 }
 export function validateProduct(p,{temporary=false}={}){
   if(!p||!idOK(p.id)||!Number.isSafeInteger(p.revision)||p.revision<0||!Array.isArray(p.images)||p.images.length>LIMITS.images)throw Error('商品资料无效或超过9张图片');
@@ -29,4 +46,12 @@ export function validateProduct(p,{temporary=false}={}){
 export function appendPhotos(product,photos){const images=[...product.images];for(const photo of photos){if(!images.some(i=>i.sha256===photo.sha256))images.push(photo);}return validateProduct({...product,images},{temporary:true});}
 export function productBytes(p){return p.images.reduce((n,i)=>n+i.bytes,0);}
 export function searchProducts(products,query){const q=query.trim().toLocaleLowerCase();return products.filter(p=>[p.name,p.origin,p.category,p.facts].join(' ').toLocaleLowerCase().includes(q));}
-export async function verifyPhoto(photo){const b=await photo.blob.arrayBuffer();if(signature(new Uint8Array(b))!==photo.type||await digest(b)!==photo.sha256)throw Error('本地图片完整性校验失败，请重新导入');}
+async function verifiedBytes(photo){
+  if(!(photo?.blob instanceof Blob)||photo.bytes!==photo.blob.size||photo.bytes>LIMITS.imageBytes||photo.blob.type!==photo.type)
+    throw Error('本地图片资料无效，请重新导入');
+  const bytes=new Uint8Array(await photo.blob.arrayBuffer());
+  if(signature(bytes)!==photo.type||await digest(bytes)!==photo.sha256)throw Error('本地图片完整性校验失败，请重新导入');
+  return bytes;
+}
+export async function verifyPhoto(photo){await verifiedBytes(photo);}
+export async function readPhotoBase64(photo){return encodePhoto(await verifiedBytes(photo));}

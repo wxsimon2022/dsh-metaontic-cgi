@@ -39,3 +39,23 @@ export function assessLayoutSamples(raw){
     approximateMs:streak*500,
     suggestion:'连续尾帧存在明显竖直边界和低细节区域。核查原片是否有异常分屏，若属占位则移除排版指令、恢复连续背景，重做尾镜并重新确认费用。'};
 }
+
+// Two grayscale samples per second. Similarity is a review cue, never a
+// semantic identity, material, motion or effect verdict.
+export function assessProductSamples(raw){
+  const n=raw.length/size;
+  if(!Number.isInteger(n)||n<4||n>120)return {status:'unavailable'};
+  function difference(a,b){
+    let sum=0;
+    for(let i=0;i<size;i++)sum+=Math.abs(raw[a*size+i]-raw[b*size+i]);
+    return sum/size;
+  }
+  let still=0,changes=0;
+  for(let i=1;i<n;i++){
+    const delta=difference(i-1,i);
+    if(delta>=18)changes++;
+    still=delta<2?still+1:0;
+  }
+  return {status:'sampled',sampleCount:n,similarEnds:difference(0,n-1)<14,
+    lowChangeTailMs:still*500,largeChanges:changes};
+}

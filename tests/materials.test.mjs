@@ -43,7 +43,11 @@ test('素材只来自本会话真实用户事件；拒绝注入、跨会话、�
   const other={agent:{session:{id:'other',async readEvents(){return [];}}}};
   await assert.rejects(h.materials.resolve([ref.attachmentId],other),/不属于/);
   assert.equal(h.reads(),0);
-  assert.equal((await h.materials.resolve([ref.attachmentId],h.exec)).get(ref.attachmentId).data.equals(png),true);
+  const image=(await h.materials.resolve([ref.attachmentId],h.exec)).get(ref.attachmentId);
+  assert.deepEqual(image.data,png);
+  assert.equal(image.base64,png.toString('base64'));
+  const frozen=await h.materials.freeze(h.exec,[ref.attachmentId]);
+  assert.equal('base64' in frozen(ref.attachmentId),false);
   h.corrupt();await assert.rejects(h.materials.resolve([ref.attachmentId],h.exec),/格式不匹配/);
   assert.equal((await createMaterials(()=>null).list(h.exec)).status,'unavailable');
 });
@@ -111,4 +115,31 @@ test('本地附件能力默认关闭，显式配置/环境启用；切换到其�
   assert.equal(publicConfig(cfg).inlineImages,true);
   assert.equal(publicConfig(resolveConfig({}, {METAONTIC_CGI_INLINE_IMAGES:'true'})).inlineImages,true);
   assert.equal(publicConfig(resolveConfig({provider:'ark',model:'ep-test',modelFamily:'seedance-2.0'},{METAONTIC_CGI_INLINE_IMAGES:'true'})).inlineImages,false);
+});
+
+test('普通商品简报按本轮原话纠正广告扩写，仅提供当前上传的参考，不读取或泄漏图片字节',async()=>{
+  const h=harness(),subject='民勤人参果',text='生成一个15S的民勤人参果视频';
+  const current={...ref,attachmentId:'current-image'};
+  const message=event(current);
+  message.seq=5;message.data.content.unshift({type:'text',text});
+  h.events.push({type:'turn/start',seq:4},message);
+  const run=async config=>makeTools({}, {},{materials:h.materials,productionTools:true,configSource:()=>config})
+    .find(t=>t.name==='cgi_director_brief').execute({scene:'agriculture',subject,goal:'制作产品宣传广告',campaignType:'product_ad',visualApproach:'cgi_tvc',ratio:'16:9',briefMode:'new'},h.exec);
+  const result=await run(cfg);
+  assert.equal(result.request.goal,text);
+  assert.equal(result.visualDirection.approach,'natural');
+  assert.equal(result.creativeDirection.type,'standard');
+  assert.equal(result.quickPlan.endMs.length,7);
+  assert.equal(result.quickRules.status,'loaded');
+  assert.deepEqual(result.currentMaterials.images.map(x=>x.attachmentId),[current.attachmentId]);
+  assert.equal(result.currentMaterials.inlineEnabled,true);
+  assert.equal(result.currentMaterials.canBindProduct,false);
+  const both=await run(resolveConfig({apiKey:'fixture',inlineImages:true,referenceImages:true},{}));
+  assert.equal(both.currentMaterials.canBindProduct,true);
+  assert.equal(h.reads(),0);
+  assert.equal((await run(noInline)).currentMaterials.inlineEnabled,false);
+  message.data.content[0].text='制作一条民勤人参果 CGI 宣传广告';
+  const ad=await run(cfg);
+  assert.equal(ad.visualDirection.approach,'cgi_tvc');
+  assert.equal(ad.quickPlan,undefined);
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyProduct,readPhoto,appendPhotos,validateProduct,searchProducts} from '../src/assets/model.js';
+import {emptyProduct,readPhoto,readPhotoBase64,appendPhotos,validateProduct,searchProducts} from '../src/assets/model.js';
 import {exportAssets,importAssets} from '../src/assets/backup.js';
 import {attachProduct,referenceName,currentCgiSession,modelImageCapability,resolveAssetMode} from '../src/platform/composer-assets.js';
 import {AGENT_ID} from '../src/core/manifest.js';
@@ -58,4 +58,23 @@ test('文字模型与能力未知时自动发送真实普通文件，不加入�
  assert.equal(modelImageCapability(dir({...state,groups:[{id:'test',models:[{id:'m'}]}]})),'unknown');
  assert.equal(modelImageCapability(dir({...state,groups:[{id:'test',models:[{id:'m',inputModalities:['text']}]}]})),'unsupported');
  assert.equal(modelImageCapability(dir({...state,status:'selecting'})),'unknown');
+});
+
+test('上传时读取原始 Base64，保存后可重新校验读取，元数据不含长编码',async()=>{
+  for(const size of [PNG.length,24576,24577,49154]){
+    const bytes=Buffer.alloc(size,0xab);
+    PNG.copy(bytes);
+    const expected=bytes.toString('base64');
+    let decoded;
+    const photo=await readPhoto(new File([bytes],'图.png',{type:'image/png'}),'whole',{
+      decode:async(_blob,base64)=>{decoded=base64;return [1,1];}
+    });
+    assert.equal(decoded,expected);
+    assert.equal(photo.base64,expected);
+    assert.equal(JSON.stringify(photo).includes(expected),false);
+    const [saved]=appendPhotos(emptyProduct(),[photo]).images;
+    assert.equal('base64' in saved,false);
+    assert.equal(await readPhotoBase64(saved),expected);
+    await assert.rejects(readPhotoBase64({...saved,sha256:'0'.repeat(64)}),/完整性/);
+  }
 });

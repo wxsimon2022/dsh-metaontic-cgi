@@ -1,4 +1,5 @@
 import {soundPlan} from './sound-direction.js';
+import {compileProductCut} from './seedance-execution.js';
 import {compilerByMode,currentCompiler} from './compiler-versions.js';
 import {normalizePronunciations,voicePromptLines} from './voice-design.js';
 import {prioritizedCgiLines} from './cgi-quality-engine.js';
@@ -485,27 +486,34 @@ function compileSegment(group,storyboard,brief,treatment,baselineLengths,compile
   // Actual ratio, resolution, audio and duration live in request parameters,
   // not as claims in prompt text. All timestamps above are segment-relative.
   const legacyPrompt=(modernCgi?prioritizedCgiLines(lines.slice(0,globalFrontEnd),lines.slice(globalFrontEnd,identityStart),lines.slice(identityStart,shotStart),lines.slice(shotStart)):lines).join('\n');
-  if(compactCgi)baselineLengths.set(group.id,legacyPrompt.length);
-  const prompt=compactCgi?compileSeedanceExecution({profile,story:storyboard,brief,treatment,group,identityLines:lines.slice(identityStart,shotStart),version:compiler.version,referenceLockLines:lines.slice(globalFrontEnd,identityStart).filter(l=>l.startsWith('商品整品身份优先锁定：')||l.startsWith('商品切面/内部优先锁定：')||l.startsWith('整品外观仅基于'))}):legacyPrompt;
+  if(compactCgi||compiler.mode==='product')baselineLengths.set(group.id,legacyPrompt.length);
+  const prompt=compiler.mode==='product'?compileProductCut({story:storyboard,shots,brief,treatment,
+    identity:lines.slice(identityStart,shotStart),locks:lines.slice(globalFrontEnd,identityStart).filter(l=>/^(商品整品身份优先锁定|商品切面\/内部优先锁定|整品外观仅基于)/u.test(l))}):compactCgi?compileSeedanceExecution({profile,story:storyboard,brief,treatment,group,identityLines:lines.slice(identityStart,shotStart),version:compiler.version,referenceLockLines:lines.slice(globalFrontEnd,identityStart).filter(l=>l.startsWith('商品整品身份优先锁定：')||l.startsWith('商品切面/内部优先锁定：')||l.startsWith('整品外观仅基于'))}):legacyPrompt;
   if(prompt.length>16000)throw Error('编译后提示词过长，请精简重复描述或合理分段：'+group.id);
   return {id:group.id,startMs:base,endMs:shots.at(-1).endMs,prompt,referenceIds:group.referenceIds};
 }
 
 // Used identically by preview and by prepare. No network, no task mutation.
-export function compileDirectorSource(input,route,{researchLookup=()=>null,attachmentLookup=()=>null,referenceLookup=()=>null,compilerMode='compact'}={}){
-  const requestedCompiler=compilerByMode(compilerMode);
+export function compileDirectorSource(input,route,{researchLookup=()=>null,attachmentLookup=()=>null,referenceLookup=()=>null,compilerMode='auto'}={}){
+  const requestedCompiler=compilerByMode(compilerMode==='auto'?'compact':compilerMode);
   object(input,['title','creative','storyboard'],'导演制作方案');
   if(!route||!['seedance-2.0','seedance-2.5'].includes(route.family))throw Error('当前渠道模型配置未知，只能设计草案');
   object(input.creative,['request','treatment'],'导演简报');
   const brief=recommendBrief(input.creative.request,route);
   if(brief.blockers.length)throw Error('导演简报尚有需要确认的内容：'+brief.blockers.map(x=>x.code).join('、'));
-  // Silent projects keep V21 byte-for-byte and retain the V20 comparison.
-  const compiler=requestedCompiler.soundDirection&&!brief.decision.generateAudio?compilerByMode('previous'):requestedCompiler;
+  // Outside the short product cut, retain V21 for legacy silent work.
+  let compiler=requestedCompiler.soundDirection&&!brief.decision.generateAudio?compilerByMode('previous'):requestedCompiler;
   const treatment=normalizeTreatment(input.creative.treatment);
   text(treatment.coreMessage,500,'导演核心表达');
   const {storyboard,repairs}=normalizeStoryboardLayout(input.storyboard);
   const story=normalizeStoryboard(storyboard,brief,route,attachmentLookup);
   const transfer=story.visualDesign?.motionDesign?.referenceTransfer;
+  const productCut=brief.decision.durationSeconds===15&&story.groups.length===1&&story.shots.length>=5&&
+    story.visualBible.subjects.some(s=>s.kind==='product')&&!transfer&&!brief.request.referenceStyleRequired&&
+    (!story.visualDesign||story.visualDesign.approach==='cgi_tvc'&&story.visualDesign.creativeSelection&&
+      story.visualDesign.productionDesign&&story.visualDesign.productIdea&&story.visualDesign.motionDesign);
+  if(compilerMode==='product'&&!productCut)throw Error('该分镜不适用单段商品编译器');
+  if((compilerMode==='auto'||compilerMode==='product')&&productCut)compiler=compilerByMode('product');
   const referenceId=brief.request.referenceStyleProfileId??transfer?.profileId;
   const referenceProfile=referenceId?referenceLookup(referenceId):null;
   const profile=referenceProfile?.profileId===transfer?.profileId&&transfer?referenceProfile:null;
@@ -526,7 +534,7 @@ export function compileDirectorSource(input,route,{researchLookup=()=>null,attac
   }
   if(researchEvidence.length)spec.researchEvidence=researchEvidence;
   if(referenceProfile?.profileId===referenceId&&referenceProfile)spec.referenceProfile=referenceProfile;
-  const sound=compiler.soundDirection&&baselineLengths.size?soundPlan(brief,story,treatment):null;
+  const sound=compiler.soundDirection&&baselineLengths.size&&story.visualDesign?.productIdea?soundPlan(brief,story,treatment):null;
   spec.quality=assessDirectorQuality(story,brief,researchEvidence,spec.referenceProfile,compiler.fullFrame,sound);
   if(spec.quality.cgiDirector3)spec.quality.cgiDirector3.promptDiagnostics=executionDiagnostics(plan.segments,baselineLengths,compiler.version);
   const warnings=[...brief.warnings];

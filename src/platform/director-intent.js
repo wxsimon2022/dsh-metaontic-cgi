@@ -14,10 +14,25 @@ export async function turnContext(exec){
     const unavailable=reason?.kind==='error'&&typeof reason.error?.message==='string'&&/\bmodel_not_found\b/.test(reason.error.message);
     const content=message?.data?.content;
     const userText=Array.isArray(content)?content.filter(c=>c.type==='text').map(c=>c.text).join(' '):content;
-    return {turn:Number.isSafeInteger(turn)?turn:null,unavailable,requestTime:message?.time,
+    const uploadIds=Array.isArray(content)?content.filter(p=>p?.type==='image'||p?.type==='file')
+      .map(p=>p.attachment?.attachmentId).filter(id=>typeof id==='string'):[];
+    return {uploadIds,turn:Number.isSafeInteger(turn)?turn:null,unavailable,requestTime:message?.time,
       ...(typeof userText==='string'&&userText.trim()?{userText}:{})};
   }catch{return {turn:null,unavailable:false};}
 }
+// Recognize only an exact, unqualified request for this product. Do not
+// reinterpret nuanced briefs, references, continuations, or explicit ads.
+export function plainProductVideo(request,text){
+  if(!['food','product','agriculture','commercial'].includes(request.scene)||typeof text!=='string'||typeof request.subject!=='string'||
+    request.referenceStyleRequired||request.referenceStyleProfileId||request.narration||request.dialogue?.length||request.constraints?.length)return false;
+  const compact=s=>s.normalize('NFKC').replace(/\s+/gu,'');
+  const literal=compact(text).replace(/[。！!]+$/u,'');
+  if(/广告|品牌片|推广|宣传|大片|带货|介绍|演示|纪实|特效|动画|CGI|TVC|三维|参考|分镜|镜头/iu.test(literal))return false;
+  const subject=compact(request.subject);
+  const match=/^(?:请|帮我|给我|我想|我要|麻烦)*(?:生成|做|制作|拍摄|拍|创作)(?:一?[个条部段])?(?:(?:15|十五)(?:秒钟?|s)的?)?(.+?)的?(?:短视频|视频|短片)$/iu.exec(literal);
+  return !!match&&match[1]===subject;
+}
+
 export async function currentTurn(exec){
   return (await turnContext(exec)).turn;
 }

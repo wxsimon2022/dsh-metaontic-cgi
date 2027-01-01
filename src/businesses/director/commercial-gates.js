@@ -70,6 +70,27 @@ export function assessCommercialGates(story,brief,industry,add){
     reject('PLACEHOLDER','美术空间包含未经要求的画面分割。','清除分栏与占位指令，采用连续光景。',[d.heroShotId]);
   const cue=sensoryCues[industry];
   const productEvidence=evidenceFor(idea.feature.statement,request,industry);
+  // Some shots describe an optical change in the beat and the product
+  // surface in the action. Require a shared visible detail in both.
+  const terms=anchors(idea.feature.statement,request.subject);
+  const textureWords=new RegExp(texture.source,'giu');
+  const response=/(?:依次|逐[个根道条]|渐渐|逐渐).{0,16}(?:离面|浮起|亮|转出|展开|舒展|拉开|露出|显出)/u;
+  function linkedChange(shot,evidence){
+    const change=shot.beat?.visibleChange;
+    if(!evidence.length||!change||negative.test(change))return false;
+    const changes=productEvidence(change);
+    return evidence.some(clause=>{
+      const shared=[...terms.filter(t=>clause.includes(t)),...(clause.match(textureWords)??[])];
+      return changes.some(c=>{
+        if(!shared.some(t=>c.includes(t)))return false;
+        if(reveal.test(c)||feedback.test(c)||response.test(c))return true;
+        // A response may precede the detail it acts on in the same sentence.
+        return /(?:接住|迎向|掠过|反射|映出).{0,6}(?:光|亮)/u.test(clause)&&
+          change.split(/[。；;！!\n]/u).some(sentence=>sentence.includes(c)&&
+            !/背景|布景|远景|background/iu.test(sentence)&&response.test(sentence));
+      });
+    });
+  }
   const candidates=d.creativeSelection.candidates.map(c=>{
     const terms=anchors(c.feature.statement,request.subject);
     const selected=c.route===d.creativeSelection.selectedRoute;
@@ -88,7 +109,7 @@ export function assessCommercialGates(story,brief,industry,add){
   for(const s of shots){
     const e=events.get(s.id),ms=s.endMs-s.startMs;
     const evidence=productEvidence(s.action);
-    const feature=evidence.some(c=>reveal.test(c)||feedback.test(c));
+    const feature=evidence.some(c=>reveal.test(c)||feedback.test(c))||linkedChange(s,evidence);
     const travel=motion.test(s.action)&&!feature;
     const visible=s.subjectIds.includes(idea.subjectId)&&!travel;
     const detail=visible&&evidence.some(c=>texture.test(c));

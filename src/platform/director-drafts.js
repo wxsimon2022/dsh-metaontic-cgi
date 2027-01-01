@@ -668,13 +668,19 @@ function deriveExactFields(source,pending=[]){
   const product=primaryProduct(source.storyboard);
   if(product&&!Object.hasOwn(product,'name')&&source.creative.request.subject)
     product.name=source.creative.request.subject;
+  // An illustrative product without asserted facts has no evidence to cite.
+  if(product?.knowledge?.status==='illustrative'&&!Object.hasOwn(product.knowledge,'facts')&&
+    product.knowledge.unknowns?.length&&!product.knowledge.researchId)product.knowledge.facts=[];
   for(const fact of product?.knowledge?.facts??[]){
     const evidence=identityEvidence(product,source.creative.request,fact);
     if(evidence)fact.evidence=evidence;
   }
   const s=source.storyboard,v=s.visualDesign;
-  if(!v)return;
   const fill=(obj,key,value)=>{if(obj&&!Object.hasOwn(obj,key)&&value!==undefined)obj[key]=structuredClone(value);};
+  for(const shot of s.shots){
+    if(typeof shot.action==='string'&&shot.action.length<=parts.shot.properties.beat.properties.visibleChange.maxLength)fill(shot.beat,'visibleChange',shot.action);
+  }
+  if(!v)return;
   const choice=v.creativeSelection;
   if(choice?.candidates?.length===1&&creativeDepth(source.creative.request)==='quick')
     fill(choice,'selectedRoute',choice.candidates[0]?.route);
@@ -689,9 +695,6 @@ function deriveExactFields(source,pending=[]){
   if(typeof v.heroShotId==='string')fill(s.campaign,'heroShotId',v.heroShotId);
   const focused=s.visualBible.subjects.filter(p=>p.kind==='product'&&s.editorial?.focusSubjectIds?.includes(p.id));
   if(focused.length===1)fill(v.productIdea,'subjectId',focused[0].id);
-  for(const shot of s.shots){
-    if(typeof shot.action==='string'&&shot.action.length<=parts.shot.properties.beat.properties.visibleChange.maxLength)fill(shot.beat,'visibleChange',shot.action);
-  }
   // Reuse authored values only on the derived copy. Explicit edits always win.
   for(const event of v.motionDesign?.events??[]){
     const effect=v.effects?.find(e=>e.shotId===event.shotId);

@@ -166,3 +166,37 @@ test('合写效果任一字段出错整镜回滚，合法写入即时提示效�
   assert.equal(run('draft_shot',{...input,subjectMotion:'environment'}).committed,true);
   assert.equal(read().visualDesign.effects[0].endState,fix.effectEnd);
 });
+
+test('15 秒商品编译按实际时间线精简，保留硬约束、全部动作和历史版本',()=>{
+  const s=sevenShots(),route=resolveConfig({apiKey:'offline'},{}).route;
+  s.creative.request.constraints=['必须保留自然果梗'];
+  const {spec}=compileDirectorSource(s,route);
+  const prompt=spec.plan.segments[0].prompt;
+  assert.equal(spec.compilerVersion,'seedance-storyboard-v23');
+  assert.match(prompt,/必须保留自然果梗/);
+  assert.doesNotMatch(prompt,/选定 CGI 创意路线|【声音 AUDIO】/);
+  assert.match(prompt,/表皮微起伏/);
+  for(const shot of s.storyboard.shots)assert.ok(prompt.includes(shot.action));
+  const old=compileDirectorSource(s,route,{compilerMode:'compact'}).spec;
+  assert.equal(old.compilerVersion,'seedance-storyboard-v21');
+  assert.ok(prompt.length<old.plan.segments[0].prompt.length);
+  const shots=s.storyboard.shots;
+  for(const other of shots.slice(1,4))other.camera={...shots[0].camera};
+  const q=compileDirectorSource(s,route).spec.quality;
+  assert.ok(q.issues.some(i=>i.code==='PRODUCT_FRAME_REPEAT'&&i.severity==='warning'));
+});
+test('高清偏好仅在渠道支持且用户未指定清晰度时生效',async()=>{
+  const e={agent:{session:{id:'resolution',header:{agentPreset:'metaontic-cgi-director'}}}};
+  const run=(resolution,available=['480p','720p'])=>{
+    const cfg=resolveConfig({apiKey:'offline'},{});
+    const tools=makeTools({},{preferredResolution:{get:()=> '720p'}},{productionTools:true,
+      configSource:()=>({...cfg,route:{...cfg.route,resolutions:available}})});
+    return tools.find(t=>t.name==='cgi_director_brief').execute({...request,...(resolution?{resolution}:{})},e);
+  };
+  const hd=await run();
+  assert.equal(hd.sources.resolution,'settings');
+  assert.equal(hd.request.resolution,'720p');
+  assert.equal((await run('480p')).decision.resolution,'480p');
+  assert.equal((await run(undefined,['480p'])).decision.resolution,'480p');
+  assert.equal((await run('720p',['480p'])).canPrepare,false);
+});

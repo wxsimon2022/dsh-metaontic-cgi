@@ -112,6 +112,8 @@ window.__ModuleLoader__.load({
               h('section',{id:uid+'advanced','aria-label':'高级设置',hidden:!advanced,className:'mcgi-fields',style:advanced?undefined:{display:'none'}},
                 advanced?labeled('provider','服务渠道',h('select',{id:uid+'provider',className:'mcgi-control',value:draft.provider,disabled,onChange:e=>{setStatus(null);setDirty(true);setDraft(old=>editProvider(old,e.target.value));}},
                   h('option',{value:'metaontic'},'MetaOntic AI（默认）'),h('option',{value:'ark'},'火山方舟直连'))):null,
+                labeled('preferredResolution','新视频清晰度',h('select',{id:uid+'preferredResolution',className:'mcgi-control',value:draft.preferredResolution,disabled,onChange:e=>edit('preferredResolution',e.target.value)},
+                  h('option',{value:'480p'},'480p 标准'),h('option',{value:'720p'},'720p 高清')),'仅适用于支持的渠道。高清可能增加费用，提交前仍需确认。'),
                 advanced?labeled('searchChannel','商品检索渠道',h('select',{id:uid+'searchChannel',className:'mcgi-control',value:draft.searchChannel,disabled,onChange:e=>edit('searchChannel',e.target.value)},
                   ...Object.entries(searchLabels).map(([value,label])=>h('option',{key:value,value},label))),h('span',null,h('span',{role:'status'},searchInfo),' ',
                     h('button',{type:'button',className:'mcgi-button',onClick:()=>recheck(n=>n+1)},'重新检查'),

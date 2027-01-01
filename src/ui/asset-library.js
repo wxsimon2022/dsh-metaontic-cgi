@@ -25,7 +25,7 @@ export function createAssetSeat(React,scope,repo=createAssetRepository()){
     const edit=(field,value)=>setRecord(p=>({...p,[field]:value}));
     const toggle=id=>setChosen(old=>old.includes(id)?old.filter(i=>i!==id):[...old,id]);
     const removePhoto=id=>{setRecord(p=>({...p,images:p.images.filter(i=>i.id!==id),mainImageId:p.mainImageId===id?p.images.find(i=>i.id!==id)?.id??null:p.mainImageId}));setChosen(a=>a.filter(i=>i!==id));};
-    const addFiles=files=>operation(async()=>{if(files.length>9)throw Error('一次最多选择9张图片');const base=record??emptyProduct();const photos=[];for(const file of files)photos.push(await readPhoto(file));const p=appendPhotos(base,photos);if(!active.current)return;setRecord(p);setChosen(p.images.map(i=>i.id));if(!record)setMode('temporary');});
+    const addFiles=files=>operation(async()=>{if(files.length>9)throw Error('一次最多选择9张图片');let p=record??emptyProduct();for(const file of files)p=appendPhotos(p,[await readPhoto(file)]);if(!active.current)return;setRecord(p);setChosen(p.images.map(i=>i.id));if(!record)setMode('temporary');});
     const save=()=>operation(async()=>{const saved=await repo.save(validateProduct(record));await refresh();if(active.current){reset(saved,'browse');setStatus('已保存到本地资产库');}});
     const remove=()=>operation(async()=>{await repo.remove(record.id,record.revision);await refresh();if(active.current){reset(null,'browse');setStatus('已删除商品');}});
     const join=()=>operation(async()=>{await attachProduct({sessions:scope.sessions,conversation:scope.conversation,sessionId:props.sessionId,actions,product:record,ids:chosen,mode:transferMode,getCapability:readCapability,isActive:()=>active.current});if(active.current)close();});

@@ -25,8 +25,13 @@ function packMetadata(ref,key,index,pack,img){
     materialSource:'product_asset_pack',packName:ref.name,productName:pack.product.name,productOrigin:pack.product.origin,
     scope:img.scope,referenceScope:img.referenceScope,contentSha256:img.sha256,main:pack.product.mainImageId===img.id,visualAnalysis:false};
 }
+// Keep Base64 out of serialized metadata and frozen project records. Only
+// encode on access, after the host has verified the selected original.
+function resolvedImage(meta,data){
+  return Object.defineProperty({...meta,data},'base64',{get:()=>data.toString('base64')});
+}
 export function createMaterials(getService){
-  async function catalog(exec){
+  async function catalog(exec,selected){
     let service;
     try{service=getService(exec);}catch{return null;}
     const session=exec?.agent?.session;
@@ -38,6 +43,7 @@ export function createMaterials(getService){
     for(const event of events){
       if(event?.type!=='user/message'||event.data?.source?.kind!=='user'||event.data?.role!=='user'||!Array.isArray(event.data.content))continue;
       for(const part of event.data.content){
+        if(selected&&!selected.has(part?.attachment?.attachmentId))continue;
         if(part?.type==='image'&&usable(part.attachment)&&typeof service.readImage==='function')refs.set(part.attachment.attachmentId,part.attachment);
         if(part?.type==='file'&&usablePack(part.attachment)){const key=packKey(part.attachment);packs.delete(key);packs.set(key,part.attachment);}
       }
@@ -64,8 +70,8 @@ export function createMaterials(getService){
     }
     return {images,invalidPacks};
   }
-  async function list(exec){
-    const c=await catalog(exec);
+  async function list(exec,uploadIds){
+    const c=await catalog(exec,uploadIds?new Set(uploadIds):null);
     if(!c)return {status:'unavailable',images:[],notice:'当前宿主无法读取会话附件；可提供确切公网 HTTPS 图片，或仅设计文字方案。'};
     const p=await packCatalog(c,exec);
     return {status:'available',images:[...c.refs.values()].slice(-100).map(metadata).concat(p.images).slice(-100),...(p.invalidPacks.length?{invalidPacks:p.invalidPacks}:{}),
@@ -98,7 +104,7 @@ export function createMaterials(getService){
         // vision model call, provider request or image re-encoding is needed.
         try{await c.service.validateImage({data,mediaType:img.type,name:img.name});}catch{throw Error('商品素材包图片解码验证失败，请重新上传');}
         if(exec?.signal?.aborted)throw Error('素材读取已取消');
-        result.set(id,{...packMetadata(value.ref,match[1],index,value.pack,img),data});
+        result.set(id,resolvedImage(packMetadata(value.ref,match[1],index,value.pack,img),data));
         // Keep only packs that contain an image still to be resolved, not all
         // previous originals. The final result stays bounded by selected bytes.
         if(!ids.some(other=>other!==id&&!result.has(other)&&typeof other==='string'&&PACK_LOCATOR.exec(other)?.[1]===match[1]))loaded.delete(match[1]);
@@ -114,7 +120,7 @@ export function createMaterials(getService){
         ref.mediaType==='image/jpeg'?data[0]===255&&data[1]===216&&data[2]===255:
         data.toString('ascii',0,4)==='RIFF'&&data.toString('ascii',8,12)==='WEBP';
       if(!signature)throw Error('附件实际图片格式不匹配');
-      result.set(id,{...metadata(ref),contentSha256:createHash('sha256').update(data).digest('hex'),data});
+      result.set(id,resolvedImage({...metadata(ref),contentSha256:createHash('sha256').update(data).digest('hex')},data));
     }
     return result;
   }

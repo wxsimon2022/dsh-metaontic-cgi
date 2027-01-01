@@ -56,13 +56,17 @@ function renderScript(h,script,plan,progress){
   const list=h('dl',{style:{margin:0,padding:'1px 17px'}},
     ...scriptRows(script).map(({label,text},i)=>{
       const shot=timed&&i<script.lines.length;
+      const long=plan&&shot&&text.length>80?Array.from(text):null;
       return h('div',{key:i,style:{...row,alignItems:'flex-start',padding:'11px 0',borderTop:i?divider:undefined,gap:'5px 16px'}},
         h('dt',{style:{...row,margin:0,alignItems:'center',flex:timed?'0 1 7.7rem':'0 0 2.5em',
           fontSize:shot?12:13,fontWeight:600,fontVariantNumeric:'tabular-nums',color:accent}},
           shot?h('span',{'aria-label':'镜头 '+(i+1),style:{...badge,fontSize:12,borderRadius:5,padding:'1px 6px',fontVariantNumeric:'tabular-nums'}},
             String(i+1).padStart(2,'0')):null,
           h('span',{style:{fontVariantNumeric:'tabular-nums'}},label)),
-        h('dd',{style:{margin:0,flex:'1 1 14em',minWidth:0,lineHeight:1.78,whiteSpace:'pre-wrap'}},text));
+        h('dd',{style:{margin:0,flex:'1 1 14em',minWidth:0,lineHeight:1.78,whiteSpace:'pre-wrap'}},
+          long?h('details',null,
+            h('summary',{style:{cursor:'pointer'}},long.slice(0,54).join('')+'…'),
+            h('div',{style:{marginTop:6}},long.slice(54).join(''))):text));
     }));
   const footer=h('footer',{style:{borderTop:divider,padding:'10px 17px',fontSize:12,lineHeight:1.7}},
     plan?.illustrative?h('div',{style:{fontWeight:600,marginBottom:3}},'商品外观为创意示意，尚未核实实物。'):null,

@@ -46,7 +46,10 @@ test('仅真实当前用户普通文件可成为素材；派生 ID 不传给宿�
  await assert.rejects(h.materials.resolve([image.attachmentId],other),/不属于/);
  await assert.rejects(h.materials.resolve([f.ref.attachmentId],h.exec),/不属于/);
  await assert.rejects(h.materials.resolve([image.attachmentId.replace(/:0$/,':8')],h.exec),/不存在/);
- assert.deepEqual((await h.materials.resolve([image.attachmentId],h.exec)).get(image.attachmentId).data,PNG);assert.equal(h.decodes(),1);
+ const photo=(await h.materials.resolve([image.attachmentId],h.exec)).get(image.attachmentId);
+ assert.deepEqual(photo.data,PNG);assert.equal(h.decodes(),1);
+ assert.equal(photo.base64,PNG.toString('base64'));
+ assert.equal(Object.keys(photo).includes('base64'),false);
  h.corrupt();await assert.rejects(h.materials.resolve([image.attachmentId],h.exec),/SHA-256/);
  const failed=await h.materials.list(h.exec);assert.equal(failed.images.length,0);assert.equal(failed.invalidPacks.length,1);
 });

@@ -38,7 +38,7 @@ import {createDirectorDrafts,draftGuide,DraftFieldError,directorDraftSchema,draf
 import {writeInstructions,parts} from './draft-contract.js';
 import {createGuideDelivery,featureSources} from './draft-guide.js';
 import {createPerformanceTracker} from './performance.js';
-import {createDirectorIntent,turnContext,supportsOrigin} from './director-intent.js';
+import {createDirectorIntent,turnContext,supportsOrigin,plainProductVideo} from './director-intent.js';
 import {createCreationCheckpoints} from './creation-checkpoints.js';
 import {createCompilerCache} from './compiler-cache.js';
 
@@ -185,7 +185,7 @@ export function makeTools(ctx,config={},dependencies={}) {
             notice:'未保存。按错误建议用 cgi_director_draft_patch 局部修复同一草稿再编译，无需查文件。'};
         }
         const result=presentPlan({...preview,
-          ...(draft&&preview.quality.readyForReview?{nextStep:'先展示方案，尚未保存。制作时调用 cgi_video_prepare_draft 由宿主单选确认方案与模式，禁止另行询问。'}:{}),
+          ...(draft&&preview.quality.readyForReview?{nextStep:'已有方案卡只补充创意、素材用途与风险，未显示则展示时间线。尚未保存，制作时调用 cgi_video_prepare_draft 由宿主单选确认方案与模式，禁止另行询问。'}:{}),
           configured:resolved.configured===true,canPrepare:resolved.configured===true&&preview.quality.readyForReview},includePrompts);
         return compact&&!includePrompts?summarizeProduction(result):result;
       }catch(error){return storyboardLayoutFailure(error,{configured:resolved.configured===true});}
@@ -222,7 +222,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_brief',
-      description:'生成结构化导演简报。视频固定单段15秒，缺画幅才弹窗；同一创作补资料、重试、跨轮继续、改稿请传 briefMode=continue，沿用真实已确认规格，不重复询问。真正开始独立新片传 new；用户主动要求未明确值的重新选择时，画幅 reselect。明确比例直接传 ratio，不需要弹窗；无有效选择暂停，不转正文询问。其他缺失规格由工具推荐，商品简报返回 productCognition 非阻塞认知策略，分别返回传播目的 creativeDirection 与视觉表现 visualDirection（商品宣传大片/广告默认 CGI 商业广告，真实产地品牌可混合实景；明确纪实或介绍等优先对应意图）。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
+      description:'生成结构化导演简报。goal 保留原话，普通商品视频禁止扩写为宣传、广告或 CGI。视频固定单段15秒，缺画幅才弹窗；同一创作补资料、重试、跨轮继续、改稿请传 briefMode=continue，沿用真实已确认规格，不重复询问。真正开始独立新片传 new；用户主动要求未明确值的重新选择时，画幅 reselect。明确比例直接传 ratio，不需要弹窗；无有效选择暂停，不转正文询问。其他缺失规格由工具推荐，商品简报返回 productCognition 非阻塞认知策略，分别返回传播目的 creativeDirection 与视觉表现 visualDirection（商品宣传大片/广告默认 CGI 商业广告，真实产地品牌可混合实景；明确纪实或介绍等优先对应意图）。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
       timeoutMs:300000,
       parameters:object({...requestSchema.properties,briefMode:{type:'string',enum:['new','continue','reselect'],description:'新独立创作=new；继续=continue；明确要求重新选择画幅=reselect（未给具体值时）。默认识别同一当前创作。'}},requestSchema.required),
       async execute(args,exec){
@@ -233,7 +233,14 @@ export function makeTools(ctx,config={},dependencies={}) {
         const {briefMode='auto',...request}=args;
         // Resolve against the current creative request, not the identity of a
         // transient host session wrapper or an exact wording of the brief.
-        const {turn,unavailable,requestTime,userText}=await turnContext(exec);
+        const {turn,unavailable,requestTime,userText,uploadIds}=await turnContext(exec);
+        const plain=flat&&['auto','new'].includes(briefMode)&&plainProductVideo(request,userText);
+        if(plain){
+          request.goal=userText.trim();
+          request.campaignType='standard';
+          delete request.visualApproach;
+          delete request.style;
+        }
         const priorOrigin=intent.priorOrigin?.(exec,request.subject,briefMode);
         const unconfirmedOrigin=userText&&request.origin&&priorOrigin!==request.origin&&
           !supportsOrigin(userText,request.subject,request.origin);
@@ -241,6 +248,10 @@ export function makeTools(ctx,config={},dependencies={}) {
         let popupMs=0;
         const startPopup=()=>performance.startPopup?.(ms=>{popupMs=ms;});
         const inherited=intent.inheritReferenceStyle(exec,request,briefMode);
+        const pref=config?.preferredResolution;
+        const useHD=flat&&inherited.resolution===undefined&&route?.resolutions.includes('720p')&&
+          (typeof pref?.get==='function'?pref.get():pref)==='720p';
+        if(useHD)inherited.resolution='720p';
         const literal=flat?explicitGoalDuration(inherited.goal):null;
         const fixed=flat&&inherited.durationSeconds===undefined&&literal===null;
         if(flat){
@@ -261,6 +272,7 @@ export function makeTools(ctx,config={},dependencies={}) {
           ...(durationSelection.durationSeconds!==undefined?{durationSeconds:durationSelection.durationSeconds}:{})};
         if(Object.keys(confirmed).some(k=>confirmed[k]!==brief.request[k]))
           brief=recommendBrief({...brief.request,...confirmed},route??null);
+        if(useHD)brief.sources.resolution='settings';
         if(flat)brief.durationOptions=[VIDEO_SECONDS];
         if(fixed){
           brief.sources.durationSeconds='fixed';
@@ -292,7 +304,25 @@ export function makeTools(ctx,config={},dependencies={}) {
           ['cancelled','timed_out','unavailable','unconfirmed','superseded'].includes(choice.status));
         const nextStep=interrupted?'规格弹窗未取得有效选择。暂停相关步骤，不在正文追问，不立即再次弹窗。':
           brief.blockers.length?'先处理简报阻塞。需要用户选择时只用专用弹窗或 ask_user_question，不在正文提问。':null;
+        const quick=flat&&!resumableDraft&&!resumableProject&&!brief.blockers.length&&brief.visualDirection.approach==='natural'&&
+          brief.creativeDirection.type==='standard'&&plainProductVideo(brief.request,brief.request.goal);
+        let currentMaterials;
+        if(flat&&uploadIds?.length&&materials.list){
+          const listed=await materials.list(exec,uploadIds);
+          const enabled=!!(route?.referenceImages&&route?.inlineImages);
+          currentMaterials={images:listed.images.slice(0,9),inlineEnabled:route?.inlineImages===true,canBindProduct:enabled,
+            notice:!listed.images.length?'本轮图片或素材包无法核验，勿宣称已使用。':
+              enabled?'优先核实本轮实物图和用途。写 reference 的 attachmentId、scope、role=reference_image、source=user_provided，给对应主体绑定 referenceIds。单段同一商品全参考可自动分组。元数据不代表已看图。':
+                route?.inlineImages?'当前可传本地图片，未启用商品全参考。不得用首尾帧代替商品身份绑定。':
+                '本轮有素材，当前渠道未开启 Base64 传输。不能声称原图已绑定，严格还原时暂停。'};
+        }
+        const quickRules=quick&&creationId?
+          await rules.deliver({scene:brief.request.scene,task:'creative'},exec):null;
         const result={...summary,creationId,
+          ...(quickRules?{quickRules}:{}),
+          ...(currentMaterials?{currentMaterials}:{}),
+          ...(quick?{quickPlan:{endMs:[1500,3000,5200,7500,10700,13000,15000],
+            instruction:'普通商品视频，按原意自然摄影。建稿后用 bundle 合写视听七项，主体分两批，场景与 editorial 各一批。每镜只写一个可见变化与一个机位动作，短句写齐，最后直接编译。无需广告创意候选、特效、精确计数或反复变形。'}}:{}),
           ...(unconfirmedOrigin?{originNotice:'用户未明确该商品实际产地，已忽略推测值。保留商品原名，勿使用产地路线或向检索补写产地。'}:{}),
           ...(nextStep?{nextStep}:{}),
           ...(continuing&&unavailable?{modelNotice:'上一轮对话模型不可用。请简述中断原因，按当前简报恢复。若再次发生，请在宿主检查对话模型名称和分组权限。勿重提视频。'}:{}),

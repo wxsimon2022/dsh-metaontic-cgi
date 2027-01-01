@@ -165,7 +165,61 @@ export function executionDiagnostics(segments,baselineLengths,version=currentCom
     const before=baselineLengths.get(s.id),after=s.prompt.length,seconds=(s.endMs-s.startMs)/1000;
     return {segmentId:s.id,characters:after,plannedMs:s.endMs-s.startMs,baselineCharacters:before??after,
       reductionCharacters:(before??after)-after,compiler:before===undefined?'legacy':executionProfile(version).diagnostic,
-      nearBudget:after>12000,experimentalTarget:seconds>=4&&seconds<=15?{min:800,max:1500}:null,
+      nearBudget:after>12000,experimentalTarget:version==='v23'?{min:1500,max:3000}:seconds>=4&&seconds<=15?{min:800,max:1500}:null,
       notice:'精简目标仅用于A/B实验，不是模型官方上限或质量分数；不截断真实身份、动作、参考、台词或用户硬约束。'};
   });
+}
+
+// A single approved timeline is authoritative. Keep full identity, constraints,
+// speech and authored actions even when those exceed the experimental budget.
+export function compileProductCut({story,shots,brief,treatment,identity,locks}){
+  const {visualDesign:d,visualBible:bible}=story;
+  const {request,decision}=brief;
+  const mix=d?soundPlan(brief,story,treatment):null;
+  const names=new Map(bible.subjects.map(x=>[x.id,x.name]));
+  const locations=new Map(bible.locations.map(x=>[x.id,x.name]));
+  const produce=brief.qualityProfile?.industry==='produce'||request.scene==='agriculture'&&/果|瓜|桃|梨|枣|橙|葡萄|草莓|番茄|柑|荔枝|香蕉|芒|柚/u.test(request.subject);
+  const food=request.scene==='food'||brief.qualityProfile?.industry==='food';
+  const art=d?.creativeSelection.artLock;
+  const lines=[request.subject+'｜15秒'+(d?'商品 CGI':'商品摄影')+'。以分镜为准，每镜一个主动作，实物参考优先。',
+    ...unique([...locks,...identity]),
+    '光色与空间：'+join(art?[art.paletteRule,art.lightHierarchy]:Object.values(bible.style)),
+    ...(produce?['鲜果按参考保持自然色差和真实比例，侧光表现表皮微起伏，避免蜡塑感。水滴如有应贴面形变、顺重力滑落，避免悬空玻璃球。未核实内部不切开。']:
+      food?['保留食材结构、表面粗糙度和接触阴影，避免塑料或胶质涂层，不补造未核实的断面。']:[]),
+    ...(layoutRequested(request)?[]:['全程满幅，主体清晰。特效跟随可见特征或接触位置，不遮挡商品，不新增文字、品牌或装饰光圈。'])];
+  const audio=[],extras=[];
+  for(const [i,s] of shots.entries()){
+    const time=sec(s.startMs)+'–'+sec(s.endMs)+'秒',c=s.camera;
+    const change=!i||shots[i-1].locationId!==s.locationId;
+    const label=[i?TRANSITIONS[s.transitionIn]:'开场',change?locations.get(s.locationId):null,
+      bible.subjects.length>1?s.subjectIds.map(id=>names.get(id)).join('、'):null].filter(Boolean).join('·');
+    const event=d?.motionDesign.events.find(e=>e.shotId===s.id);
+    const peak=s.id===d?.climaxShotId,hero=s.id===d?.heroShotId;
+    const camera=join([SHOT_SIZES[c.size],ANGLES[c.angle],MOVEMENTS[c.movement]]);
+    const details=[s.action,camera,
+      !d||peak||hero||s.id===d.productIdea.proofShotId?s.beat?.physicalGuard:null,
+      peak&&event?.turnMs!=null?sec(event.turnMs)+'秒转折：'+event.midState:null,
+      hero?c.composition+'，留停'+sec(d.heroHoldMs)+'秒':null];
+    const index=lines.length;
+    lines.push(time+'｜'+label+'｜'+join(details));
+    // Keep whole optional fields, never slice text or remove speech.
+    extras.push([index,c.path,c.focus,s.light,hero?null:c.composition,s.transitionDetail]);
+    if(!decision.generateAudio)continue;
+    const track=[];
+    if(s.sound&&(!mix||peak||i===0))track.push(sceneSound(mix,s.sound));
+    if(s.narration)track.push('画外旁白：“'+s.narration+'”');
+    for(const v of s.dialogue)track.push('说话人「'+names.get(v.speakerId)+'」'+(v.delivery?'（'+v.delivery+'）':'')+'：“'+v.line+'”');
+    if(s.narration||s.dialogue.length)track.push(...voicePromptLines(s,request));
+    if(track.some(Boolean))audio.push(time+'｜'+track.filter(Boolean).join(' '));
+  }
+  if(decision.generateAudio)lines.push('声音：'+(mix?segmentSound(mix,shots,treatment.soundDesign):treatment.soundDesign)+'。仅朗读指定原文，不增添台词或歌词。',...audio);
+  let remaining=3000-lines.join('\n').length;
+  for(let field=1;field<=5;field++)for(const entry of extras){
+    const [index]=entry,value=entry[field];
+    if(value&&value.length+1<=remaining&&!lines[index].includes(value)){
+      lines[index]+='；'+value;
+      remaining-=value.length+1;
+    }
+  }
+  return lines.join('\n');
 }

@@ -5,7 +5,7 @@ import {compileDirectorSource} from '../businesses/director/storyboard.js';
 export function createCompilerCache({capacity=12,compile=compileDirectorSource}={}){
   const entries=new Map();let hits=0,misses=0;
   function run(owner,source,route,options={}){
-    const {attachmentLookup=()=>null,researchLookup=()=>null,referenceLookup=()=>null,compilerMode='compact'}=options;
+    const {attachmentLookup=()=>null,researchLookup=()=>null,referenceLookup=()=>null,compilerMode='auto'}=options;
     const refs=source?.storyboard?.references,subjects=source?.storyboard?.visualBible?.subjects;
     if(refs!==undefined&&!Array.isArray(refs)||!Array.isArray(subjects))return compile(source,route,options);
     const attachments=(refs??[]).filter(r=>r?.attachmentId).map(r=>[r.attachmentId,attachmentLookup(r.attachmentId)]);

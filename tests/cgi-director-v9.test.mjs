@@ -161,3 +161,24 @@ test('五秒尾镜含商品揭晓时按实际留停检查，纯后撤和超长�
   assert(!blocked());d.heroHoldMs=3700;assert(blocked());
   d.heroHoldMs=2200;e.kind='hold';assert(blocked());
 });
+
+test('同一商品纹理可用镜头动作和可见变化共同证明，背景和纯位移不计入',()=>{
+  const s=source().storyboard,shot=s.shots[1];
+  s.visualDesign.productIdea.feature.statement='淡金果皮带紫色纵纹';
+  const check=(action,visibleChange)=>{
+    shot.action=action;shot.beat.visibleChange=visibleChange;
+    return assessCommercialGates(s,{request:{subject:'民勤人参果'}},'produce',()=>{}).metrics.proofMs;
+  };
+  assert.equal(check('紫纹依次接住晨光，淡金果皮留在原位','亮线逐根离面，悬在原有紫纹上方'),3000);
+  assert.equal(check('偏光沿果皮纹理掠过','果皮纹理逐渐清晰'),3000);
+  assert.equal(check('果实滚动','紫纹逐渐清晰'),0);
+  assert.equal(check('果实表面紫纹保持原样','背景纹理逐渐清晰'),0);
+  assert.equal(check('紫纹依次接住晨光','不展示紫纹逐渐清晰的过程'),0);
+});
+
+test('商品抽帧提示首尾相似和尾部静止，不能冒充商品身份判断',async()=>{
+  const {assessProductSamples}=await import('../src/businesses/video/layout-probe.js');
+  const raw=Buffer.concat([30,140,90,30,30,30,30,30].map(x=>Buffer.alloc(width*height,x)));
+  assert.deepEqual(assessProductSamples(raw),{status:'sampled',sampleCount:8,similarEnds:true,lowChangeTailMs:2000,largeChanges:3});
+  assert.deepEqual(assessProductSamples(raw.subarray(1)),{status:'unavailable'});
+});
