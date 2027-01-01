@@ -160,7 +160,7 @@ test('多镜合写兼容短路径、错误事务回滚及字段复用',()=>{
   assert.deepEqual(read(),story);
 });
 
-test('主视觉选项取决于图片配置和视频绑定能力，长片不推荐单段预演',async()=>{
+test('主视觉选项取决于图片配置和视频绑定能力，其他时长暂停制作',async()=>{
   const {makeTools}=await import('../src/platform/dsh.js');
   const {resolveConfig}=await import('../src/providers/seedance/config.js');
   for(const [enabled,binding,duration,expected] of [[true,false,15,['quick','independent']],[false,true,15,['quick']],[true,true,15,['quick','master_only','anchored']],[true,true,30,['quick']]]){
@@ -169,6 +169,11 @@ test('主视觉选项取决于图片配置和视频绑定能力，长片不推�
       imageConfigSource:()=>({configured:enabled})});
     const exec={agent:{session:{id:'choice',header:{agentPreset:'metaontic-cgi-director'}}}};
     const b=await tools.find(t=>t.name==='cgi_director_brief').execute({scene:'food',subject:'人参果',goal:'商品广告大片',visualApproach:'cgi_tvc',durationSeconds:duration,ratio:'16:9'},exec);
+    if(duration!==15){
+      assert.equal(b.canPrepare,false);
+      assert.equal(b.blockers[0].code,'FIXED_DURATION');
+      continue;
+    }
     assert.deepEqual(b.visualPreview.options.map(o=>o.id),expected);
     assert(expected.includes(b.visualPreview.suggestedMode));
   }

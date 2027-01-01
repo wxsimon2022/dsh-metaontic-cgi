@@ -1,3 +1,4 @@
+import {assertVideoDuration} from './planning.js';
 import {probeCommercialLayout} from './frame-sampler.js';
 import {findCompiler} from '../director/compiler-versions.js';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -42,7 +43,10 @@ export function viewProject(p,{includePlan=false}={}){
     // Succeeded segments are not equivalent to a merged long video.
     deliveryNotice:p.spec.plan.segments.length>1?'独立片段生成；尚未自动合成或续拍。':'单段成功后可下载本地 MP4。'};
 }
-export function createVideoService({store,configSource,clientFactory=createSeedanceClient,ask=async()=>({approved:false}),download=downloadVideo,pause=sleep,researchLookup=()=>null,referenceLookup=()=>null,materials=null,compiler=null,freezeMaterials=false}){
+export function createVideoService({store,configSource,clientFactory=createSeedanceClient,ask=async()=>({approved:false}),download=downloadVideo,pause=sleep,researchLookup=()=>null,referenceLookup=()=>null,materials=null,compiler=null,freezeMaterials=false,enforceDuration=false}){
+  function checkDuration(spec,route){
+    if(enforceDuration)assertVideoDuration(spec.plan.totalDurationMs/1000,route,spec.plan.segments.length);
+  }
   async function get(id,owner){const p=await store.read(id,owner);if(!p)throw Error('当前会话找不到该项目，请核对项目 ID');return p;}
   async function save(p){p.updatedAt=now();await store.write(p);}
   async function assertUniqueTask(p,segmentId,taskId){
@@ -75,6 +79,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
       // The public DSH prepare tool only accepts the new storyboard contract.
       spec=normalizeSpec(input,cfg.route,{attachmentLookup:await materialLookup(input.plan?.references,exec)});fingerprint=productionDigest(spec,cfg.route);
     }
+    checkDuration(spec,cfg.route);
     // Same exact plan in same session always maps to one project. No silent duplicate takes.
     const id=hash(owner+':'+fingerprint);
     return store.lock(id,async()=>{
@@ -103,7 +108,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
   // silently for normal production and cannot inherit either approval.
   async function compilerVariant(input,owner,exec){
     if(!input||Object.keys(input).some(k=>!['projectId','action','previewDigest'].includes(k))||!['preview','prepare'].includes(input.action))throw Error('编译器对照参数无效');
-    const p=await get(input.projectId,owner),cfg=verifyProject(p);
+    const p=await get(input.projectId,owner),cfg=verifyProject(p);checkDuration(p.spec,p.route);
     if(!p.spec.quality?.readyForReview||!p.spec.storyboard?.visualDesign?.creativeSelection||p.spec.keyframeBinding||!findCompiler(p.spec.compilerVersion)?.priorMode||p.spec.plan.segments.length!==1)
       throw Error('仅新版未绑定 AI 关键帧、质量通过的单段 CGI 方案可建立旧编译器对照');
     const source={title:p.spec.title,creative:{request:p.spec.creative.request,treatment:p.spec.creative.treatment},storyboard:p.spec.storyboard};
@@ -131,7 +136,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
   async function reviseShots(input,owner,exec){
     if(!input||Object.keys(input).some(k=>!['action','projectId','edits','previewDigest'].includes(k)))throw Error('联合改稿参数无效');
     if(!['preview','prepare'].includes(input.action))throw Error('局部改稿动作无效');
-    const p=await get(input.projectId,owner);const cfg=verifyProject(p);
+    const p=await get(input.projectId,owner);const cfg=verifyProject(p);checkDuration(p.spec,p.route);
     if(p.spec.keyframeBinding)throw Error('已绑定关键帧的方案不可直接改稿；请修改原分镜，再重新规划和审核关键帧，原版本保留');
     const source=reviseShotsSource(p.spec,input.edits);
     if(!source.creative.request.ratio)throw Error('原方案未记录用户选择的画幅；请先确认原画幅 '+p.spec.ratio+' 或选择新画幅，再重新编译完整方案并审核');
@@ -150,7 +155,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
     if(!input||Object.keys(input).some(k=>k!=='projectId'))throw Error('重拍只接受原项目 ID，不接受审批、提示词或规格覆盖');
     const id=input.projectId;
     return store.lock(id,async()=>{
-      const p=await get(id,owner);const cfg=verifyProject(p);
+      const p=await get(id,owner);const cfg=verifyProject(p);checkDuration(p.spec,p.route);
       if(p.spec.plan.segments.length!==1)throw Error('当前仅支持单段方案的独立同方案重拍；多段请先重新规划明确受影响片段');
       if(!p.spec.storyboard||!p.spec.creative?.request?.ratio||!p.spec.quality?.readyForReview)throw Error('原方案缺少已确认画幅或创意质量合同；请先完整重新设计并审核');
       const segment=p.spec.plan.segments[0],job=requireSegment(p,segment.id);
@@ -174,7 +179,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
   }
   async function review(id,owner,exec){
     return store.lock(id,async()=>{
-      const p=await get(id,owner);verifyProject(p);
+      const p=await get(id,owner);verifyProject(p);checkDuration(p.spec,p.route);
       if(hasProductionReview(p))return viewProject(p,{includePlan:true});
       const result=await ask(exec,reviewQuestion(p));
       if(result?.timedOut)return {...viewProject(p),pendingConfirmation:'review',stopRetry:true,reason:'方案审核超时，草案已保留。本轮停止，不再弹窗，等用户主动继续。'};
@@ -185,7 +190,7 @@ export function createVideoService({store,configSource,clientFactory=createSeeda
   }
   async function submit(id,segmentId,owner,exec){
     return store.lock(id,async()=>{
-      const p=await get(id,owner);const cfg=verifyProject(p);
+      const p=await get(id,owner);const cfg=verifyProject(p);checkDuration(p.spec,p.route);
       const j=requireSegment(p,segmentId);
       if(j.state!=='draft')return {...viewProject(p),reason:'该段已有提交记录或状态不确定，禁止再次提交'};
       if(!hasProductionReview(p))throw Error('必须先通过当前方案的真实用户审核');

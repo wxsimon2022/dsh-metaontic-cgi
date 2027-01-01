@@ -90,7 +90,7 @@ export async function inspectSearch(service,settings,exec){
 }
 const publicCodes=new Set(['DSH_WEB_UNAVAILABLE','DSH_WEB_NOT_READY','WEB_PROVIDER_ERROR','WEB_PROVIDER_UNAVAILABLE',
   'WEB_PROVIDER_MISCONFIGURED','WEB_PROVIDER_CREDENTIAL_MISSING','WEB_PROVIDER_CONFIGURED_MISSING','WEB_PROVIDER_CONFIGURED_UNAVAILABLE']);
-export async function runSearch({service,request,settings,exec,ask,timeoutMs}){
+export async function runSearch({service,request,settings,exec,ask,timeoutMs,primaryFailure}){
   const cancelled=()=>({status:'cancelled',code:'RESEARCH_CANCELLED'});
   async function attempt(channel,prior){
     let id=channel,stage='select';
@@ -119,11 +119,11 @@ export async function runSearch({service,request,settings,exec,ask,timeoutMs}){
       return {status:stage==='search'?'failed':'unavailable',code,diagnosis};
     }
   }
-  const first=await attempt(settings.channel);
+  const first=primaryFailure??await attempt(settings.channel);
   const other=alternateSearch(first.diagnosis?.channel);
   if(!other||!settings.fallback||!ask||exec?.signal?.aborted)return first;
   const second=await attempt(other,first.diagnosis);
   if(second.declined)return {...first,fallback:'declined'};
-  if(second.status==='unavailable')return {...first,fallback:'unavailable'};
+  if(second.status==='unavailable')return {...first,fallback:'unavailable',backupDiagnosis:second.diagnosis};
   return {...second,primaryFailure:first.diagnosis,fallback:'used'};
 }

@@ -77,7 +77,7 @@ export function createDraftRecovery(now=Date.now){
       if(issue.severity==='warning')continue;
       const ids=issue.shotIds?.length?issue.shotIds:[issue.entryId??issue.packet];
       for(const id of ids){
-        const fingerprint=digest([issue.code??issue.message,issue.section,id,issue.path]);
+        const fingerprint=issue.code==='BRIEF_CHANGED'?issue.code:digest([issue.code??issue.message,issue.section,id,issue.path]);
         if(counts.has(fingerprint))continue;
         const count=prior&&time-prior.time<300000?(prior.counts.get(fingerprint)??0)+1:1;
         counts.set(fingerprint,count);
@@ -91,7 +91,7 @@ export function createDraftRecovery(now=Date.now){
     recent.delete(key);
     if(recent.size>=96)recent.delete(recent.keys().next().value);
     recent.set(key,{counts,time,opening});
-    const stopRetry=attempts>=3;
+    const stopRetry=attempts>=3||attempts>=2&&repeat?.code==='BRIEF_CHANGED';
     const recovery={attempts,stopRetry,...(repeat?{repeat}:{})};
     const repair=phase==='compile'&&issues.some(i=>i.code==='CGI_HOOK_TOO_LATE'&&i.severity!=='warning')&&openingRepair(story);
     if(repair&&!stopRetry)recovery.openingRepair=repair;
@@ -100,11 +100,20 @@ export function createDraftRecovery(now=Date.now){
       const errors=issues.filter(i=>i.severity!=='warning');
       return {status:'needs_revision',canPrepare:false,recovery,stopRetry:true,
         quality:{readyForReview:false,issues:errors.slice(0,3)},remainingErrors:Math.max(0,errors.length-3),
-        notice:'同一问题连续出现三次。草稿已保留，本轮停止重试。只简述阻塞和未生成状态，勿复述时间线、要求回复继续或弹窗追问。'};
+        notice:'同一问题反复出现。草稿已保留，本轮停止重试。只简述阻塞和未生成状态，勿复述时间线、要求回复继续或弹窗追问。'};
     }
     if(stopRetry&&phase==='write'){
       const {retry,nextTool,nextPatch,...paused}=result;
       return {...paused,recovery,notice:'同一写入问题已连续出现三次。停止自动重试，保留当前草稿，简述阻塞原因。'};
+    }
+    if(phase==='compile'&&repeat?.code==='ART_DIRECTION_REQUIRED'){
+      recovery.strategy='replace_field';
+      return {...result,recovery,notice:'仅用 nextPatch 一次补齐商业美术整段，禁止反复清空或修改风格。'};
+    }
+    if(phase==='compile')recovery.strategy='rebuild_affected_section';
+    if(phase==='write'&&result.nextPatch){
+      recovery.strategy='single_field';
+      return {...result,recovery,nextTool:'cgi_director_draft_patch',notice:'同一字段第二次写入失败，改用 nextPatch 单独修正，勿重发整批。'};
     }
     const redesign=phase==='compile'&&repeat.entryId&&redesignCodes.has(repeat.code);
     if(redesign&&repeat.code==='CGI_HOOK_TOO_LATE'&&repair){

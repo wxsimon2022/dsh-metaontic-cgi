@@ -14,7 +14,7 @@ MetaOntic CGI is a DeepSeek Harness (DSH) plugin for CGI product ads. It plans s
 
 ## 15 秒广告可以安排几个镜头？
 
-常规 15 秒 CGI 商品广告建议 6–8 镜，优先 7 镜。可以指定镜数、慢节奏或一镜到底。多个镜头可以合在一个生成段内，实际分段取决于渠道时长限制和可用切点。详见[分镜节奏规则](https://github.com/wxsimon2022/dsh-metaontic-cgi/blob/master/src/businesses/director/shot-pacing.js)。
+目前视频固定 15 秒。CGI 商品广告建议 6–8 镜，优先 7 镜。可以指定镜数、慢节奏或一镜到底。所有镜头在同一生成段内完成。详见[分镜节奏规则](https://github.com/wxsimon2022/dsh-metaontic-cgi/blob/master/src/businesses/director/shot-pacing.js)。
 
 ## 可以先看关键帧再决定是否生成视频吗？
 

@@ -8,7 +8,7 @@ const arr=(items,maxItems)=>({type:'array',items,maxItems});
 export const requestSchema=object({
   scene:{type:'string',enum:SCENES},subject:str,goal:str,
   audience:str,style:{type:'string',description:'仅保留用户明确提出的风格；未指定时省略。导演自主构思的美术和摄影风格填 treatment.visualStyle，不写入 request.style。'},origin:{type:'string',description:'仅提取用户明确的商品产地/来源地，包括商品名中的已明确地域；不要猜测或扩写未知地理。'},platform:{type:'string',enum:['short_feed','widescreen','unspecified']},
-  durationSeconds:{...int,description:"仅用户明确指定或之前实际确认的片长（整秒）；未指定必须省略，由简报弹窗确认，禁止填默认15秒。"},ratio:str,resolution:str,generateAudio:bool,
+  durationSeconds:{...int,description:"仅用户明确指定或之前实际确认的片长（整秒）；未指定请省略，当前制作固定15秒，其他时长须先确认调整。"},ratio:str,resolution:str,generateAudio:bool,
   visualApproach:{type:'string',enum:VISUAL_APPROACHES,description:'仅提取用户明确选择的视觉风格；未明确省略，由简报推荐 CGI 或对应摄影方式。'},
   campaignType:{type:'string',enum:CAMPAIGN_TYPES,description:'按用户传播目标提取类型；不额外向普通用户询问。'},
   productFidelity:{type:'string',enum:['creative_allowed','reference_required'],description:'仅在用户明确要求严格还原具体实物时选 reference_required；普通真实摄影风格不强制参考。'},

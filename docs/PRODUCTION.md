@@ -48,8 +48,10 @@ UI 未保存密钥时支持上述新的 CGI 环境变量和直接宿主配置；
 - 8–15 秒默认产品 CGI：以商品独特特征设计主运动，商品事件预算不少于40%，长静止和过长显式末镜留停会阻止审核；明确慢节奏/极简/长镜头保留创作自由。实际效果仍需真实成片审查，不保证生成模型严格执行。
 - cgi_director_brief 为只读、无渠道网络/计费工具，输入同一个 Agent 从对话提取的主体、目标、题材、真实用户事实/硬约束、逐字台词和未决冲突。只传用户已经明确的制作规格；不把推断写成用户决策。
 - 所有提问统一使用宿主弹窗。参考素材歧义、改稿澄清等使用 ask_user_question。生产工具 cgi_video_prepare_draft 在同一弹窗中单选确认方案和模式，空选、取消、超时或无效时保留草稿并暂停。仅明确要求只保存时传 saveOnly=true，不自动进入审核。规格、审核、费用等使用对应的专用工具，普通选择不能代替独立授权。已明确的内容不重复询问。
-- 视频时长和画幅均由用户明确选择；缺失时宿主弹窗询问，两个字段都缺失时合并为一次问答。时长优先提供5、10、15秒中当前单段支持的选项，实际可用范围和其他合法整秒以渠道为准。无法取得有效选择时返回 DURATION_CHOICE_REQUIRED / RATIO_CHOICE_REQUIRED，暂停相关步骤，禁止改用正文询问，不默认15秒或比例。480p及原生音频仍根据内容与能力推荐，明确要求优先；不支持规格集中返回 blockers，不静默替换。已保存项目使用原冻结规格；旧项目原始简报未记录时长，重新编译需要用户确认。无法读取合法渠道配置仍允许设计草案，不能提交制作。
-- 返回 request、decision、sources（user_stated / director_proposed / user_choice_required）、ratioOptions、durationOptions、ratioSelection、durationSelection、模型/能力、分段建议和警告。选择不等同于制作审核/费用授权。同一当前创作通过稳定会话标识记住实际选择，补资料、轮次变化、并发调用不重复询问。briefMode=new 独立新片；continue 当前创作；reselect 重新选择画幅、reselect_duration 重新选择时长、reselect_both 重新选择两者（各自在用户明确要求且未指定值时使用）。重新选择一个参数保留另一个已确认值。状态仅在当前插件会话进程中维护，不从历史作品推断新片规格。取消、无效答复或宿主不可用不自动代选，也不立即重复弹窗。缺少时长或画幅的方案无法编译或保存。canPrepare 仅说明配置与简报允许保存草案，不代表渠道已探活或用户已审核。
+- 自然摄影先合写视听设定，再补主体、场景、剪辑和普通镜头。单主体可用 cgi_director_draft_shot，省略 CGI 动态事件和效果。编译自然摄影草稿时排除不适用的特效模块，明确要求参考风格时保留参考迁移。商业 CGI 保留创意、动态和美术校验。
+- cgi_director_draft_batch 支持 section=bundle，合写最多 8 对带模块前缀的基础字段，如 treatment.visualStyle 与 style.palette。一次失败整批回滚。反复失败时按 nextPatch 定点修正，stopRetry 时保留草稿并暂停，不能改动原始需求来通过校验。
+- 新视频固定单段 15 秒，不询问时长。明确指定其他长度时先弹窗确认是否改为 15 秒。渠道不支持单段 15 秒时暂停。历史任务可继续查状态、取件，其他时长不能重新提交。
+- 已明确画幅直接采用，否则由宿主弹窗选择。未选暂停，不在正文追问。briefMode=new 新建，continue 继续，reselect 重选画幅。简报 sources.durationSeconds 为 fixed 或 user_stated。规格确认不代表审核或费用授权。
 - 新制作方案通过 cgi_director_draft_open 从当前导演简报建立草稿（传 title、hook、development、ending），如仅传标题则用 cgi_director_draft_outline 补三句画面，每段最多 160 字。重复调用保留已有脚本。再用 cgi_director_draft_batch 或 cgi_director_draft_patch 分字段写入 treatment 与完整 storyboard，cgi_director_compile_draft 返回 previewDigest，cgi_video_prepare_draft 只传同一 draftId 及 previewDigest（P3 编译预览摘要）；六项 treatment 为核心表达、开场、发展、结尾、视觉风格及声音设计。实际规格按当前 route 重新推荐并校验一致性；source 与 decision 由服务端计算。未决冲突不保存，台词按原文及顺序检查（说话人文本须明确出现在相应台词前；不等同于真实音色/口型审核）。台词时长仅作粗略提示。
 - 方案摘要包含导演核心表达及推荐规格，Agent 先展示面向用户的核心创意、规格、分镜、原始台词/声音和参考素材用途，再通过 cgi_video_review 一次确认内容和规格；cgi_video_submit 仍单独取得本段费用授权。新简报及创意归入生产 digest，改稿不会沿用旧审核。P1 已保存项目继续支持查询、审核和提交，新制作须按 P4 契约。
 - 当前仅生成独立片段，长片无法保证合成；只写剧本/分镜/提示词时不触发视频生成。

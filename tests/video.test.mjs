@@ -264,3 +264,22 @@ test('代理虚拟地址只允许固定 TOS 签名成片地址，拒绝混合内
     cb({statusCode:302,destroy(){}});return {on(){}};
   }}),{code:'MEDIA_HTTP',status:302});
 });
+
+test('生产模式拒绝其他时长的旧稿审核和提交，保留已提交任务查询',async t=>{
+  const f=await fixture(t);
+  const old=spec();
+  old.plan.totalDurationMs=old.plan.shots[1].endMs=old.plan.segments[0].endMs=10000;
+  const {projectId:id}=await f.service.prepare(old,owner);
+  let asked=0;
+  const service=createVideoService({store:f.store,configSource:cfg,enforceDuration:true,
+    ask:async()=>{asked++;return {approved:false};},
+    clientFactory:()=>({query:async()=>({id:'task-1',status:'running'})})});
+  await assert.rejects(service.prepare(old,owner),/15 秒/);
+  await assert.rejects(service.review(id,owner,exec),/15 秒/);
+  await f.service.review(id,owner,exec);
+  await assert.rejects(service.submit(id,'seg1',owner,exec),/15 秒/);
+  assert.equal(asked,0);
+  await f.service.submit(id,'seg1',owner,exec);
+  await f.service.status(id,'seg1',owner,exec);
+  assert.equal((await service.status(id,'seg1',owner,exec)).status,'segments_succeeded');
+});

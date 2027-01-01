@@ -31,14 +31,15 @@ for(const [key,path] of Object.entries(effectFields)){
 }
 export const shotSchema={type:'object',additionalProperties:false,properties,
   required:['draftId','shotNo','subjectId','role','purpose','action','exitState','size','angle','movement','path',
-    'composition','focus','subjectMotion','viewerEffect','emotion','kind','carrier','trajectory','tempo','midState']};
-export function shotBatch(input){
+    'composition','focus','subjectMotion','viewerEffect','emotion']};
+const motionRequired=['kind','carrier','trajectory','tempo','midState'];
+export function shotBatch(input,photo=false){
   const fail=(message,large=false)=>{throw new DraftFieldError([{code:large?'DRAFT_LIMIT':'DRAFT_PACKET',message}],true,large);};
   // applyPacket splits at field boundaries within the same transaction.
   const maxBytes=Math.min(7680,draftBatchLimits.bytes);
   if(Buffer.byteLength(JSON.stringify(input))>maxBytes)fail('单镜超过 '+maxBytes+' UTF-8 字节，请按模块拆写',true);
-  for(const key of shotSchema.required)if(!Object.hasOwn(input,key))fail('单镜缺少 '+key);
-  if(!Object.hasOwn(input,'element')){
+  for(const key of photo?shotSchema.required:[...shotSchema.required,...motionRequired])if(!Object.hasOwn(input,key))fail('单镜缺少 '+key);
+  if(!photo&&!Object.hasOwn(input,'element')){
     if(!Object.hasOwn(input,'effectElement'))fail('单镜缺少 element，合写效果可沿用 effectElement');
     input={...input,element:input.effectElement};
   }
@@ -46,7 +47,7 @@ export function shotBatch(input){
     fail('action 过长，请单独填写 visibleChange');
   const values={shot:{subjectIds:[input.subjectId],'beat.roles':[input.role]},motionEvent:{}};
   const effectKeys=Object.keys(effectFields);
-  if(effectKeys.some(key=>Object.hasOwn(input,key))){
+  if(!photo&&effectKeys.some(key=>Object.hasOwn(input,key))){
     const missing=effectKeys.filter(key=>!Object.hasOwn(input,key));
     if(missing.length)fail('合写效果缺少 '+missing.join('、')+'。补齐或将效果分开写入。');
     values.effect={};
@@ -56,7 +57,8 @@ export function shotBatch(input){
       fail('只传已定义的单层镜头字段，请核对 '+key);
     if(key==='secondRole')values.shot['beat.roles'].push(v);
     const field=fields.get(key);
-    if(field)values[field.section][field.path]=v;
+    if(field&&(!photo||field.section==='shot'))values[field.section][field.path]=v;
   }
+  if(photo)delete values.motionEvent;
   return {draftId:input.draftId,packets:Object.entries(values).map(([section,values])=>({section,shotNo:input.shotNo,values}))};
 }

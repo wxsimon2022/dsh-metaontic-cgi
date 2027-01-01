@@ -28,7 +28,8 @@ import {createVisualHost} from './visual-host.js';
 import {createMaterials} from './materials.js';
 import {createStore,sessionOwner} from '../businesses/video/store.js';
 import {registerVideoPlayback} from './video-playback.js';
-import {recommendBrief,durationSupported} from '../businesses/director/brief.js';
+import {VIDEO_SECONDS,durationNotice} from '../businesses/video/planning.js';
+import {recommendBrief,durationSupported,explicitGoalDuration} from '../businesses/director/brief.js';
 import {resolveConfig} from '../providers/seedance/config.js';
 import {askVideoSpecs} from './brief-question.js';
 import {createBriefSelection} from './brief-selection.js';
@@ -119,7 +120,8 @@ export function makeTools(ctx,config={},dependencies={}) {
       const legacy=Object.hasOwn(args,method==='batch'?'packets':'fields');
       const single=flat&&!legacy&&method!=='outline';
       const result=guideResult(owner,method==='concepts'?drafts.patch(conceptPacket(args,drafts.read(args.draftId,owner)),owner):
-        method==='shot'?drafts.batch(shotBatch(args),owner):
+        method==='shot'?drafts.batch(shotBatch(args,drafts.isPhoto?.(args.draftId,owner)),owner):
+        single&&method==='batch'&&args.section==='bundle'?drafts.batch(flatInput(method,args),owner):
         single?drafts.patch(flatInput(method,args),owner):drafts[method](args,owner));
       if(result.committed&&result.scriptPreview?.kind==='outline'){
         const id=intent.creationId?.(exec);
@@ -153,7 +155,7 @@ export function makeTools(ctx,config={},dependencies={}) {
         }
         if(method==='concepts')Object.assign(error.result,{retry:'revise_concepts',notice:'未写入新候选。按提示补足依据或修正方案，已有候选用 visualDesign 局部修改。'});
         if(method==='shot')Object.assign(error.result,{retry:'split_request',nextTool:'cgi_director_draft_batch',
-          notice:'该镜未写入。按同一 shotNo 分开写 shot 和 motionEvent，长文用单字段续写。'});
+          notice:drafts.isPhoto?.(args.draftId,owner)?'该镜未写入。只补 shot 的报错字段，不填动态事件或特效。':'该镜未写入。按同一 shotNo 分开写 shot 和 motionEvent，长文用单字段续写。'});
         if(method==='outline')Object.assign(error.result,{retry:'resend_outline',notice:'初稿未写入。只修正报错字段，保留其他原句，重发扁平初稿。'});
         return recovery.track(owner,args.draftId,'write',error.result);
       }
@@ -220,9 +222,9 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_brief',
-      description:'生成结构化导演简报。画幅与时长首次缺失时合并弹窗；同一创作补资料、重试、跨轮继续、改稿请传 briefMode=continue，沿用真实已确认规格，不重复询问。真正开始独立新片传 new；用户主动要求未明确值的重新选择时，画幅 reselect、时长 reselect_duration、两者 reselect_both。明确时长和比例直接传 durationSeconds/ratio，不需要弹窗；无有效选择暂停，不转正文询问。其他缺失规格由工具推荐，商品简报返回 productCognition 非阻塞认知策略，分别返回传播目的 creativeDirection 与视觉表现 visualDirection（商品宣传大片/广告默认 CGI 商业广告，真实产地品牌可混合实景；明确纪实或介绍等优先对应意图）。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
+      description:'生成结构化导演简报。视频固定单段15秒，缺画幅才弹窗；同一创作补资料、重试、跨轮继续、改稿请传 briefMode=continue，沿用真实已确认规格，不重复询问。真正开始独立新片传 new；用户主动要求未明确值的重新选择时，画幅 reselect。明确比例直接传 ratio，不需要弹窗；无有效选择暂停，不转正文询问。其他缺失规格由工具推荐，商品简报返回 productCognition 非阻塞认知策略，分别返回传播目的 creativeDirection 与视觉表现 visualDirection（商品宣传大片/广告默认 CGI 商业广告，真实产地品牌可混合实景；明确纪实或介绍等优先对应意图）。仅传用户明确给出的规格；保留主体、事实、硬约束、逐字台词及待澄清矛盾。只读，不生成、不计费、不取得制作授权。',
       timeoutMs:300000,
-      parameters:object({...requestSchema.properties,briefMode:{type:'string',enum:['new','continue','reselect','reselect_duration','reselect_both'],description:'新独立创作=new；继续=continue；明确要求重新选择画幅=reselect、时长=reselect_duration、两者=reselect_both（未给具体值时）。默认识别同一当前创作。'}},requestSchema.required),
+      parameters:object({...requestSchema.properties,briefMode:{type:'string',enum:['new','continue','reselect'],description:'新独立创作=new；继续=continue；明确要求重新选择画幅=reselect（未给具体值时）。默认识别同一当前创作。'}},requestSchema.required),
       async execute(args,exec){
         guard(exec,ctx);
         let resolved=null;
@@ -238,13 +240,32 @@ export function makeTools(ctx,config={},dependencies={}) {
         if(unconfirmedOrigin)delete request.origin;
         let popupMs=0;
         const startPopup=()=>performance.startPopup?.(ms=>{popupMs=ms;});
-        let brief=recommendBrief(intent.inheritReferenceStyle(exec,request,briefMode),route??null);
+        const inherited=intent.inheritReferenceStyle(exec,request,briefMode);
+        const literal=flat?explicitGoalDuration(inherited.goal):null;
+        const fixed=flat&&inherited.durationSeconds===undefined&&literal===null;
+        if(flat){
+          const conflict=[inherited.durationSeconds,literal].some(n=>n!=null&&n!==VIDEO_SECONDS);
+          if(conflict||route&&(route.minSeconds>VIDEO_SECONDS||route.maxSeconds<VIDEO_SECONDS)){
+            const message=conflict?'当前仅支持 15 秒视频。请先通过弹窗确认是否改为 15 秒，未确认前暂停制作。':durationNotice;
+            const blocked=recommendBrief(inherited,route??null);
+            blocked.blockers=[{code:conflict?'FIXED_DURATION':'UNSUPPORTED_DURATION',message}];
+            if(!exec.signal?.aborted)intent.capture(exec,blocked,turn,briefMode);
+            return {canPrepare:false,blockers:blocked.blockers,durationOptions:[VIDEO_SECONDS],nextStep:message};
+          }
+          inherited.durationSeconds=VIDEO_SECONDS;
+        }
+        let brief=recommendBrief(inherited,route??null);
         const {ratio:ratioSelection,durationSeconds:durationSelection}=await selections.resolve({owner:sessionOwner(exec),request:brief.request,startPopup,
-          ratioOptions:brief.ratioOptions,durationOptions:brief.durationOptions,durationSupported:n=>durationSupported(n,route??null),turn,mode:briefMode,exec,restored:intent.restoreSpecs?.(exec,brief.request,briefMode)});
+          ratioOptions:brief.ratioOptions,durationOptions:flat?[VIDEO_SECONDS]:brief.durationOptions,durationSupported:n=>(!flat||n===VIDEO_SECONDS)&&durationSupported(n,route??null),turn,mode:briefMode,exec,restored:intent.restoreSpecs?.(exec,brief.request,briefMode)});
         const confirmed={...(ratioSelection.ratio!==undefined?{ratio:ratioSelection.ratio}:{}),
           ...(durationSelection.durationSeconds!==undefined?{durationSeconds:durationSelection.durationSeconds}:{})};
         if(Object.keys(confirmed).some(k=>confirmed[k]!==brief.request[k]))
           brief=recommendBrief({...brief.request,...confirmed},route??null);
+        if(flat)brief.durationOptions=[VIDEO_SECONDS];
+        if(fixed){
+          brief.sources.durationSeconds='fixed';
+          if(durationSelection.status==='user_stated')durationSelection.status='fixed';
+        }
         const referenceStyleProfile=brief.request.referenceStyleProfileId?referenceAnalysis.lookup(sessionOwner(exec),brief.request.referenceStyleProfileId):null;
         if(brief.request.referenceStyleProfileId&&!referenceStyleProfile)
           brief.blockers.push({code:'REFERENCE_STYLE_PROFILE_UNAVAILABLE',message:'当前会话无法核实参考风格档案，请重新解析用户选定的参考视频。'});
@@ -343,7 +364,7 @@ export function makeTools(ctx,config={},dependencies={}) {
       execute(args,exec){return writeDraft('concepts',args,exec);}
     },{
       name:'cgi_director_draft_shot',output:draftWriteOutput,
-      description:'单主体 CGI 新镜优先使用。每次按 shotNo 一并暂存画面、摄影、节拍和动态事件，顶层标量，最多 7680 UTF-8 字节，尽量精简。subjectId 传本镜已建主体，role 与可选 secondRole 为节拍角色。逐镜给 endMs 和 exitState，首镜给 entryState，后续给 transitionIn、transitionDetail、via、connection，非连续切镜补 entryState。visibleChange 同 action 时省略。运动给 turnMs、driver、response，静止写 holdReason。开场和高潮合写时 element 同 effectElement 可省略。优先同时写 effectTechnique、effectElement、effectMotion、effectStart、effectEnd、effectGuard 六项，超限时整组另写 effect。多主体或修改用 batch/patch。失败整镜回滚，不生成、不收费。',
+      description:'单主体新镜使用。自然摄影仅填画面、摄影、节拍，省略 kind、动态事件和效果。CGI 要求 kind、carrier、trajectory、tempo、midState。每次按 shotNo 一并暂存画面、摄影、节拍和动态事件，顶层标量，最多 7680 UTF-8 字节，尽量精简。subjectId 传本镜已建主体，role 与可选 secondRole 为节拍角色。逐镜给 endMs 和 exitState，首镜给 entryState，后续给 transitionIn、transitionDetail、via、connection，非连续切镜补 entryState。visibleChange 同 action 时省略。运动给 turnMs、driver、response，静止写 holdReason。开场和高潮合写时 element 同 effectElement 可省略。优先同时写 effectTechnique、effectElement、effectMotion、effectStart、effectEnd、effectGuard 六项，超限时整组另写 effect。多主体或修改用 batch/patch。失败整镜回滚，不生成、不收费。',
       parameters:shotSchema,execute(args,exec){return writeDraft('shot',args,exec);}
     }]:[]),
     {
@@ -400,7 +421,12 @@ export function makeTools(ctx,config={},dependencies={}) {
         try{
           drafts.assertCreation?.(draftId,owner,intent.creationId?.(exec));
           draft=drafts.read(draftId,owner,{production:true});
-          const motion=draft.storyboard.visualDesign?.motionDesign;
+          const design=draft.storyboard.visualDesign;
+          if(design&&!design.artDirection?.trim()&&flat)return finish({status:'needs_revision',canPrepare:false,
+            quality:{readyForReview:false,issues:[{code:'ART_DIRECTION_REQUIRED',severity:'error',section:'visualDesign',path:'artDirection',
+              message:'请补全商业美术中的材质、光线和空间，保留当前简报。'}]},
+            nextTool:'cgi_director_draft_patch',nextPatch:{draftId,section:'visualDesign',path:'artDirection'}});
+          const motion=design?.motionDesign;
           if(motion){
             const missing=parts.motionArt.required.filter(key=>!motion.art?.[key]?.trim());
             if(missing.length)return finish({status:'needs_revision',canPrepare:false,quality:{readyForReview:false,
@@ -427,7 +453,12 @@ export function makeTools(ctx,config={},dependencies={}) {
           };
           const result=previewSource(draft,includePrompts,exec,true,compact);
           return result?.then?result.then(complete):complete(result);
-        }catch(error){return finish(storyboardLayoutFailure(error));}
+        }catch(error){
+          if(flat&&error.code==='BRIEF_CHANGED')return finish({status:'needs_revision',canPrepare:false,
+            quality:{readyForReview:false,issues:[{code:error.code,severity:'error',path:error.field,
+              message:'草稿与当前简报不匹配，停止修改旧稿。请从当前简报恢复匹配的草稿，禁止自行更改用户目标或视觉风格。'}]}});
+          return finish(storyboardLayoutFailure(error));
+        }
       },
     },
     {

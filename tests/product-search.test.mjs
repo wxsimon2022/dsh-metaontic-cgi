@@ -117,3 +117,20 @@ test('同会话的渠道计费冷却覆盖不同商品，设置页只向宿主�
   assert.doesNotMatch(searchStatusText((await check('owner')).value),/402/);
   assert.deepEqual(calls,['search']);
 });
+
+test('402 冷却期内备用恢复后只弹窗授权备用，不重试主搜索',async()=>{
+  const calls=[],service=mock(calls),provider=service.searchProviders.get(official);
+  service.search=()=>{calls.push('primary');throw Error('HTTP 402');};
+  provider.ready=()=>false;
+  const research=createProductResearch(()=>service,{ask:()=>{calls.push('popup');return {approved:true};}});
+  const failed=await research.search(args,'owner',exec,1);
+  assert.equal(failed.backupDiagnosis.reason,'credentials');
+  const report=await research.check(exec);
+  assert.equal(report.primary.balanceStatus,'unknown');
+  assert.ok(report.primary.cooldownSeconds>0);
+  provider.ready=()=>true;
+  const result=await research.search(args,'owner',exec,2);
+  assert.equal(result.fallback,'used');
+  assert.equal(result.status,'found');
+  assert.deepEqual(calls,['primary','popup','民勤人参果 测试品种 品种 外观']);
+});

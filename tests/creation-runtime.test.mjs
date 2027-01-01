@@ -37,7 +37,7 @@ test('重启后恢复当前创作规格、原始事实、草稿，跨会话及�
     const tools=makeTools({get(n){if(n==='userQuestions')throw Error('不应弹窗');return null;}}, {},{productionTools:true,store,intent,drafts,configSource:()=>cfg});
     return {run:(name,args,ex=e)=>tools.find(t=>t.name===name).execute(args,ex),intent,drafts};
   }
-  const r=runtime(),request={scene:'agriculture',subject:'测试蜜瓜',goal:'商品广告',ratio:'9:16',durationSeconds:10,facts:['用户描述原图黄色'],constraints:['不展示内部']};
+  const r=runtime(),request={scene:'agriculture',subject:'测试蜜瓜',goal:'商品广告',ratio:'9:16',durationSeconds:15,facts:['用户描述原图黄色'],constraints:['不展示内部']};
   const first=await r.run('cgi_director_brief',request);
   assert.ok(first.creationId);assert.equal(first.canPrepare,true);
   const d=r.run('cgi_director_draft_open',{title:'测试',compact:false});assert.equal(r.drafts.compactMode(d.draftId,sessionOwner(e)),true);
@@ -49,8 +49,8 @@ test('重启后恢复当前创作规格、原始事实、草稿，跨会话及�
     {type:'turn/start',seq:2}];
   const next=runtime(),continued=await next.run('cgi_director_brief',{scene:request.scene,subject:request.subject,goal:request.goal,briefMode:'continue'},resumed);
   assert.match(continued.modelNotice,/分组权限/);assert.doesNotMatch(JSON.stringify(continued),/private-request-id/);
-  assert.equal(continued.creationId,first.creationId);assert.equal(continued.request.ratio,'9:16');assert.equal(continued.request.durationSeconds,10);
-  assert.equal(continued.durationSelection.reused,true);assert.deepEqual(continued.request.constraints,request.constraints);
+  assert.equal(continued.creationId,first.creationId);assert.equal(continued.request.ratio,'9:16');assert.equal(continued.request.durationSeconds,15);
+  assert.equal(continued.durationSelection.status,'fixed');assert.deepEqual(continued.request.constraints,request.constraints);
   assert.equal(continued.resumableDraft.draftId,d.draftId);assert.match(continued.resumeHint,/切换对话模型/);
   const status=next.run('cgi_director_draft',{action:'status',draftId:d.draftId},resumed);
   assert.deepEqual(status.lastWrite,{section:'treatment',paths:['hook']});
@@ -129,4 +129,82 @@ test('校验未通过的同一输入只编译一次，改稿立即失效，不�
   event.element=element;
   assert.equal(cache.run('owner',s,cfg.route).spec.quality.readyForReview,true);
   assert.equal(cache.stats().misses,2);
+});
+
+test('生产简报固定 15 秒，只问画幅，明确其他片长或渠道上限不足则暂停',async()=>{
+  const calls=[];
+  const ctx={get:name=>name==='userQuestions'?{ask:async({questions})=>{
+    calls.push(questions.map(q=>q.id));
+    return {answers:[{id:'cgi_ratio',selected:[questions[0].options[0].label]}]};
+  }}:undefined};
+  const tools=makeTools(ctx,{},{productionTools:true,configSource:()=>cfg});
+  const run=(args,all=tools)=>all.find(t=>t.name==='cgi_director_brief').execute({
+    scene:'agriculture',subject:'民勤人参果',goal:'生成视频',...args},exec('fixed',1));
+  const result=await run({});
+  assert.equal(result.canPrepare,true);
+  assert.equal(result.request.durationSeconds,15);
+  assert.equal(result.sources.durationSeconds,'fixed');
+  assert.deepEqual(result.durationOptions,[15]);
+  assert.equal((await run({goal:'生成一个30S的民勤人参果视频'})).blockers[0].code,'FIXED_DURATION');
+  assert.equal((await run({durationSeconds:5})).canPrepare,false);
+  const short=makeTools(ctx,{},{productionTools:true,configSource:()=>resolveConfig({apiKey:'offline',maxSeconds:10},{})});
+  assert.equal((await run({},short)).blockers[0].code,'UNSUPPORTED_DURATION');
+  assert.deepEqual(calls,[['cgi_ratio']]);
+});
+
+test('自然摄影合写视听，单镜无需 CGI 事件，误传效果不污染镜头',async()=>{
+  const e=exec('photo',1),drafts=createDirectorDrafts();
+  const tools=makeTools({},{},{productionTools:true,drafts,configSource:()=>cfg});
+  const run=(name,args)=>tools.find(t=>t.name==='cgi_director_'+name).execute(args,e);
+  const brief=await run('brief',{scene:'agriculture',goal:'生成一个15S的民勤人参果视频',subject:'民勤人参果',ratio:'16:9'});
+  assert.equal(brief.visualDirection.approach,'natural');
+  const s=exampleStory(),{hook,development,ending}=s.creative.treatment;
+  const {draftId}=run('draft_open',{title:'清晨的果园',hook,development,ending});
+  const read=()=>drafts.read(draftId,sessionOwner(e));
+  const batch={draftId,section:'bundle',path1:'treatment.coreMessage',value1:'晨光下的果实',path2:'style.palette',value2:'暖黄与浅绿'};
+  assert.equal(run('draft_batch',{...batch,path3:'style.unknown',value3:'错'}).committed,false);
+  assert.equal(read().creative.treatment.coreMessage,undefined);
+  assert.equal(run('draft_batch',batch).committed,true);
+  assert.equal(read().storyboard.visualBible.style.palette,batch.value2);
+  assert.equal(read().creative.treatment.coreMessage,batch.value1);
+  const {id,startMs,subjectIds,beat,camera,...rest}=s.storyboard.shots[0];
+  const {roles,...details}=beat;
+  const input={draftId,shotNo:1,subjectId:'fruit',role:roles[0],...rest,...details,...camera};
+  assert.equal(run('draft_shot',input).committed,true);
+  assert.equal(run('draft_shot',{...input,effectTechnique:'particles',kind:'hold'}).committed,true);
+  assert.equal(run('draft_patch',{draftId,section:'visualDesign',path:'artDirection',text:' '}).status,'retained');
+  assert.equal(read().storyboard.visualDesign,undefined);
+  assert.equal(read().storyboard.shots.length,1);
+  assert.equal(read().storyboard.shots[0].action,input.action);
+});
+
+test('商业美术拒绝空白覆盖，已写入的商业视觉保持不变',()=>{
+  const drafts=createDirectorDrafts(),request={scene:'product',subject:'茶叶',goal:'茶叶 CGI 广告',durationSeconds:15};
+  const {draftId}=drafts.open({title:'春茶',compact:true},request,'owner');
+  const patch=text=>drafts.patch({draftId,section:'visualDesign',fields:[{path:'artDirection',text}]},'owner');
+  patch('青绿茶叶，白瓷与窗边反光');
+  assert.throws(()=>patch('  '));
+  assert.equal(drafts.read(draftId,'owner').storyboard.visualDesign.artDirection,'青绿茶叶，白瓷与窗边反光');
+});
+
+test('恢复自然摄影旧稿时过滤未写完的 CGI 字段，保留正文及其断点',()=>{
+  const request={scene:'agriculture',subject:'民勤人参果',goal:'生成一个15S的民勤人参果视频',durationSeconds:15,ratio:'16:9'};
+  let snapshot;
+  const checkpoints={load:()=>structuredClone(snapshot),save:(_,owner,d)=>{snapshot=structuredClone(d);}};
+  const drafts=createDirectorDrafts({checkpoints});
+  const {draftId}=drafts.open({title:'果园',compact:true},request,'owner','original');
+  drafts.patch({draftId,section:'treatment',fields:[{path:'hook',text:'清晨',chunk:0,more:true}]},'owner');
+  snapshot.source.storyboard.visualDesign={artDirection:'残留'};
+  snapshot.fragments.push([JSON.stringify(['visualDesign','','artDirection']),{chunks:[{text:'残留',more:true}],done:false}]);
+  snapshot.lastWrite={section:'visualDesign',paths:['artDirection']};
+  const resumed=createDirectorDrafts({checkpoints});
+  const status=resumed.execute({action:'status',draftId},'owner');
+  assert.equal(status.unfinishedCount,1);
+  assert.equal(status.unfinished[0].section,'treatment');
+  assert.equal(status.sections.visualDesign,false);
+  assert.equal(snapshot.source.storyboard.visualDesign.artDirection,'残留');
+  resumed.patch({draftId,section:'treatment',fields:[{path:'hook',text:'果园',chunk:1}]},'owner');
+  const source=resumed.read(draftId,'owner');
+  assert.equal(source.creative.treatment.hook,'清晨果园');
+  assert.equal(source.storyboard.visualDesign,undefined);
 });

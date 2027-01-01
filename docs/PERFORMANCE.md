@@ -4,7 +4,7 @@
 
 调用只读工具 `cgi_performance_report` 查看 `planning`。仅统计当前会话在本次插件运行期保留的最近 8 个创作，不收集跨会话内容。
 
-- `timeline` 是可展示的完整时间轴，`reviewable` 是通过校验的方案。各自的 `completed` 为到达该阶段的创作数，`withinTarget` 为其中耗时不超过 180 秒的数量。未完成的创作不计入完成数。三分钟是观测目标，超时仍会继续创作。
+- `timeline` 是可展示的完整时间轴，`reviewable` 是通过校验的方案。各自的 `completed` 为到达该阶段的创作数，`withinTarget` 为其中耗时不超过 120 秒的数量。未完成的创作不计入完成数。两分钟是观测目标，超时仍会继续创作。
 - 规格弹窗的宿主等待时间单列为 `timeline.specPopupMs`。当发生过此等待，后续首次初稿、完整时间轴和可审核方案分别增加 `firstScriptExcludingSpecsMs`、`firstTimelineExcludingSpecsMs`、`firstPlanExcludingSpecsMs`。这些值仍含模型、工具和其他等待，原始总耗时和三分钟统计保持不变。
 - `checked` 按创作去重，只统计取得明确结果的编译校验。`firstPassed` 是首次即通过的创作数。`firstPassPercent` 无样本时为 null。重试次数可查看每次创作的 `checks.attempts`，后续通过不改写首次结果。
 - 单主体分镜可用 `cgi_director_draft_shot` 同时提交六个效果字段。整组省略时保留原效果，整组提交时与画面和动作一起写入。超出单镜体积限制时另用 effect 模块。创作内容仍需导演填写，系统不会凭空补写效果。
@@ -36,6 +36,6 @@
 
 用 `npm run --silent replay:director -- old.jsonl new.jsonl` 按文件顺序回放。DSH 的 `.zstd` 和 `.zst` 文件需要本机有 zstd 命令，也可以传入解压后的 JSONL 标准输入。每次简报输出一行汇总，不打印会话正文、商品、凭据或草稿 ID。
 
-- observed 统计录制时的工具调用、拒绝写入、宿主无损 JSON 错误，以及从当前轮开始到首稿、完整时间轴、可审核方案的毫秒数。未观察到的时间为 null。线上性能报告 planning.script 按 45 秒统计，时间轴与可审核方案按 180 秒统计。
+- observed 统计录制时的工具调用、拒绝写入、宿主无损 JSON 错误，以及从当前轮开始到首稿、完整时间轴、可审核方案的毫秒数。未观察到的时间为 null。线上性能报告 planning.script 按 45 秒统计，时间轴与可审核方案按 120 秒统计。
 - replay 只允许简报、建稿、草稿写入和编译。按已记录规格在独立内存草稿重建历史内容，跳过原先未提交的写入。重建时不强制历史分镜符合新建镜头的先后顺序，完整编译仍检查现行规则。无检索、附件读取、模型或付费调用。依赖外部证据的方案可能无法通过复验。
 - delta 为相邻两次历史观测的差值，负数表示耗时或次数减少。使用相同需求、规格、模型和素材条件采集新会话再比较。离线重放耗时不能代表模型生成速度。

@@ -75,18 +75,23 @@ export function createProductResearch(getWebService,{now=Date.now,timeoutMs=1200
     // Billing follows the session and provider across queries. Other
     // transient failures remain scoped to the original product and scene.
     const billingKey=JSON.stringify([owner,settings.channel,channel,provider,settings.fallback,'billing']);
-    if(failedAttempts.has(billingKey))return {...structuredClone(failedAttempts.get(billingKey).result),cached:true};
+    const billing=failedAttempts.get(billingKey);
+    // Recheck a newly enabled backup without calling the blocked primary.
+    // Never replay a declined prompt, even if the scene changes.
+    if(billing&&billing.result.fallback!=='unavailable')return {...structuredClone(billing.result),cached:true};
     const cooldownKey=JSON.stringify([key,'cooldown']);
-    if(failedAttempts.has(cooldownKey))return {...structuredClone(failedAttempts.get(cooldownKey).result),cached:true};
+    if(!billing&&failedAttempts.has(cooldownKey))return {...structuredClone(failedAttempts.get(cooldownKey).result),cached:true};
     if(pending.has(key))return pending.get(key);
     if(pending.size>=16)return unavailable('unavailable','RESEARCH_BUSY');
     const work=(async()=>{
       const request={query,maxResults:MAX_SOURCES,...(typeof provider==='string'&&provider?{llmProvider:provider}:{})};
-      const {result,status,code,...info}=await runSearch({service,request,settings,exec,ask,timeoutMs});
+      const primaryFailure=billing?{status:'failed',code:billing.result.code,diagnosis:billing.result.diagnosis}:undefined;
+      const {result,status,code,...info}=await runSearch({service,request,settings,exec,ask,timeoutMs,primaryFailure});
+      if(primaryFailure&&info.fallback==='unavailable')return {...structuredClone(billing.result),cached:true,backupDiagnosis:info.backupDiagnosis};
       if(status){
         const response=unavailable(status,code);
         if(info.diagnosis)response.notice=describeSearchFailure(info.diagnosis)+
-          (info.fallback==='unavailable'?'，备用渠道不可用':'')+'。'+response.notice;
+          (info.fallback==='unavailable'?'，备用渠道不可用（'+describeSearchFailure(info.backupDiagnosis)+'）':'')+'。'+response.notice;
         return {...response,...info};
       }
       const seen=new Set(),sources=[];
@@ -108,12 +113,13 @@ export function createProductResearch(getWebService,{now=Date.now,timeoutMs=1200
     pending.set(key,work);
     try{
       const result=await work;
+      if(result.cached)return result;
       if(failureKey&&['empty','failed'].includes(result.status))
         failedAttempts.set(failureKey,{expires:now()+TTL,result:structuredClone(result)});
-      for(const failure of [result.diagnosis,result.primaryFailure])
+      for(const failure of billing?[]:[result.diagnosis,result.primaryFailure])
         if(failure?.reason==='billing')billingUntil.set(failure.channel,now()+COOLDOWN);
-      if(result.diagnosis?.reason==='billing'&&result.fallback!=='used'&&result.fallback!=='declined')
-        failedAttempts.set(billingKey,{expires:now()+COOLDOWN,result:structuredClone(result)});
+      if(result.diagnosis?.reason==='billing'&&result.fallback!=='used')
+        failedAttempts.set(billingKey,{expires:billing?.expires??now()+COOLDOWN,result:structuredClone(result)});
       if(result.status==='failed'||result.code==='DSH_WEB_NOT_READY'||result.fallback==='declined')
         failedAttempts.set(cooldownKey,{expires:now()+COOLDOWN,result:structuredClone(result)});
       sweep();
@@ -125,7 +131,13 @@ export function createProductResearch(getWebService,{now=Date.now,timeoutMs=1200
     try{service=getWebService?.(exec);}catch{}
     const report=await inspectSearch(service,settings,exec);
     for(const entry of [report.primary,report.backup]){
-      if(entry&&billingUntil.get(entry.channel)>now())entry.recentBillingError=true;
+      if(entry){
+        entry.balanceStatus='unknown';
+        if(billingUntil.get(entry.channel)>now()){
+          entry.recentBillingError=true;
+          entry.cooldownSeconds=Math.ceil((billingUntil.get(entry.channel)-now())/1000);
+        }
+      }
     }
     return report;
   }

@@ -1,3 +1,5 @@
+import {photographyOnly} from '../businesses/director/visual-direction.js';
+import {recommendCreativeDirection} from '../businesses/director/creative-engine.js';
 import {writeInstructions} from './draft-contract.js';
 import {IDEA_FEATURE_ASPECTS} from '../businesses/director/product-idea.js';
 
@@ -95,11 +97,18 @@ export function createDraftGuide(sections,lists){
   function guide(source,previous){
     const index=stage(source);
     if(previous&&index<=stage(previous))return {};
+    const request=source.creative.request;
+    const intent=request?.goal&&recommendCreativeDirection(request).type;
+    if(intent&&photographyOnly(request,intent)){
+      const next=index===2?['editorial',...(intent==='standard'?[]:['campaign'])]:index<2?stages[index]:null;
+      return { ...(next?{fieldGuide:lookup({sections:next}).sections}:{}),
+        fieldHelp:'自然摄影只写真实画面和声音。单主体用 cgi_director_draft_shot，每镜只写画面、摄影和节拍，不写 kind、动态事件、效果或 visualDesign。末镜 endMs=15000，时间线完整后直接编译。'};
+    }
     const next=stages[index];
     return {
       ...(previous&&next?.includes('visualDesign')?featureSources(source.storyboard):{}),
       ...(next?{fieldGuide:lookup({sections:next}).sections}:{}),
-      fieldHelp:'单主体 CGI 新镜优先 cgi_director_draft_shot 合写 shot、motionEvent，开场与高潮可同时写齐六个 effect 字段。其他批量每次一个模块，visualDesign 按候选拆写，批量只用顶层 path1/value1、path2/value2 等成对标量，列表用 .0 等连续索引。高潮 effect.technique 沿用选中效果，motionEvent.element 可沿用同镜 effect.element。缺项用 cgi_director_draft_fields 定向查询，数组用数字索引，entryId 代替条目 ID；shot/effect/motionEvent 可改用同一 shotNo。'
+      fieldHelp:'单主体 CGI 新镜优先 cgi_director_draft_shot 合写 shot、motionEvent，开场与高潮可同时写齐六个 effect 字段。基础资料可用 bundle 合写，其他批量每次一个模块，visualDesign 按候选拆写，批量只用顶层 path1/value1、path2/value2 等成对标量，列表用 .0 等连续索引。高潮 effect.technique 沿用选中效果，motionEvent.element 可沿用同镜 effect.element。缺项用 cgi_director_draft_fields 定向查询，数组用数字索引，entryId 代替条目 ID；shot/effect/motionEvent 可改用同一 shotNo。'
     };
   }
   return {parameters,validate,lookup,guide};

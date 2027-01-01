@@ -1,3 +1,10 @@
+export const VIDEO_SECONDS=15;
+export const durationNotice='当前仅支持单段 15 秒视频。请使用支持该时长的渠道，按 15 秒重新规划。';
+export function assertVideoDuration(seconds,route,segments=1){
+  if(seconds!==VIDEO_SECONDS||segments!==1||route?.minSeconds>VIDEO_SECONDS||route?.maxSeconds<VIDEO_SECONDS)
+    throw Error(durationNotice);
+}
+
 // Minimum request count first; prefer user/storyboard cut points; remaining ties favor earlier long segments.
 export function planDurations(totalSeconds,{minSeconds=4,maxSeconds,preferredCutsSeconds=[]}={}){
   if(!Number.isInteger(totalSeconds)||totalSeconds<minSeconds||totalSeconds>300)throw Error('目标时长需为4–300整秒');

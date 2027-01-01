@@ -171,7 +171,7 @@ export function recommendBrief(input,route=null){
     const latin=(line.match(/[A-Za-z0-9]+(?:['-][A-Za-z0-9]+)*/g)??[]).length;
     return sum+cjk/4+latin/2.5+0.25;
   },0)):null;
-  if(speechBudget!==null&&decision.durationSeconds!==null&&speechBudget>decision.durationSeconds)warnings.push('原始台词粗略预算约 '+speechBudget+' 秒（不含表演停顿；非实际语速测量），超过目标片长。先集中确认延长或经用户同意修改原文，不能默默删词。');
+  if(speechBudget!==null&&decision.durationSeconds!==null&&speechBudget>decision.durationSeconds)warnings.push('原始台词粗略预算约 '+speechBudget+' 秒（不含表演停顿；非实际语速测量），超过目标片长。请通过弹窗征得用户同意后精简原文，不能默默删词。');
   if((request.dialogue.length||request.narration)&&!decision.generateAudio)block('DIALOGUE_AUDIO_CONFLICT','有用户原始台词却选择无原生音频；需明确是否取消台词、启用原生音频，或仅交付后期方案（插件当前不会自动配音/字幕）。');
   if(!route&&decision.durationSeconds!==null&&!durationSupported(decision.durationSeconds))block('UNSUPPORTED_DURATION','片长超出当前制作层4–300秒范围。');
   const creativeDirection=recommendCreativeDirection(request);

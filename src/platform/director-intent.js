@@ -90,7 +90,7 @@ export function createDirectorIntent({checkpoints=null}={}){
     for(const k of ['durationSeconds','ratio','resolution','generateAudio'])if(decision?.[k]!==active.decision[k])
       throw Error('当前制作规格与导演简报不一致：'+k+'；请保留用户目标或重新确认简报');
     for(const k of ['goal','scene','facts','constraints','dialogue','style','audience','visualApproach','campaignType','platform'])
-      if(digest(request[k]??null)!==digest(active.request[k]??null))throw Error('导演简报原始需求已变化：'+k+'；请重新确认简报');
+      if(digest(request[k]??null)!==digest(active.request[k]??null))throw Object.assign(Error('导演简报原始需求已变化：'+k+'；请重新确认简报'),{code:'BRIEF_CHANGED',field:k});
   }
   function assertSource(exec,source,route){
     const active=current(sessionOwner(exec));

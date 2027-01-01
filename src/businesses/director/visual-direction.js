@@ -34,6 +34,10 @@ export function recommendVisualDirection(request,intent){
 }
 const role=(s,r)=>s?.beat?.roles.includes(r)===true;
 const compact=v=>String(v??'').replace(/[\s，。！？、；：,.!?:;]/gu,'');
+// Natural photography has no CGI contract. Preserve explicit reference transfers.
+export function photographyOnly(request,intent){
+  return !request.referenceStyleRequired&&['natural','premium_live_action'].includes(recommendVisualDirection(request,intent).approach);
+}
 const generic=/^(?:高级感|大片感|科技感|视觉震撼|商业感|高级商业美术|动态特效|CGI特效|自然衔接|产品展示|保持一致|效果更好)$/iu;
 const dynamicEffect=e=>VISUAL_EFFECTS.includes(e?.technique)&&!['light_reveal','sensory_action','material_reveal'].includes(e.technique);
 export function missingOpeningEffect(story,duration){

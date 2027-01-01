@@ -157,6 +157,16 @@ function microStage(send,id,source){
  return packets;
 }
 
+function productionSource(){
+ const source=decisionSource();
+ const {request}=source.creative;
+ request.durationSeconds=15;
+ request.goal=request.goal.replace('10S','15S');
+ for(const shot of source.storyboard.shots){shot.startMs*=1.5;shot.endMs*=1.5;}
+ for(const event of source.storyboard.visualDesign.motionDesign.events)if(event.turnMs)event.turnMs*=1.5;
+ return source;
+}
+
 function decisionSource(){
  const source=applyCreativeLabFixture(applyMotionFixture(cgiStory()));
  const s=source.storyboard,[a,b,c]=s.visualDesign.creativeSelection.candidates;
@@ -465,7 +475,7 @@ test('批量草稿按字节分组，跨组失败回滚，超过总容量拒绝',
 });
 
 test('生产工具离线回归：拒绝错误写入后重试、编译、按摘要保存并读取',async t=>{
- const source=decisionSource();
+ const source=productionSource();
  const root=await mkdtemp(join(tmpdir(),'cgi-81-'));
  t.after(()=>rm(root,{recursive:true,force:true}));
  const local=context('production-choice');
@@ -561,7 +571,7 @@ test('10.0 新生产草稿提示逐案补项，修改胜案后可在编译前定
 });
 
 test('生产参数全链路无数组，扁平分镜从简报写入到冻结正文与原始方案一致',async()=>{
- const source=decisionSource(),drafts=createDirectorDrafts();
+ const source=productionSource(),drafts=createDirectorDrafts();
  const tools=new Map(makeTools({}, {},{productionTools:true,drafts,configSource:cfg}).map(t=>[t.name,t]));
  for(const [name,t] of tools)assert.doesNotMatch(JSON.stringify(t.parameters),/"type":"array"/,name);
  function scalarOnly(v){

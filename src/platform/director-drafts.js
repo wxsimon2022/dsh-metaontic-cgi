@@ -9,7 +9,7 @@ import {createDraftGuide} from './draft-guide.js';
 import {isDeepStrictEqual} from 'node:util';
 import {digest} from '../providers/seedance/config.js';
 import {recommendCreativeDirection} from '../businesses/director/creative-engine.js';
-import {recommendVisualDirection} from '../businesses/director/visual-direction.js';
+import {recommendVisualDirection,photographyOnly} from '../businesses/director/visual-direction.js';
 import {StoryboardLayoutError} from '../businesses/director/storyboard-layout.js';
 // Short, typed calls stage director source without repeating a giant JSON payload.
 // Drafts are session-local, bounded and ephemeral, never production projects.
@@ -258,7 +258,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
       }
       case 'status':{
         checkKeys(input,['action','draftId']);
-        const d=get(input.draftId,owner);
+        const d=activeView(get(input.draftId,owner));
         const script=d.compact?draftScript(scriptView(d.source),d.fragments):null;
         const pending=unfinished(d.fragments);
         return {...openSummary(d),...(script?{scriptPreview:script}:{}),
@@ -332,10 +332,28 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     }
     return warnings.length?{handoffWarnings:warnings}:{};
   }
+  const visualSections=new Set(['visualDesign','motionArt','effect','motionEvent','typographyPlan','referenceTransfer']);
+  function natural(d){
+    const request=d.source.creative.request;
+    return !!(d.modern&&d.compact&&request.goal&&photographyOnly(request,recommendCreativeDirection(request).type));
+  }
+  // Old compact drafts may have a partial CGI subtree. Retain the saved
+  // snapshot until a successful edit. Never change a frozen production plan.
+  function cleanPhoto(source,fragments){
+    delete source.storyboard.visualDesign;
+    for(const key of fragments.keys())if(visualSections.has(JSON.parse(key)[0]))fragments.delete(key);
+  }
   function needsConcept(d){
     if(!d.compact||!d.creationId||!d.source.creative.request.goal)return false;
     const request=d.source.creative.request,direction=recommendVisualDirection(request,recommendCreativeDirection(request).type);
     return direction.approach==='cgi_tvc'&&direction.commercialDesignRequired;
+  }
+  function activeView(d){
+    if(!d.source.storyboard.visualDesign||!natural(d))return d;
+    const view={...d,source:structuredClone(d.source),fragments:new Map(d.fragments)};
+    cleanPhoto(view.source,view.fragments);
+    if(visualSections.has(view.lastWrite?.section))delete view.lastWrite;
+    return view;
   }
   function openSummary(d){
     const summary=summarize(d.id,d.source);
@@ -363,7 +381,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
       const saved=checkpoints?.load('draft',owner);
       if(saved?.id&&!candidates.some(d=>d.id===saved.id))candidates.push({...saved,owner});
       const prior=candidates.find(d=>d.creationId===creationId&&d.source?.title===input.title&&digest(d.source?.creative?.request)===digest(request));
-      if(prior){const d=get(prior.id,owner);return {...openSummary(d),resumed:true,unfinishedCount:unfinished(d.fragments).length};}
+      if(prior){const d=activeView(get(prior.id,owner));return {...openSummary(d),resumed:true,unfinishedCount:unfinished(d.fragments).length};}
     }
     const source=structuredClone({title:input.title,creative:{request,treatment:{}},storyboard:{visualBible:{subjects:[],locations:[]},shots:[]}});
     if(JSON.stringify(source).length>maxDraft)throw Error('导演草稿容量超限');
@@ -390,7 +408,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
         throw new DraftFieldError([{code:'DRAFT_VALUE',section:'treatment',path,message:'请写一句 1–160 字的纯画面描述，不含链接或凭据。'}],false);
     }
     const result=write({draftId,section:'treatment',fields},owner,false);
-    return {...result,progressHint:'三段初稿已保存。沿用原文，先补 coreMessage、visualStyle 和 style，再单独补 soundDesign。单主体和单场景可省略 entryId，后续镜头沿用返回的 ID。',
+    return {...result,progressHint:'三段初稿已保存。沿用原文，用 batch 的 bundle 合写 treatment.coreMessage、treatment.visualStyle、treatment.soundDesign 和 style 各字段。单主体和单场景可省略 entryId，后续镜头沿用返回的 ID。',
       ...outlineAdvice(input,d.source.creative.request)};
   }
   function write(input,owner,batch){
@@ -406,6 +424,15 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     }
     const source=structuredClone(d.source),fragments=structuredClone(d.fragments);
     const issues=[],packets=batch?input.packets:[input];
+    if(natural(d)){
+      cleanPhoto(source,fragments);
+      if(packets.some(p=>visualSections.has(p?.section))){
+        if(!packets.every(p=>visualSections.has(p?.section)))
+          throw new DraftFieldError([{code:'PHOTO_FIELDS',message:'自然摄影请仅写普通分镜。'}],batch);
+        commit(d,source,fragments,visualSections.has(d.lastWrite?.section)?undefined:d.lastWrite);
+        return {draftId:d.id,status:'retained',committed:false,notice:'当前为自然摄影，已排除不适用的特效模块。保留原镜头，勿补特效、重开简报或改风格。时间线完整后直接编译。'};
+      }
+    }
     const written=packets.map((raw,i)=>{
       const index=batch?i:undefined;
       try{
@@ -504,6 +531,17 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
           // Keep the latest version available to status, without adding one
           // full chat card per field correction. Compilation shows the final cut.
           if(prior?.kind==='timeline')guidance.timelineRevision=true;
+          if(next.kind==='timeline'&&natural(d)&&!guidance.shotLinkIssues){
+            const section=!source.storyboard.editorial?'editorial':null;
+            if(section){
+              guidance.nextTool='cgi_director_draft_batch';
+              guidance.fieldGuide=draftGuide.lookup({sections:[section]}).sections;
+              guidance.fieldHelp='先补 editorial，再直接编译。无需特效模块。';
+            }else{
+              guidance.nextTool='cgi_director_compile_draft';
+              guidance.nextArgs={draftId:d.id};
+            }
+          }
           guidance.progressSummary??=next.kind==='timeline'?'分镜时间线已暂存。':'脚本初稿已暂存。';
           guidance.progressHint=next.kind==='outline'?'三段初稿已暂存，继续分镜，不重复卡片内容。':'分镜脚本已暂存。按 shotLinkIssues 修正衔接，继续校验。';
         }
@@ -573,6 +611,8 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
           throw Error('衔接属于 motionEvent，请用相同 entryId 修改 motionEvent。首镜禁止 handoff，后续镜头填写上一镜如何进入本镜。');
         target=leafTarget(root,key,patchSections[input.section],op?.path,identity);
         writeField(target,op,fragments,JSON.stringify([input.section,input.entryId??'',op.path]),draftCompact);
+        if(input.section==='visualDesign'&&path==='artDirection'&&!op.more&&!target.parent[target.key]?.trim())
+          throw Error('商业美术必须是非空文本，请说明商品材质、光线和空间');
       }catch(error){
         const hint=target?'。'+fieldHint(target.schema,path?null:identity):'';
         issues.push({field:offset+field,...(input.entryId?{entryId:input.entryId}:{}),code:!target?'DRAFT_PATH':target.schema.enum?'DRAFT_ENUM':own(op,'chunk')?'DRAFT_CHUNK':'DRAFT_VALUE',...(packet===undefined?{}:{packet}),section:input.section,path,message:label+' '+error.message+hint});
@@ -589,9 +629,10 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
   }
   function compactMode(id,owner){return get(id,owner).compact===true;}
   function read(id,owner,{production=false}={}){
-    const d=get(id,owner),pending=unfinished(d.fragments);
+    const d=get(id,owner),source=structuredClone(d.source),fragments=new Map(d.fragments);
+    if(natural(d))cleanPhoto(source,fragments);
+    const pending=unfinished(fragments);
     if(pending.length)throw Error('导演草稿有未完成文本片段；请先用 status 核对并续写：'+JSON.stringify(pending.slice(0,5)));
-    const source=structuredClone(d.source);
     // The model cannot opt out of the new route contract in new production
     // drafts. Old frozen projects/full-input callers remain compatible.
     if(d.compact)deriveExactFields(source);
@@ -616,7 +657,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     }
     return source;
   }
-  return {execute,open,outline,patch,batch,read,compactMode,assertCreation(id,owner,creationId){const d=get(id,owner);if(d.creationId&&d.creationId!==creationId)throw Error('草稿属于其他创作，请使用当前创作的草稿ID');},clear:()=>drafts.clear()};
+  return {execute,open,outline,patch,batch,read,compactMode,isPhoto:(id,owner)=>natural(get(id,owner)),assertCreation(id,owner,creationId){const d=get(id,owner);if(d.creationId&&d.creationId!==creationId)throw Error('草稿属于其他创作，请使用当前创作的草稿ID');},clear:()=>drafts.clear()};
 }
 
 // Only exact duplicate contract fields. No guessed facts, timing, action,

@@ -10,7 +10,7 @@ import {createVideoMonitor} from './video-monitor.js';
 import {videoDeliveryOutput} from './video-playback.js';
 import {visualEvidenceOutput} from './visual-host.js';
 import {createVideoService} from '../businesses/video/service.js';
-import {planDurations} from '../businesses/video/planning.js';
+import {planDurations,assertVideoDuration,VIDEO_SECONDS} from '../businesses/video/planning.js';
 import {directorPrepareSchema,shotRevisionSchema,shotsRevisionSchema} from '../businesses/director/storyboard-schema.js';
 import {draftPrepareSchema} from './director-drafts.js';
 import {storyboardLayoutFailure} from '../businesses/director/storyboard-layout.js';
@@ -59,6 +59,7 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
   const ask=createConfirmationGuard(createQuestionAdapter(ctx));
   const service=createVideoService({
     store,
+    enforceDuration:dependencies.productionTools===true,
     configSource,
     clientFactory:dependencies.clientFactory,
     ask,
@@ -83,7 +84,11 @@ export function createVideoTools(ctx,config,guard,dependencies={}){
   const checked=async(a,e,fn)=>{if(dependencies.intent)await dependencies.intent.assertProject(e,await service.read(a.projectId,owner(e)));return fn();};
   return [
     tool('cgi_video_config','只读查看本插件当前 Seedance 渠道、模型和制作能力。绝不返回密钥或发送请求。',object({},[]),()=>service.config()),
-    tool('cgi_video_plan','只读计算目标时长的合法生成段，尽量减少请求数并优先匹配用户给定的切点；不生成、不计费。',object({durationSeconds:{type:'integer',minimum:4,maximum:300},preferredCutsSeconds:{type:'array',items:{type:'integer'}}},['durationSeconds']),(a)=>planDurations(a.durationSeconds,{...configSource().route,preferredCutsSeconds:a.preferredCutsSeconds??[]})),
+    tool('cgi_video_plan','只读检查单段 15 秒视频计划，不生成、不计费。',object({durationSeconds:{type:'integer',enum:[VIDEO_SECONDS]},preferredCutsSeconds:{type:'array',items:{type:'integer'}}},[]),a=>{
+      const {route}=configSource(),seconds=a.durationSeconds??VIDEO_SECONDS;
+      assertVideoDuration(seconds,route);
+      return planDurations(seconds,{...route,preferredCutsSeconds:a.preferredCutsSeconds??[]});
+    }),
     ...(dependencies.drafts?[tool('cgi_video_prepare_draft','先展示编译通过的方案，制作时由本工具单选确认方案与模式，禁止提前另问。仅用户明确只保存时传 saveOnly=true。只传当前会话 draftId 和 cgi_director_compile_draft 返回的 previewDigest；本地复核暂存分镜、素材和质量摘要；相同输入复用编译结果，不重发大 JSON。不审核、不提交、不扣费。',{...draftPrepareSchema,properties:{...draftPrepareSchema.properties,includeDetails:bool,saveOnly:bool}},async(a,e)=>{
       const id=owner(e);dependencies.drafts.assertCreation?.(a.draftId,id,dependencies.intent?.creationId?.(e));const source=dependencies.drafts.read(a.draftId,id,{production:true});
       dependencies.intent?.assertSource(e,source,configSource().route);

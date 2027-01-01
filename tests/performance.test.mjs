@@ -119,7 +119,7 @@ test('分镜和方案三分钟目标分别计数，首轮校验按创作去重�
   const compile=readyForReview=>call('cgi_director_compile_draft',{quality:{readyForReview}});
   assert.equal(report().planning.firstPassPercent,null);
   call('cgi_director_brief',{creationId});
-  now=180000;
+  now=120000;
   call('cgi_director_draft_shot',{committed:true,scriptPreview:{kind:'timeline'}});
   call('cgi_director_compile_draft',{status:'needs_revision'});
   now++;
@@ -132,7 +132,7 @@ test('分镜和方案三分钟目标分别计数，首轮校验按创作去重�
   creationId='c'.repeat(36);
   call('cgi_director_brief',{creationId});
   call('cgi_director_draft_patch',{committed:false});
-  assert.deepEqual(report().planning,{targetMs:180000,script:{targetMs:45000,completed:1,withinTarget:0},timeline:{completed:1,withinTarget:1},
+  assert.deepEqual(report().planning,{targetMs:120000,script:{targetMs:45000,completed:1,withinTarget:0},timeline:{completed:1,withinTarget:1},
     reviewable:{completed:2,withinTarget:1},checked:2,firstPassed:1,firstPassPercent:50});
 });
 

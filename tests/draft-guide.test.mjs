@@ -260,3 +260,14 @@ test('开场失败定位候选镜头，二次要求局部重做，三次仍未�
   track({quality:{readyForReview:true}});
   assert.equal(track(failure).recovery.attempts,1);
 });
+
+test('简报错配换字段仍停止，重复美术问题改为单字段修复',async()=>{
+  const {createDraftRecovery}=await import('../src/platform/draft-recovery.js');
+  const tracker=createDraftRecovery();
+  const fail=(code,path)=>tracker.track('owner','one','compile',{status:'needs_revision',quality:{issues:[{code,path,severity:'error'}]}});
+  assert.equal(fail('BRIEF_CHANGED','goal').recovery.attempts,1);
+  assert.equal(fail('BRIEF_CHANGED','visualApproach').stopRetry,true);
+  assert.equal(fail('ART_DIRECTION_REQUIRED','artDirection').recovery.attempts,1);
+  assert.equal(fail('ART_DIRECTION_REQUIRED','artDirection').recovery.strategy,'replace_field');
+  assert.equal(fail('ART_DIRECTION_REQUIRED','artDirection').stopRetry,true);
+});
