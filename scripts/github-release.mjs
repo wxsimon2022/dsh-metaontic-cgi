@@ -1,4 +1,5 @@
 // Publish only the artifact already verified on npm. No package build or tag mutation.
+import {setTimeout as sleep} from 'node:timers/promises';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {readFile,writeFile,appendFile} from 'node:fs/promises';
@@ -12,7 +13,7 @@ const alias='dsh-metaontic-cgi.tgz';
 const sha256=data=>createHash('sha256').update(data).digest('hex');
 const run=(bin,args,input)=>execFileSync(bin,args,{input,encoding:'utf8',timeout:90000,maxBuffer:16*1024*1024}).trim();
 const git=(...args)=>run('git',args);
-const gh=(args,input)=>run('gh',args,input);
+
 
 export function releaseAssets(filename,bytes){
   const files=new Map([[filename,bytes],[alias,bytes]]);
@@ -33,32 +34,68 @@ export function releaseNotes(tag,current,previous){
     '','两个安装包内容相同，任选其一即可。下载后请核对 SHA256SUMS 中对应文件名的摘要。'].join('\n');
 }
 
-// A retry may fill missing draft assets. Never overwrite a different
-// attachment, edit an unrelated draft, or change a published release.
-export function publishAssets({tag,notes,files,dir,tagObject,call=gh}){
+const root='/repos/'+repo;
+const releases=root+'/releases';
+async function github(path,{method='GET',body}={}){
+  const binary=Buffer.isBuffer(body);
+  const host=binary?'https://uploads.github.com':'https://api.github.com';
+  const response=await fetch(host+path,{
+    method,redirect:'error',signal:AbortSignal.timeout(90000),
+    headers:{Authorization:'Bearer '+process.env.GH_TOKEN,Accept:'application/vnd.github+json',
+      'User-Agent':'metaontic-cgi-release','Content-Type':binary?'application/octet-stream':'application/json'},
+    body:binary?body:JSON.stringify(body)
+  });
+  if(!response.ok)throw Object.assign(Error('GitHub '+method+' '+path+' HTTP '+response.status),{status:response.status});
+  return response.json();
+}
+
+// Only retry reads. A delayed list, attachment index or latest pointer must
+// never trigger a second create, upload or publish request.
+async function observe(read,ready,wait,label){
+  for(const delay of [0,1000,2000,4000,8000,15000]){
+    if(delay)await wait(delay);
+    try{
+      const value=await read();
+      if(ready(value))return value;
+    }catch(error){
+      if(error.status!==404&&!(error.status>=500))throw error;
+    }
+  }
+  throw Error(label+' 未在等待期内同步，请仅重跑 GitHub Release 任务');
+}
+export async function publishAssets({tag,notes,files,tagObject,call=github,wait=sleep}){
   const title='MetaOntic CGI '+tag;
-  const verifyTag=()=>{
-    if(!tagObject||call(['api','repos/'+repo+'/git/ref/tags/'+tag,'--jq','.object.sha'])!==tagObject)
-      throw Error('远端标签与检出提交不符，停止发行');
+  const verifyTag=async()=>{
+    const ref=await call(root+'/git/ref/tags/'+tag);
+    if(!tagObject||ref.object?.sha!==tagObject)throw Error('远端标签与检出提交不符，停止发行');
   };
-  const list=()=>JSON.parse(call(['api','--paginate','--slurp','repos/'+repo+'/releases?per_page=100'])).flat();
-  const find=()=>{
-    const hits=list().filter(r=>r.tag_name===tag);
-    if(hits.length>1)throw Error('同一标签存在多个发行版，请核对');
-    const r=hits[0];
-    if(r&&(r.name!==title||r.prerelease||r.body?.replaceAll('\r\n','\n').trim()!==notes))
-      throw Error('已有发行版与本次说明不符，停止操作');
+  const validate=r=>{
+    if(!Number.isSafeInteger(r?.id)||r.id<1||r.tag_name!==tag||r.name!==title||r.prerelease!==false||
+       typeof r.draft!=='boolean'||r.body?.replaceAll('\r\n','\n').trim()!==notes||!Array.isArray(r.assets))
+      throw Error('已有发行版与本次标签或说明不符，停止操作');
     return r;
   };
-  let release=find();
-  if(!release){
-    verifyTag();
-    call(['release','create',tag,'--repo',repo,'--verify-tag','--draft','--title',title,'--notes-file','-'],notes);
-    release=find();
+  await verifyTag();
+  let release;
+  for(let page=1;;page++){
+    const rows=await call(releases+'?per_page=100&page='+page);
+    if(!Array.isArray(rows))throw Error('无法核对发行版列表');
+    for(const row of rows){
+      if(row.tag_name!==tag)continue;
+      if(release)throw Error('同一标签存在多个发行版，请核对');
+      release=validate(row);
+    }
+    if(rows.length<100)break;
   }
-  if(!release?.id)throw Error('无法确认发行版');
+  if(!release){
+    // Use the create response itself, not a potentially stale list by tag.
+    release=validate(await call(releases,{method:'POST',body:{tag_name:tag,name:title,body:notes,draft:true,prerelease:false}}));
+    if(!release.draft)throw Error('创建结果不是发行版草稿');
+  }
+  const path=releases+'/'+release.id;
   const check=r=>{
     if(r?.id!==release.id)throw Error('发行版身份发生变化');
+    validate(r);
     const missing=new Set(files.keys());
     for(const asset of r.assets){
       if(!missing.delete(asset.name)||asset.state!=='uploaded'||asset.digest!=='sha256:'+sha256(files.get(asset.name)))
@@ -68,14 +105,20 @@ export function publishAssets({tag,notes,files,dir,tagObject,call=gh}){
   };
   const missing=check(release);
   if(release.draft){
-    if(missing.length)call(['release','upload',tag,'--repo',repo,...missing.map(name=>resolve(dir,name))]);
-    const ready=find();
-    if(check(ready).length||!ready.draft)throw Error('发行版草稿附件不完整或状态改变');
-    verifyTag();
-    call(['release','edit',tag,'--repo',repo,'--verify-tag','--draft=false','--latest']);
-  }
-  const latest=JSON.parse(call(['api','repos/'+repo+'/releases/latest']));
-  if(check(latest).length||latest.draft||latest.prerelease||latest.tag_name!==tag)throw Error('最新版下载入口未核验通过');
+    for(const name of missing)
+      await call(path+'/assets?name='+encodeURIComponent(name),{method:'POST',body:files.get(name)});
+    await observe(()=>call(path),r=>{
+      if(!r.draft)throw Error('发行版草稿状态改变');
+      return check(r).length===0;
+    },wait,'草稿附件');
+    await verifyTag();
+    const published=await call(path,{method:'PATCH',body:{draft:false,make_latest:'true'}});
+    if(published.id!==release.id||published.draft||published.tag_name!==tag)throw Error('公开发行版身份或状态异常');
+  }else if(missing.length)throw Error('已公开发行版缺少附件，拒绝修改');
+  await observe(()=>call(releases+'/latest'),r=>{
+    if(r.id!==release.id&&r.tag_name!==tag)return false;
+    return !check(r).length&&!r.draft;
+  },wait,'最新版下载入口');
 }
 
 async function main(){
@@ -95,7 +138,7 @@ async function main(){
   const notes=releaseNotes(tag,await readFile('docs/CHANGELOG.md','utf8'),previous?git('show',previous+':docs/CHANGELOG.md'):'');
   const files=releaseAssets(release.tarball,await readFile(resolve(dir,release.tarball)));
   for(const [name,data] of files)if(name!==release.tarball)await writeFile(resolve(dir,name),data);
-  publishAssets({tag,notes,files,dir,tagObject:git('rev-parse','refs/tags/'+tag)});
+  await publishAssets({tag,notes,files,tagObject:git('rev-parse','refs/tags/'+tag)});
   await appendFile(GITHUB_STEP_SUMMARY,'## [发行版 '+tag+']('+url+'/tag/'+tag+')\n\n[下载最新版]('+url+'/latest/download/'+alias+')\n');
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))
