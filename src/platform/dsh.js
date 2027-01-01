@@ -6,6 +6,7 @@ import {availablePreview} from './plan-choice.js';
 import {progressText,scriptPreview,compiledPlan,pausedPreview} from '../shared/draft-progress.js';
 import {checkHandoffs,createDraftRecovery} from './draft-recovery.js';
 import {createReferenceVideoAnalysis,referenceVideoTools} from './reference-video.js';
+import {registerSearchCheck} from './search-check.js';
 import {registerModelCheck} from './check-model.js';
 import {VISUAL_APPROACHES} from '../businesses/director/visual-direction.js';
 import {CAMPAIGN_TYPES} from '../businesses/director/creative-engine.js';
@@ -117,11 +118,12 @@ export function makeTools(ctx,config={},dependencies={}) {
       const single=flat&&!legacy&&method!=='outline';
       const result=guideResult(owner,method==='shot'?drafts.batch(shotBatch(args),owner):
         single?drafts.patch(flatInput(method,args),owner):drafts[method](args,owner));
-      if(method==='outline'&&result.committed){
+      if(result.committed&&result.scriptPreview?.kind==='outline'){
         const id=intent.creationId?.(exec);
         if(id){
           const request=intent.outlineRequest?.(exec);
-          const repeat=request&&history.rememberOutline(owner,id,request,args);
+          const [hook,development,ending]=result.scriptPreview.lines.map(line=>line.text);
+          const repeat=request&&history.rememberOutline(owner,id,request,{hook,development,ending});
           if(repeat)result.creativeHint=[result.creativeHint,repeat].filter(Boolean).join('');
         }
       }
@@ -304,7 +306,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     {
       name:'cgi_director_draft_open',
-      description:'新版正式制作入口：先完成 cgi_director_brief、选择比例与时长并解决阻塞，再仅传短标题 title（不重传 creative 或 request）。自动复用当前会话简报原文和规格，返回 draftId、fieldGuide、fieldHints 和紧凑草稿的 preflight 缺项，无需立即查 status。新流程 compact=true，新稿下一步只用 cgi_director_draft_outline。无生成、无计费。',
+      description:'新版正式制作入口：先完成 cgi_director_brief、选择比例与时长并解决阻塞，再仅传短标题 title（不重传 creative 或 request）。自动复用当前会话简报原文和规格，新稿先返回 draftId 和初稿字段，写入后自动提供后续定义，无需立即查 status。新流程 compact=true，新稿下一步只用 cgi_director_draft_outline。无生成、无计费。',
       parameters:directorDraftOpenSchema,
       execute(args,exec){guard(exec,ctx);const owner=sessionOwner(exec);return guideResult(owner,drafts.open(dependencies.productionTools?{...args,compact:true}:args,intent.draftRequest(exec),owner,intent.creationId?.(exec)));},
     },
@@ -322,7 +324,7 @@ export function makeTools(ctx,config={},dependencies={}) {
     },
     ...(flat?[{
       name:'cgi_director_draft_shot',output:draftWriteOutput,
-      description:'单主体 CGI 新镜优先使用。每次按 shotNo 一并暂存画面、摄影、节拍和动态事件，顶层标量，最多 4800 UTF-8 字节。subjectId 传本镜已建主体，role 与可选 secondRole 为节拍角色。逐镜给 endMs 和 exitState，首镜给 entryState，后续给 transitionIn、transitionDetail、via、connection，非连续切镜补 entryState。visibleChange 同 action 时省略。运动给 turnMs、driver、response，静止写 holdReason。开场和高潮优先同时写 effectTechnique、effectElement、effectMotion、effectStart、effectEnd、effectGuard 六项，超限时整组另写 effect。多主体或修改用 batch/patch。失败整镜回滚，不生成、不收费。',
+      description:'单主体 CGI 新镜优先使用。每次按 shotNo 一并暂存画面、摄影、节拍和动态事件，顶层标量，最多 7680 UTF-8 字节，尽量精简。subjectId 传本镜已建主体，role 与可选 secondRole 为节拍角色。逐镜给 endMs 和 exitState，首镜给 entryState，后续给 transitionIn、transitionDetail、via、connection，非连续切镜补 entryState。visibleChange 同 action 时省略。运动给 turnMs、driver、response，静止写 holdReason。开场和高潮优先同时写 effectTechnique、effectElement、effectMotion、effectStart、effectEnd、effectGuard 六项，超限时整组另写 effect。多主体或修改用 batch/patch。失败整镜回滚，不生成、不收费。',
       parameters:shotSchema,execute(args,exec){return writeDraft('shot',args,exec);}
     }]:[]),
     {
@@ -493,6 +495,7 @@ export function mount(ctx,config={},dependencies={}) {
     let webService=null;
     const research=createProductResearch(exec=>webService??exec?.agent?.ctx?.get?.('web')??ctx.get?.('web'),{config,ask:createQuestionAdapter(ctx)});
     add(()=>research.clear());
+    try{add(registerSearchCheck(ctx,research));}catch{/* Older hosts retain checkOnly in conversation. */}
     try{add(ctx.inject(['web'],webCtx=>{
       const current=webCtx.web;webService=current;
       return ()=>{if(webService===current)webService=null;};

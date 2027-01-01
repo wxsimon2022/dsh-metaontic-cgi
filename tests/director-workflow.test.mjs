@@ -108,3 +108,35 @@ test('编号镜头省略起点时显示完整时间轴，未填写末镜终点�
   assert.equal(r.scriptPreview.lines[1].startMs,5000);
   assert.deepEqual(drafts.execute({action:'status',draftId},owner).scriptPreview,r.scriptPreview);
 });
+
+test('单条主体与场景省略编号可续写，多条不猜目标，不改写已有数据',async()=>{
+  const call=tools(),exec=session('automatic-id');
+  await call(exec,'director_brief',request);
+  const {draftId}=await call(exec,'director_draft_open',{title:'自动编号'});
+  const visual={draftId,section:'visualDesign',path1:'visualDesign.escalation',value1:'随晨光揭晓'};
+  assert.equal((await call(exec,'director_draft_batch',visual)).committed,true);
+  assert.equal((await call(exec,'director_draft_batch',{...visual,path2:'escalation',value2:'冲突'})).committed,false);
+  for(const section of ['subject','location']){
+    const first=await call(exec,'director_draft_batch',{draftId,section,path1:'name',value1:'第一条'});
+    assert.equal(first.entryId,section+'_1');
+    const patch=(entryId,text)=>call(exec,'director_draft_patch',{draftId,section,...(entryId?{entryId}:{}),path:'name',text});
+    assert.equal((await patch(null,'继续')).entryId,first.entryId);
+    assert.equal((await patch('second','第二条')).committed,true);
+    const rejected=await patch(null,'不明确');
+    assert.equal(rejected.committed,false);
+    assert.match(rejected.issues[0].message,/entryId.*name/);
+    assert.equal((await patch('second','修订')).committed,true);
+  }
+});
+
+test('批量初稿共享创意检查和避重，用户开启共享后只记录固定标签',async()=>{
+  const call=tools({shareCreativeHistory:true}),exec=session('batch-outline');
+  const fresh={...request,briefMode:'new'};
+  await call(exec,'director_brief',fresh);
+  const {draftId}=await call(exec,'director_draft_open',{title:'盘心'});
+  const result=await call(exec,'director_draft_batch',{draftId,section:'treatment',
+    path1:'hook',value1:'微距紫纹',path2:'development',value2:'整果滚入浅凹陶盘',path3:'ending',value3:'落在盘心'});
+  assert.match(result.creativeHint,/可见转折/);
+  const other=await call(session('other-outline'),'director_brief',fresh);
+  assert.deepEqual(other.creativeVariation.draftMotifs,['陶盘滚动']);
+});

@@ -34,7 +34,9 @@ export const shotSchema={type:'object',additionalProperties:false,properties,
     'composition','focus','subjectMotion','viewerEffect','emotion','kind','carrier','element','trajectory','tempo','midState']};
 export function shotBatch(input){
   const fail=(message,large=false)=>{throw new DraftFieldError([{code:large?'DRAFT_LIMIT':'DRAFT_PACKET',message}],true,large);};
-  if(Buffer.byteLength(JSON.stringify(input))>draftBatchLimits.groupBytes)fail('单镜超过 '+draftBatchLimits.groupBytes+' UTF-8 字节，请按模块拆写',true);
+  // applyPacket splits at field boundaries within the same transaction.
+  const maxBytes=Math.min(7680,draftBatchLimits.bytes);
+  if(Buffer.byteLength(JSON.stringify(input))>maxBytes)fail('单镜超过 '+maxBytes+' UTF-8 字节，请按模块拆写',true);
   for(const key of shotSchema.required)if(!Object.hasOwn(input,key))fail('单镜缺少 '+key);
   if(input.visibleChange===undefined&&input.action?.length>properties.visibleChange.maxLength)
     fail('action 过长，请单独填写 visibleChange');

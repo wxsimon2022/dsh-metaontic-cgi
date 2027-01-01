@@ -98,3 +98,11 @@ test('人参果会话中的否定布局、视觉证据与商品名称',async()=>
   assert.equal(evidence('商品名称为民勤人参果。'),request.subject);
   assert.equal(evidence('商品名称为民勤人参果，产自民勤。'),undefined);
 });
+
+test('色纹不能作为导流结构依据，保留光学揭晓和有依据的沟槽',()=>{
+  const s=design('紫色纵纹化作导流槽，让外附露珠沿纹汇成果腰的晶亮晨线');
+  assert.match(decideAds(s,{}).winner.problems.join(''),/导流结构/);
+  s.visualDesign.creativeSelection.candidates[0].feature={statement:'紫色纵纹处有导流槽',basis:'known_feature'};
+  assert.deepEqual(decideAds(s,{}).winner.problems,[]);
+  assert.deepEqual(decideAds(design('紫色纵纹与晨光边缘重合，露珠沿果肩曲面滑落'),{}).winner.problems,[]);
+});

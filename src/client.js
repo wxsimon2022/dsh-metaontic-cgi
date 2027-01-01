@@ -1,4 +1,4 @@
-import {searchLabels} from './shared/search.js';
+import {searchLabels,searchCheckChannel,searchStatusText} from './shared/search.js';
 import {PLUGIN_PACKAGE,PLUGIN_ID,DEFAULT_MODEL} from './settings/constants.js';
 import {viewOf,draftOf,editProvider,persistForm} from './settings/form.js';
 import {settingsStyles} from './settings/styles.js';
@@ -34,6 +34,26 @@ window.__ModuleLoader__.load({
         const [dirty,setDirty]=React.useState(false);
         const [status,setStatus]=React.useState(null);
         const [busy,setBusy]=React.useState(false);
+        const [searchInfo,setSearchInfo]=React.useState('');
+        const [checkId,recheck]=React.useState(0);
+        React.useEffect(()=>{
+          if(!advanced||props?.view==='summary')return;
+          const controller=new AbortController();
+          const {signal}=controller;
+          setSearchInfo('正在检查搜索配置…');
+          async function inspect(){
+            try{
+              const rpc=ctx.get?.('connection')?.rpc;
+              const result=await rpc?.call(searchCheckChannel,'check',{channel:draft.searchChannel,fallback:draft.searchFallback},signal);
+              if(!result?.ok)throw Error();
+              if(!signal.aborted)setSearchInfo(searchStatusText(result.value));
+            }catch{
+              if(!signal.aborted)setSearchInfo('无法读取状态，可在会话中请求检查搜索配置。');
+            }
+          }
+          inspect();
+          return ()=>controller.abort();
+        },[advanced,props?.view,draft.searchChannel,draft.searchFallback,checkId]);
         const saving=React.useRef(false);
         const uid=React.useId();
         React.useEffect(()=>{if(!dirty&&!saving.current)setDraft(draftOf(snapshot));},[snapshot,dirty]);
@@ -93,7 +113,9 @@ window.__ModuleLoader__.load({
                 advanced?labeled('provider','服务渠道',h('select',{id:uid+'provider',className:'mcgi-control',value:draft.provider,disabled,onChange:e=>{setStatus(null);setDirty(true);setDraft(old=>editProvider(old,e.target.value));}},
                   h('option',{value:'metaontic'},'MetaOntic AI（默认）'),h('option',{value:'ark'},'火山方舟直连'))):null,
                 advanced?labeled('searchChannel','商品检索渠道',h('select',{id:uid+'searchChannel',className:'mcgi-control',value:draft.searchChannel,disabled,onChange:e=>edit('searchChannel',e.target.value)},
-                  ...Object.entries(searchLabels).map(([value,label])=>h('option',{key:value,value},label))),'当前渠道就绪状态和余额未验证。可在会话中请求检查搜索配置，不发起检索。实际搜索可能计费，遇到 HTTP 402 请检查搜索账户额度或切换渠道。搜索凭据与视频密钥分开管理。',true):null,
+                  ...Object.entries(searchLabels).map(([value,label])=>h('option',{key:value,value},label))),h('span',null,h('span',{role:'status'},searchInfo),' ',
+                    h('button',{type:'button',className:'mcgi-button',onClick:()=>recheck(n=>n+1)},'重新检查'),
+                    h('br'),'仅检查配置，不发起检索或查询余额。实际搜索可能计费，HTTP 402 请检查搜索账户额度。搜索凭据与视频密钥分开管理。'),true):null,
                 advanced?labeled('searchFallback','备用检索',h('select',{id:uid+'searchFallback',className:'mcgi-control',value:draft.searchFallback?'ask':'off',disabled,onChange:e=>edit('searchFallback',e.target.value==='ask')},
                   h('option',{value:'ask'},'主渠道失败时弹窗询问'),h('option',{value:'off'},'关闭备用检索')),'仅当另一个搜索渠道可用且你同意时，追加一次检索。',true):null,
                 advanced?labeled('shareCreativeHistory','跨会话创意避重',h('select',{id:uid+'shareCreativeHistory',className:'mcgi-control',value:draft.shareCreativeHistory?'on':'off',disabled,onChange:e=>edit('shareCreativeHistory',e.target.value==='on')},

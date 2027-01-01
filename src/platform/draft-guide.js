@@ -128,6 +128,18 @@ export function createGuideDelivery(guide,now=Date.now){
   function automatic(owner,result){
     const entry=state(owner,result.draftId)??begin(owner,result.draftId);
     entry.draftId=result.draftId;
+    // Keep the first model response focused on the three authored lines.
+    // Defer the full definitions until a write, without marking them seen.
+    if(result.nextAction&&result.fieldGuide?.treatment&&!result.resumed){
+      entry.current=['treatment','style'];
+      entry.outlineFirst=true;
+      const {draftId,status,nextAction}=result;
+      return {draftId,status,nextAction,nextTool:'cgi_director_draft_outline',fields:['hook','development','ending']};
+    }
+    if(entry.outlineFirst&&result.committed){
+      entry.outlineFirst=false;
+      result={...result,fieldGuide:{...guide.lookup({sections:['treatment','style']}).sections,...result.fieldGuide}};
+    }
     if(!result.fieldGuide){
       const writes=result.section?[result]:result.written;
       if(result.committed&&writes?.some(item=>['shot','motionEvent'].includes(item?.section)))entry.current=[];

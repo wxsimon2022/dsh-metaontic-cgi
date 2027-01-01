@@ -39,6 +39,16 @@ export function hasDecision(selection){
 }
 // Early advice only. Full candidate comparison remains part of compilation.
 // Advisory only: the text may omit a real tipping point or stylised setup.
+// Pigmentation alone gives no evidence of a channel or capillary action.
+export function unsupportedFlow(text,feature){
+  const groove=/导流槽|引流槽|沟槽|凹槽|毛细管|导水槽/;
+  if(feature?.basis==='known_feature'&&groove.test(feature.statement)&&!/没有|无凹槽|无沟槽|并非/.test(feature.statement))return false;
+  return String(text).split(/[。；！!?\n]|但是?|而是/).some(line=>
+    /纵纹|条纹|色纹|花纹|紫纹|纹路|色带/.test(line)&&
+    (groove.test(line)||/(?:纵纹|条纹|色纹|花纹|紫纹|纹路).{0,10}(?:引导|引流|导流|输送|吸附|汇集|牵引).{0,5}(?:液体|露珠|水滴|水珠)/.test(line))&&
+    !/(?:不是|没有|不形成|并非|禁止|不使用|不得|不作为|不变成).{0,8}(?:槽|导流|引流|毛细管)/.test(line));
+}
+const flowRepair='颜色纹路不能证明导流结构。保留果皮形态，用光影沿纹路移动，露珠只随重力和曲面运动。';
 export function physicalAdvice(text,request){
   if(request.referenceStyleRequired||/拟人|魔法|反重力|违反物理|超现实物理/.test([request.goal,request.style,...(request.constraints??[])].join(' ')))return;
   const causes=/(?:清露|悬露|露重|水珠|露珠|水滴|露水|液滴)[^。；]{0,25}(?:压得|压动|压倒|推动|推着|带动|撞得|触发|使|让)[^。；]{0,14}(?:整果|水果|果实|果身|人参果|苹果|重心)[^。；]{0,14}(?:倾|滚|越过|偏移|翻|移动|失衡)/u;
@@ -52,6 +62,7 @@ export function outlineAdvice({hook,development,ending},request){
   const advice=[];
   if(!change.test(text)&&stock.some(re=>re.test(text)&&!re.test(brief)))
     advice.push('先让具体商品特征决定一次可见转折，说明换成同类商品会失去什么。滑落、旋转和光效只辅助，保留用户指定动作。');
+  if(unsupportedFlow(text))advice.push(flowRepair);
   const physics=physicalAdvice(text,request);
   if(physics)advice.push(physics);
   return advice.length?{creativeHint:advice.join(''),revisionHint:'在继续分镜前用 treatment 局部修改初稿，保留用户明确要求。'}:{};
@@ -66,6 +77,7 @@ export function decideAds(story,request){
     const {anchor='',payoff='',swapLoss='',concept=''}=c;
     const selected=c.route===s.selectedRoute;
     const problems=[],warnings=[];
+    if([concept,payoff,selected?peak?.action:''].some(line=>unsupportedFlow(line,c.feature)))problems.push(flowRepair);
     const result=anchor&&featureResult(payoff,anchor);
     if(key(anchor).length<2||generic.test(anchor)||!c.feature?.statement?.includes(anchor)||(!payoff.includes(anchor)&&!result))
       problems.push('从事实原文取具体特征，让它出现在可见转折中');
@@ -100,6 +112,9 @@ export function validateAds(story,request,add){
   const s=story.visualDesign.creativeSelection;
   if(!hasDecision(s))return;
   const {rows,winner,duplicate,alternatives}=decideAds(story,request);
+  const feature=s.candidates.find(c=>c.route===s.selectedRoute)?.feature;
+  const unsupported=story.shots.filter(shot=>shot.id!==story.visualDesign.climaxShotId&&unsupportedFlow(shot.action,feature));
+  if(unsupported.length)add('CGI10_FLOW_UNSUPPORTED','error','非高潮镜头将颜色纹路当作导流结构。',flowRepair,unsupported.map(shot=>shot.id));
   if(duplicate)add('CGI10_REPEAT','error','三案转折或换品理由重复。','分别构思不同因果、动作与结果，不能只替换特征名。');
   if(winner?.warnings.length&&!winner.problems.length)
     add('CGI10_FEATURE_REVIEW','warning',winner.warnings[0],'检查高潮镜头中具体特征的变化前后是否可见。',[story.visualDesign.climaxShotId]);

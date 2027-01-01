@@ -145,11 +145,14 @@ test('宿主生产工具先交付核心字段，批量查询不重发，提交�
   assert.ok(brief.cgiCreativeRoutes.routes.every(r=>r.techniques.length));
   assert.ok(brief.cgiCreativeRoutes.routes.filter(r=>r.focus).length===3);
   const open=run('draft_open',{title:'樱桃'});
-  const result=run('draft_fields',{sections:['treatment','style','subject','location','editorial','campaign']});
+  assert.equal(open.nextTool,'cgi_director_draft_outline');
+  assert.deepEqual(open.fields,['hook','development','ending']);
+  assert.equal(open.fieldGuide,undefined);
+  const result=run('draft_fields',{section:'visualDesign'});
   assert.deepEqual(result.sections,{});
-  assert.ok(!run('draft',{draftId:open.draftId,action:'status'}).fieldGuide);
   const written=run('draft_patch',{draftId:open.draftId,section:'treatment',fields:[{path:'hook',text:'红珠'}]});
-  assert.deepEqual(Object.keys(written.fieldGuide),['subject','location']);
+  assert.deepEqual(Object.keys(written.fieldGuide),['treatment','style','subject','location']);
+  assert.ok(!run('draft',{draftId:open.draftId,action:'status'}).fieldGuide);
   assert.ok(run('draft_fields',{sections:['subject'],refresh:true}).sections.subject);
 });
 

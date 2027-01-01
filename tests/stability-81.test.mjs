@@ -157,7 +157,7 @@ test('扁平初稿独立形成卡片，传输重试、后续模块失败都不�
   const retry=run('draft_outline',{...args,hook:'另一版'});
   assert.equal(retry.status,'retained');
   assert.deepEqual(tool.output.presentationMeta(args,retry),{});
-  assert.equal(run('draft_batch',{draftId,packets:[{section:'subject',values:{kind:'product'}}]}).committed,false);
+  assert.equal(run('draft_batch',{draftId,packets:[{section:'subject',entryId:'bad id',values:{kind:'product'}}]}).committed,false);
   assert.deepEqual(status().scriptPreview,saved.scriptPreview);
   assert.equal(run('draft_patch',{draftId,section:'treatment',path:'soundDesign',text:'一声轻响'}).committed,true);
   assert.equal(status().scriptPreview.sound,'一声轻响');

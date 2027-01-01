@@ -95,3 +95,25 @@ test('计费失败后同会话换题材不重新请求，不影响其他会话�
   await research.search(alternate,'a',exec,3);
   assert.equal(calls,3);
 });
+
+test('同会话的渠道计费冷却覆盖不同商品，设置页只向宿主所有者提供配置状态',async()=>{
+  const {registerSearchCheck}=await import('../src/platform/search-check.js');
+  const {searchStatusText}=await import('../src/shared/search.js');
+  const calls=[],service=mock(calls);
+  service.searchReady=()=>true;
+  service.search=()=>{calls.push('search');throw Error('HTTP 402');};
+  let time=0,handler;
+  const research=createProductResearch(()=>service,{now:()=>time,config:{searchFallback:false}});
+  await research.search(args,'a',exec,1);
+  const next=await research.search({...args,subject:'苹果'},'a',exec,2);
+  assert.equal(next.cached,true);
+  assert.doesNotMatch(JSON.stringify(next),/人参果/);
+  registerSearchCheck({inject:(_,fn)=>fn({connection:{rpc:{handle:(_,h)=>{handler=h;}}}})},research);
+  const check=kind=>handler('check',{channel:'host',fallback:false},new AbortController().signal,{principal:{kind}});
+  assert.equal((await check('guest')).ok,false);
+  const result=await check('owner');
+  assert.match(searchStatusText(result.value),/配置就绪.*402/);
+  time=60001;
+  assert.doesNotMatch(searchStatusText((await check('owner')).value),/402/);
+  assert.deepEqual(calls,['search']);
+});

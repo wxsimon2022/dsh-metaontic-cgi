@@ -61,7 +61,7 @@ export class DraftFieldError extends Error{
 function requestLimit(batch){
   throw new DraftFieldError([{code:'DRAFT_LIMIT',message:'参数超限，最多'+draftBatchLimits.packets+'包、'+draftBatchLimits.bytes+' UTF-8字节'}],batch,true);
 }
-function validatePacket(input){
+function validatePacket(input,story){
   checkKeys(input,['draftId','section','entryId','shotNo','fields']);
   const l=draftPacketLimits;
   if(!own(patchSections,input.section)||!Array.isArray(input.fields)||!input.fields.length||input.fields.length>l.fields)throw Error('短字段草稿模块或字段数无效');
@@ -74,7 +74,17 @@ function validatePacket(input){
   if(own(listSections,input.section)){
     if(!own(input,'entryId')){
       const idKey=listSections[input.section][0];
-      input={...input,entryId:input.fields.find(f=>f?.path===idKey)?.text};
+      const explicit=input.fields.find(f=>f?.path===idKey);
+      let entryId=explicit?.text;
+      if(!explicit&&story&&['subject','location'].includes(input.section)){
+        const rows=story.visualBible[input.section==='subject'?'subjects':'locations'];
+        if(rows.length>1)throw Error('多个条目，请指定目标 entryId。例如修改第一条时传 '+JSON.stringify({section:input.section,entryId:rows[0].id,path:input.fields[0]?.path})+'，新增请用新 ID。');
+        const kind=input.fields.find(field=>field?.path==='kind')?.text;
+        if(input.section==='subject'&&kind&&rows[0]?.kind&&kind!==rows[0].kind)
+          throw Error('主体类型与已有条目不同。修改请传 entryId='+rows[0].id+'，新增请指定其他 entryId。');
+        entryId=rows[0]?.id??input.section+'_1';
+      }
+      input={...input,entryId};
     }
     if(typeof input.entryId!=='string'||!/^[A-Za-z0-9_-]{1,80}$/.test(input.entryId))throw Error(
       ['shot','effect','motionEvent'].includes(input.section)
@@ -347,7 +357,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
     if(JSON.stringify(source).length>maxDraft)throw Error('导演草稿容量超限');
     prune();if(drafts.size>=maxDrafts)throw Error('临时导演草稿容量已满，请稍后重试');
     const id=randomUUID(),d={id,owner,source,fragments:new Map(),modern:true,compact:input.compact===true,creationId,startedAt:now(),touched:now()};persist(d);drafts.set(id,d);
-    return {...openSummary(d),...(d.compact?{nextAction:'先调用 cgi_director_draft_outline 写三句画面，暂不提交其他模块。'}:{})};
+    return {...openSummary(d),...(d.compact?{nextAction:'先调用 cgi_director_draft_outline，只写开场、展开、收尾各一句，每句尽量 40 字内。风格、声音稍后补。'}:{})};
   }
   // A transport retry may arrive after the first write committed. Never
   // replace earlier text, partial chunks or a more advanced timeline here.
@@ -368,7 +378,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
         throw new DraftFieldError([{code:'DRAFT_VALUE',section:'treatment',path,message:'请写一句 1–160 字的纯画面描述，不含链接或凭据。'}],false);
     }
     const result=write({draftId,section:'treatment',fields},owner,false);
-    return {...result,progressHint:'三段初稿已保存。沿用原文，先补 coreMessage、visualStyle 和 style，再单独补 soundDesign。subject 和 location 各用独立 entryId。',
+    return {...result,progressHint:'三段初稿已保存。沿用原文，先补 coreMessage、visualStyle 和 style，再单独补 soundDesign。单主体和单场景可省略 entryId，后续镜头沿用返回的 ID。',
       ...outlineAdvice(input,d.source.creative.request)};
   }
   function write(input,owner,batch){
@@ -397,7 +407,7 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
           raw={...rest,fields};
         }
         if(batch)checkKeys(raw,['section','entryId','shotNo','fields']);
-        const packet=validatePacket(raw);
+        const packet=validatePacket(raw,d.compact?source.storyboard:null);
         const fields=applyPacket(source,fragments,packet,issues,index);
         return {section:packet.section,...(packet.entryId?{entryId:packet.entryId}:{}),written:fields.map(f=>f?.path)};
       }catch(error){
@@ -467,6 +477,8 @@ export function createDirectorDrafts({now=Date.now,checkpoints=null}={}){
       }
       if(written.some(p=>p.section==='shot'||p.section==='treatment')){
         const next=draftScript(scriptView(source),fragments),prior=draftScript(scriptView(d.source),d.fragments);
+        if(next?.kind==='outline'&&!isDeepStrictEqual(next.lines,prior?.lines))
+          Object.assign(guidance,outlineAdvice(source.creative.treatment,source.creative.request));
         if(next&&!isDeepStrictEqual(next,prior)&&(!prior||next.kind==='timeline')){
           guidance.scriptPreview=next;
           // Keep the latest version available to status, without adding one

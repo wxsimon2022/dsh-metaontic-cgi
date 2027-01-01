@@ -1,4 +1,4 @@
-import {runSearch,searchSettings,inspectSearch} from '../../providers/product-search.js';
+import {runSearch,searchSettings,inspectSearch,resolveSearch} from '../../providers/product-search.js';
 import {describeSearchFailure} from '../../shared/search.js';
 import {randomUUID} from 'node:crypto';
 import {cleanEvidenceText} from './product-knowledge.js';
@@ -19,7 +19,7 @@ const unavailable=(status,code)=>({status,code,offline:true,sources:[],researchR
   nextAction:status==='cancelled'?'stop_cancelled':'use_available_evidence_or_illustrate',
   notice:status==='cancelled'?'检索已取消，不继续本次请求。':'未取得检索证据，不自动重试。普通创意按已知事实/图片或明确类别设计示意，具体外观列为未知并在生成前确认；仅类别无法识别或严格实物还原缺证据时询问用户。不得冒充已查证商品。'});
 export function createProductResearch(getWebService,{now=Date.now,timeoutMs=12000,config={},ask}={}){
-  const receipts=new Map(),pending=new Map(),failedAttempts=new Map();
+  const receipts=new Map(),pending=new Map(),failedAttempts=new Map(),billingUntil=new Map();
   function sweep(){
     for(const [id,r] of receipts)if(now()-r.createdAt>=TTL)receipts.delete(id);
     for(const [key,r] of failedAttempts)if(now()>=r.expires)failedAttempts.delete(key);
@@ -59,25 +59,28 @@ export function createProductResearch(getWebService,{now=Date.now,timeoutMs=1200
     if(exec?.signal?.aborted)return unavailable('cancelled','RESEARCH_CANCELLED');
     sweep();
     const settings=searchSettings(config);
-    const identity=JSON.stringify([owner,subject,origin,variety,settings.channel]);
+    let service,provider,channel=settings.channel;
+    try{
+      service=getWebService?.(exec);
+      const selected=exec?.agent?.session?.requestContext?.()?.provider;
+      if(typeof selected==='string')provider=selected;
+      channel=resolveSearch(service,settings.channel,provider).id;
+    }catch{/* runSearch returns the provider diagnosis. */}
+    const identity=JSON.stringify([owner,subject,origin,variety,settings.channel,channel,provider]);
     const key=JSON.stringify([identity,args.scene,settings.fallback]);
     for(const r of receipts.values())if(r.key===key||r.identity===identity&&r.citations)
       return {...structuredClone(r.public),channel:r.channel,cached:true,...(r.citations?{citations:structuredClone(r.citations)}:{})};
     const failureKey=Number.isSafeInteger(turn)?JSON.stringify([key,turn]):null;
     if(failureKey&&failedAttempts.has(failureKey))return {...structuredClone(failedAttempts.get(failureKey).result),cached:true};
-    // Across turns, suppress only short-lived service failures for the same
-    // session, subject and scene. Never turn failed searches into evidence.
-    // A billing failure cannot be fixed by rephrasing the query or changing
-    // the scene. Do not share a cached failure across sessions or routes.
-    const billingKey=JSON.stringify([identity,settings.fallback,'billing']);
+    // Billing follows the session and provider across queries. Other
+    // transient failures remain scoped to the original product and scene.
+    const billingKey=JSON.stringify([owner,settings.channel,channel,provider,settings.fallback,'billing']);
     if(failedAttempts.has(billingKey))return {...structuredClone(failedAttempts.get(billingKey).result),cached:true};
     const cooldownKey=JSON.stringify([key,'cooldown']);
     if(failedAttempts.has(cooldownKey))return {...structuredClone(failedAttempts.get(cooldownKey).result),cached:true};
     if(pending.has(key))return pending.get(key);
     if(pending.size>=16)return unavailable('unavailable','RESEARCH_BUSY');
     const work=(async()=>{
-      let service,provider;
-      try{service=getWebService?.(exec);provider=exec?.agent?.session?.requestContext?.()?.provider;}catch{}
       const request={query,maxResults:MAX_SOURCES,...(typeof provider==='string'&&provider?{llmProvider:provider}:{})};
       const {result,status,code,...info}=await runSearch({service,request,settings,exec,ask,timeoutMs});
       if(status){
@@ -107,7 +110,9 @@ export function createProductResearch(getWebService,{now=Date.now,timeoutMs=1200
       const result=await work;
       if(failureKey&&['empty','failed'].includes(result.status))
         failedAttempts.set(failureKey,{expires:now()+TTL,result:structuredClone(result)});
-      if(result.diagnosis?.reason==='billing'&&result.fallback!=='used')
+      for(const failure of [result.diagnosis,result.primaryFailure])
+        if(failure?.reason==='billing')billingUntil.set(failure.channel,now()+COOLDOWN);
+      if(result.diagnosis?.reason==='billing'&&result.fallback!=='used'&&result.fallback!=='declined')
         failedAttempts.set(billingKey,{expires:now()+COOLDOWN,result:structuredClone(result)});
       if(result.status==='failed'||result.code==='DSH_WEB_NOT_READY'||result.fallback==='declined')
         failedAttempts.set(cooldownKey,{expires:now()+COOLDOWN,result:structuredClone(result)});
@@ -115,10 +120,14 @@ export function createProductResearch(getWebService,{now=Date.now,timeoutMs=1200
       return result;
     }finally{pending.delete(key);}
   }
-  function check(exec){
+  async function check(exec,settings=searchSettings(config)){
     let service;
     try{service=getWebService?.(exec);}catch{}
-    return inspectSearch(service,searchSettings(config),exec);
+    const report=await inspectSearch(service,settings,exec);
+    for(const entry of [report.primary,report.backup]){
+      if(entry&&billingUntil.get(entry.channel)>now())entry.recentBillingError=true;
+    }
+    return report;
   }
-  return {search,check,lookup,remember,clear(){receipts.clear();pending.clear();failedAttempts.clear();}};
+  return {search,check,lookup,remember,clear(){receipts.clear();pending.clear();failedAttempts.clear();billingUntil.clear();}};
 }

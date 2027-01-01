@@ -22,6 +22,7 @@ export const patchSections={treatment:treatmentSchema,...parts};
 // Resolve shorthand before duplicate detection as well as before writing.
 export function canonicalDraftPath(section,path){
   if(typeof path!=='string')return path;
+  if(section==='visualDesign'&&path.startsWith('visualDesign.'))path=path.slice('visualDesign.'.length);
   if(section==='motionEvent'){
     if(['driver','response'].includes(path))return 'causality.'+path;
     if(['via','connection'].includes(path))return 'handoff.'+path;

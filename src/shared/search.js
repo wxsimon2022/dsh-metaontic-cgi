@@ -22,3 +22,11 @@ export function describeSearchFailure(d){
   const reason=Object.hasOwn(searchReasons,d?.reason)?searchReasons[d.reason]:searchReasons.unknown;
   return reason+(Number.isInteger(d?.httpStatus)&&d.httpStatus>=400&&d.httpStatus<=599?'（HTTP '+d.httpStatus+'）':'');
 }
+
+export const searchCheckChannel='/metaontic-cgi/search-status';
+export function searchStatusText(report){
+  const states={ready:'配置就绪',not_ready:'未就绪',unavailable:'不可用',unknown:'状态未知'};
+  return [report.primary,report.backup].filter(Boolean).map((item,i)=>
+    (i?'备用':'主渠道')+' · '+(searchLabels[item.channel]??'未知渠道')+' '+(states[item.state]??'状态未知')+
+    (item.recentBillingError?'（最近一分钟收到 HTTP 402，请检查额度）':'')).join('。');
+}

@@ -83,20 +83,24 @@ test('宿主详情覆盖：中英文均指定包内空白文档，README 仅保�
 
 test('精简配置页交互：折叠高级设置、保存与取消、清除密钥、换渠道不复用',async()=>{
   let mod,Page,index=0,current=snapshot(),writes=0;
-  const states=[];
+  const states=[],checks=[];
+  let inspect;
   const React={
     createElement:(type,props,...children)=>({type,props,children}),
-    useCallback:x=>x,useSyncExternalStore:(s,g)=>g(),useEffect(){},
+    useCallback:x=>x,useSyncExternalStore:(s,g)=>g(),useEffect(fn,deps){if(deps.length===5)inspect=fn;},
     useState(initial){const i=index++;if(!(i in states))states[i]=typeof initial==='function'?initial():initial;return [states[i],v=>{states[i]=typeof v==='function'?v(states[i]):v;}];},
     useRef:x=>({current:x}),useId:()=>':cgi:',
   };
-  runInNewContext(await readFile(new URL('../dist/client.js',import.meta.url),'utf8'),{AbortSignal,fetch:verified,window:{__ModuleLoader__:{load:x=>mod=x}}});
+  runInNewContext(await readFile(new URL('../dist/client.js',import.meta.url),'utf8'),{AbortSignal,AbortController,fetch:verified,window:{__ModuleLoader__:{load:x=>mod=x}}});
   const form={getSnapshot:()=>current,subscribe:()=>()=>{},mutate:async(ops,revision)=>{
     assert.equal(revision,current.revision);writes++;
     current=snapshot(patch(current.value,ops),{revision:revision+1});
     return true;
   }};
-  mod.factory(()=>React).apply({configForms:{get:()=>form},effect:f=>f(),slots:{inject:(name,f)=>f(),register:(spec,component)=>Page=component}});
+  mod.factory(()=>React).apply({get:()=>({rpc:{call:async(channel,method,data)=>{
+    checks.push([channel,method,JSON.stringify(data)]);
+    return {ok:true,value:{primary:{channel:'host',state:'ready',recentBillingError:true}}};
+  }}}),configForms:{get:()=>form},effect:f=>f(),slots:{inject:(name,f)=>f(),register:(spec,component)=>Page=component}});
   const render=props=>{index=0;return Page(props??{});};
   function all(node,predicate){
     if(!node||typeof node!=='object')return [];
@@ -130,6 +134,12 @@ test('精简配置页交互：折叠高级设置、保存与取消、清除密�
   byButton(page,'高级设置').props.onClick();
   page=render();assert.ok(byId(page,'model'));assert.ok(byId(page,'provider'));
   assert.equal(byId(page,'advanced').props.hidden,false);
+  const cancel=inspect();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(checks,[['/metaontic-cgi/search-status','check',JSON.stringify({channel:'host',fallback:true})]]);
+  page=render();
+  assert.match(JSON.stringify(page),/配置就绪.*最近一分钟收到 HTTP 402/);
+  cancel();
   assert.equal(byButton(page,'高级设置').props['aria-expanded'],true);
   byId(page,'key').props.onChange({target:{value:'unused-replacement'}});
   page=render();byId(page,'provider').props.onChange({target:{value:'ark'}});
