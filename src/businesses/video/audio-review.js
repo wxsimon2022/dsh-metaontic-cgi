@@ -47,7 +47,12 @@ export function soundReview(plan,segment,signal,spoken){
   if(plan.score)prompts.push('试听配乐（'+plan.style+'）：层次是否随画面变化，是否平淡或突兀？');
   if(plan.effects)prompts.push('核对拟音与实际材质、接触和空间是否相符。');
   if(spoken&&(plan.effects||plan.score))prompts.push('台词是否清楚，配乐或拟音有没有盖住人声？');
-  if(plan.score&&plan.heroMs>=startMs&&plan.heroMs<endMs)prompts.push('尾镜是否呼应开场音色并自然结束？');
+  if(plan.score&&plan.heroMs>=startMs&&plan.heroMs<endMs)prompts.push(plan.quietEnd?'尾镜是否按要求留白？':'尾镜是否呼应开场音色并自然结束？');
+  if(plan.score&&!plan.quietEnd&&plan.heroMs>=startMs&&plan.heroMs<endMs&&signal?.status==='signal_measured'){
+    const tail=endMs-plan.heroMs;
+    const quiet=signal.intervals.find(i=>i.endMs>=endMs-startMs-100&&endMs-startMs-Math.max(i.startMs,plan.heroMs-startMs)>=Math.max(1000,tail*.75));
+    if(quiet)prompts.push('尾镜大部分时间音量很低，请回听本段 '+(quiet.startMs/1000).toFixed(1)+' 秒附近，确认配乐是否过早结束。');
+  }
   const turn=plan.turnMs;
   if((plan.effects||plan.score)&&turn!=null&&turn>=startMs&&turn<endMs){
     const local=turn-startMs;

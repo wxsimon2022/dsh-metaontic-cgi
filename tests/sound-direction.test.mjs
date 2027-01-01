@@ -85,3 +85,37 @@ test('仅导演填写弦乐时，审核结果不含 undefined，宿主能无损�
   assert.equal(Object.hasOwn(sound,'requested'),false);
   assert.deepEqual(JSON.parse(JSON.stringify(sound)),sound);
 });
+
+test('配乐跟随画面情绪，尾镜按实际时间呼应，分镜保留动作拟音',()=>{
+  const s=source();
+  s.storyboard.visualBible.style.mood='清透、饱满、带一点诗意的惊喜';
+  s.creative.treatment.soundDesign='原创暖木拨奏，落定处以一次干净重音收束';
+  s.storyboard.shots[0].sound='露珠滑落声，弦音已完全收束，随后短暂留白';
+  const p=audio(s),plan=compile(s).spec.quality.cgiDirector3.commercial.sound;
+  assert.match(p,/和声舒展/);
+  assert.match(p,/露珠滑落声/);
+  assert.doesNotMatch(p,/完全收束|短暂留白|重音收束|落重拍/);
+  assert.ok(p.includes(plan.heroMs/1000+'秒尾镜回收'));
+  assert.match(audio(source('动感强节奏配乐')),/切分脉冲/);
+  for(const end of ['结尾留白','最后两秒静音','尾镜无配乐','片尾不要BGM']){
+    assert.match(audio(source(end)),/原创配乐.*尾镜按要求留白/);
+  }
+  assert.match(audio(source('结尾不要留白')),/主旋律跨镜延续/);
+  assert.doesNotMatch(audio(source('不要强节奏')),/落重拍/);
+  assert.doesNotMatch(audio(source('结尾留白')),/主旋律跨镜延续/);
+  assert.match(soundBrief({},'general','静谧').arc,/和声舒展/);
+  assert.match(soundBrief({},'general','极速').arc,/切分脉冲/);
+});
+
+test('尾镜低电平回听提示按段内时间计算，尊重留白且不推断缺失音乐',async()=>{
+  const {soundReview}=await import('../src/businesses/video/audio-review.js');
+  const plan={score:true,heroMs:18000,style:'轻盈器乐'};
+  const segment={startMs:5000,endMs:20000};
+  const signal={status:'signal_measured',intervals:[{startMs:13064,endMs:15000}]};
+  const review=(p=plan)=>soundReview(p,segment,signal,false).join();
+  assert.match(review(),/13.1 秒附近.*过早结束/);
+  assert.doesNotMatch(review({...plan,quietEnd:true}),/过早结束/);
+  assert.doesNotMatch(review({...plan,score:false}),/过早结束/);
+  signal.intervals[0].startMs=14500;
+  assert.doesNotMatch(review(),/过早结束/);
+});
